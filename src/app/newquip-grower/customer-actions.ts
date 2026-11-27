@@ -30,6 +30,8 @@ export interface QuoteCustomerView {
   /** The recorded pre-approval confirmation contact (null until the Rep sends to the Estimator). */
   confirmationContact: import("@/lib/newquip-quotes/confirmation-contact").ConfirmationContact | null;
   editable: boolean;
+  /** The quotation is approved (customer locked) but a Rep or Manager may still refresh the BILLING ADDRESS from Cin7: it is customer master data, not part of the approved commercial baseline. */
+  addressRefreshable?: boolean;
   /** Why the customer cannot be changed (approved/issued quotation, or the viewer is not a Rep); null while it can. */
   lockedReason: string | null;
   /** Changing or clearing the customer now would send the quotation back from estimator review to the Rep (the customer's confirmed amount no longer applies). */
@@ -67,6 +69,7 @@ async function viewOf(db: Db, a: Actor, quoteId: string, effect?: ConfirmationEf
     ...(effect ? { effect } : {}),
     available: true, snapshot: s?.snapshot ?? null, snapshotId: s?.id ?? null, seq: s?.seq ?? null, issues: s ? snapshotIssues(s.snapshot) : ["Select the customer from Cin7."],
     currency: s ? currencyStatus(s.snapshot) : null, selectedContactIndex: s ? selectedContactIndex(s.snapshot) : null, confirmationContact: q.customer_confirmed_cents != null ? s?.snapshot.confirmationContact ?? null : null, editable: a.roles.has("rep") && canEditDraft(a.roles, q.state),
+    addressRefreshable: q.state === "MANAGER_APPROVED_FINAL" && (a.roles.has("rep") || a.roles.has("manager")),
     lockedReason: q.state === "MANAGER_APPROVED_FINAL" ? "This quotation is approved, so its customer cannot be changed. Start a new quotation (or a variation) for a different customer." : !a.roles.has("rep") ? "Only a Rep can change the customer." : null,
     changeReturnsToRep: q.state === "ESTIMATOR_REVIEW",
     confirmationRecorded: q.customer_confirmed_cents != null,
@@ -205,3 +208,34 @@ export async function refreshQuoteCustomerAction(quoteId: string, apply: boolean
   } catch (e) { return { ok: false, error: errText(e) }; }
 }
 
+/**
+ * APPROVED quotation: re-reads the customer from Cin7 (GET only) and refreshes ONLY the billing address. The customer, contact, price confirmation, currency, terms and the approved baseline are untouched
+ * (nothing is withdrawn, nothing is re-approved); the new snapshot is appended with the previous ones kept, and the refresh is audited. This exists because the address is Cin7 master data that the Rep may
+ * legitimately complete AFTER approval, and the Issue PDF must use what Cin7 holds now rather than a copy taken before. A missing address in Cin7 stays missing (the validation still blocks issue).
+ */
+export async function refreshApprovedBillingAddressAction(quoteId: string, apply: boolean): Promise<CustomerActionResult<{ preview: RefreshPreview; view: QuoteCustomerView }>> {
+  try {
+    const a = await authoriseActor();
+    if (!a.roles.has("rep") && !a.roles.has("manager")) throw new Error("Only a Rep or Manager can refresh the billing address.");
+    const db = createServiceRoleClient();
+    const q = await loadQuote(db, a.orgId, quoteId);
+    if (!q) throw new Error("Quote not found.");
+    if (q.state !== "MANAGER_APPROVED_FINAL") throw new Error("Only an approved quotation uses this; refresh the customer in the normal way before approval.");
+    const cur = await latestSnapshot(db, a.orgId, quoteId);
+    const name = cur?.snapshot.name.state === "present" ? cur.snapshot.name.value : null;
+    if (!cur || isClearedRow(cur) || !name) throw new Error("No customer is selected on this quotation.");
+    const raw = await readCin7Customer(db, a.orgId, name);
+    if (!raw) throw new Error("The customer can no longer be found in Cin7 under that name.");
+    const fresh = buildCustomerSnapshot(raw, new Date().toISOString());
+    if (fresh.cin7CustomerId !== cur.snapshot.cin7CustomerId) throw new Error("The Cin7 customer behind that name has changed; the approved quotation's customer is not changed.");
+    const candidate: CustomerSnapshot = { ...cur.snapshot, billingAddress: fresh.billingAddress, readAt: fresh.readAt };
+    const changes = diffSnapshots(cur.snapshot, candidate).filter((c) => c.field === "Billing address");
+    let applied = false;
+    if (apply && changes.length > 0) {
+      await appendSnapshot(db, a.orgId, quoteId, candidate, { email: a.email, ownerEmail: ownerEmailOf(a) }, "Billing address refreshed from Cin7 (approved quotation; nothing else changed)", { approvedAddressRefresh: true });
+      await auditActor(db, a, { action: "newquip.quote_customer_address_refreshed", summary: "Refreshed the billing address on an approved quotation from Cin7 (read-only; no Cin7 write; nothing else changed)", detail: { quoteId, before: changes[0].before, after: changes[0].after } });
+      applied = true;
+    }
+    return { ok: true, data: { preview: { changes, applied, withdrawsConfirmation: false }, view: await viewOf(db, a, quoteId) } };
+  } catch (e) { return { ok: false, error: errText(e) }; }
+}

@@ -8,7 +8,7 @@ import { Status } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
 import { formatSast } from "@/lib/approvals/time";
 import type { ContactChoice } from "@/lib/newquip-quotes/customer-snapshot";
-import { chooseQuoteContactAction, clearQuoteCustomerAction, getQuoteCustomerAction, refreshQuoteCustomerAction, searchQuoteCustomersForQuoteAction, selectQuoteCustomerAction, type QuoteCustomerView, type RefreshPreview } from "../customer-actions";
+import { chooseQuoteContactAction, clearQuoteCustomerAction, getQuoteCustomerAction, refreshApprovedBillingAddressAction, refreshQuoteCustomerAction, searchQuoteCustomersForQuoteAction, selectQuoteCustomerAction, type QuoteCustomerView, type RefreshPreview } from "../customer-actions";
 import type { CustomerHit } from "@/lib/newquip-customers/cin7-customer-read";
 import { fieldValue, isValidEmail, type Field } from "@/lib/newquip-quotes/customer-snapshot";
 import type { Stage1CustomerFacts } from "@/newquip/quote/stage1-steps";
@@ -98,7 +98,7 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
   const preview = async (apply: boolean) => {
     setLabel(apply ? "Applying the Cin7 changes…" : "Checking Cin7 for changes…"); setErr(null);
     try {
-      const r = await refreshQuoteCustomerAction(quoteId, apply);
+      const r = v?.addressRefreshable ? await refreshApprovedBillingAddressAction(quoteId, apply) : await refreshQuoteCustomerAction(quoteId, apply);
       if (r.ok && r.data) { setDiff(r.data.preview); setV(r.data.view); const e = r.data.view.effect; if (apply && e && (e.confirmationCleared || e.signoffCleared || e.returnedToRep || e.approvalSyncError)) { setEffectNote(effectText(e)); onQuoteChanged?.(); } } else setErr(r.error ?? "Refresh failed.");
     } catch { setErr("Refresh failed. Please try again."); } finally { setLabel(null); }
   };
@@ -247,9 +247,9 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
             <dt className="text-slate-600">Billing address</dt><dd>{a ? [a.line1, a.line2, a.city, a.state, a.postcode, a.country].map((f) => fieldValue(f)).filter(Boolean).join(", ") || "blank in Cin7" : "no billing address in Cin7"}</dd>
           </dl>
           {v.history.length > 0 && <p className="mt-2 text-xs text-slate-600">History: {v.history.map((h) => `#${h.seq}${h.cleared ? " cleared" : ""} ${h.by} ${formatSast(h.at)}`).join(" · ")}</p>}
-          {v.editable && editable && (
+          {((v.editable && editable) || v.addressRefreshable) && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button type="button" className="min-h-11" variant="secondary" disabled={busy} loading={label === "Checking Cin7 for changes…"} onClick={() => void preview(false)}>Check Cin7 for changes</Button>
+              <Button type="button" className="min-h-11" variant="secondary" disabled={busy} loading={label === "Checking Cin7 for changes…"} onClick={() => void preview(false)}>{v.addressRefreshable ? "Check Cin7 for a new billing address" : "Check Cin7 for changes"}</Button>
               {diff && diff.changes.length > 0 && !diff.applied && <Button type="button" className="min-h-11" disabled={busy} onClick={() => void preview(true)}>Apply {diff.changes.length} change{diff.changes.length === 1 ? "" : "s"}</Button>}
             </div>
           )}

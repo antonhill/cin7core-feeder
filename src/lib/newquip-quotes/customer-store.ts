@@ -45,10 +45,12 @@ export async function snapshotHistory(db: Db, orgId: string, quoteId: string): P
 /** Appends a snapshot for an EDITABLE quotation of this organisation. Returns the stored row. */
 export async function appendSnapshot(
   db: Db, orgId: string, quoteId: string, snapshot: CustomerSnapshot, who: { email: string; ownerEmail?: string | null }, reason: string,
+  /** Only for the approved-quotation BILLING ADDRESS refresh: the caller has already proved nothing but the address (and read time) differs; the database guard (0130) enforces the same rule independently. */
+  opts: { approvedAddressRefresh?: boolean } = {},
 ): Promise<StoredSnapshot> {
   const q = await loadQuote(db, orgId, quoteId);
   if (!q) throw new Error("Quote not found.");
-  if (q.state === "MANAGER_APPROVED_FINAL") throw new Error("The customer details of an approved quotation are immutable.");
+  if (q.state === "MANAGER_APPROVED_FINAL" && !opts.approvedAddressRefresh) throw new Error("The customer details of an approved quotation are immutable.");
   const prior = await latestRow(db, orgId, quoteId);
   const seq = (prior?.seq ?? 0) + 1;
   const ins = await db.from("newquip_quote_customers").insert({

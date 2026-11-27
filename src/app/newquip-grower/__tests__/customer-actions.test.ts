@@ -108,6 +108,57 @@ describe("customer selection and snapshot", () => {
       expect(r.error).toMatch(/immutable/);
     expect(db.rows("newquip_quote_customers")).toHaveLength(0);
   });
+  describe("approved quotation: billing address refresh only", () => {
+    const NO_ADDR = { ...RAW, Addresses: [] };
+    const seed = async () => { // a Rep selects with NO billing address in Cin7, chooses the contact, then the quotation is approved
+      quote(); vi.mocked(readCin7Customer).mockResolvedValue(NO_ADDR);
+      await actions.selectQuoteCustomerAction("q1", "Boerdery"); await actions.chooseQuoteContactAction("q1", { source: "CIN7_CONTACT", contactIndex: 0 });
+      db.rows("newquip_quotes")[0].state = "MANAGER_APPROVED_FINAL";
+    };
+    it("the warning is present, then clears after the address is added in Cin7 and the Rep refreshes; the approved quotation, contact and history are kept", async () => {
+      await seed();
+      expect((await actions.getQuoteCustomerAction("q1")).data!.issues).toContain("The customer has no billing address in Cin7.");
+      vi.mocked(readCin7Customer).mockResolvedValue(RAW);
+      const pv = await actions.refreshApprovedBillingAddressAction("q1", false);
+      expect(pv.data!.preview.changes.map((c) => c.field)).toEqual(["Billing address"]); expect(pv.data!.preview.applied).toBe(false);
+      expect(db.rows("newquip_quote_customers")).toHaveLength(2); // preview stores nothing
+      const ap = await actions.refreshApprovedBillingAddressAction("q1", true);
+      expect(ap.ok).toBe(true); expect(ap.data!.preview.applied).toBe(true);
+      expect(ap.data!.view.issues).toEqual([]);
+      expect(ap.data!.view.snapshot!.billingAddress!.line1).toEqual({ state: "present", value: "PO Box 1" });
+      expect(ap.data!.view.snapshot!.chosenContact).toMatchObject({ name: "Piet", email: "piet@boerdery.co.za" }); // contact kept
+      expect(db.rows("newquip_quote_customers").map((x) => x.seq)).toEqual([1, 2, 3]); // history kept, appended
+      expect(db.rows("newquip_quotes")[0].state).toBe("MANAGER_APPROVED_FINAL"); // workflow state untouched
+      expect(vi.mocked(logActivity).mock.calls.some((c) => JSON.stringify(c).includes("newquip.quote_customer_address_refreshed"))).toBe(true);
+    });
+    it("the warning REMAINS when Cin7 genuinely has no billing address (nothing stored)", async () => {
+      await seed();
+      const r = await actions.refreshApprovedBillingAddressAction("q1", true);
+      expect(r.data!.preview.changes).toEqual([]); expect(r.data!.preview.applied).toBe(false);
+      expect(r.data!.view.issues).toContain("The customer has no billing address in Cin7.");
+      expect(db.rows("newquip_quote_customers")).toHaveLength(2);
+    });
+    it("a shipping-only address is not accepted as billing", async () => {
+      await seed(); vi.mocked(readCin7Customer).mockResolvedValue({ ...RAW, Addresses: [{ Type: "Shipping", Line1: "Dock 4", DefaultForType: true }] });
+      const r = await actions.refreshApprovedBillingAddressAction("q1", true);
+      expect(r.data!.view.issues).toContain("The customer has no billing address in Cin7.");
+    });
+    it("a different Cin7 customer behind the name, a non-approved quotation and an estimator-only caller are all refused", async () => {
+      await seed(); vi.mocked(readCin7Customer).mockResolvedValue({ ...RAW, ID: "other" });
+      expect((await actions.refreshApprovedBillingAddressAction("q1", true)).error).toMatch(/has changed/);
+      db.rows("newquip_quotes")[0].state = "REP_DRAFT"; vi.mocked(readCin7Customer).mockResolvedValue(RAW);
+      expect((await actions.refreshApprovedBillingAddressAction("q1", true)).error).toMatch(/Only an approved/);
+      db.rows("newquip_quotes")[0].state = "MANAGER_APPROVED_FINAL";
+      const { resolveRoles } = await import("@/lib/approvals/role-store");
+      vi.mocked(resolveRoles).mockResolvedValueOnce(new Set(["ESTIMATOR"]) as never);
+      expect((await actions.refreshApprovedBillingAddressAction("q1", true)).error).toMatch(/Only a Rep or Manager/);
+      expect(db.rows("newquip_quote_customers")).toHaveLength(2);
+    });
+    it("another organisation's quotation is not found", async () => {
+      await seed(); db.rows("newquip_quotes")[0].org_id = "org-b";
+      expect((await actions.refreshApprovedBillingAddressAction("q1", true)).error).toBe("Quote not found.");
+    });
+  });
   it("only a Rep may select: a caller without the rep role is refused", async () => {
     quote();
     const { resolveRoles } = await import("@/lib/approvals/role-store");
