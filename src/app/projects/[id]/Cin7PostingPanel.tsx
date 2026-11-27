@@ -118,7 +118,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
             ))}
           </dl>
         ) : <p className="mt-1 text-slate-600">No Cin7 Sales Order yet. Use <strong>Create the Cin7 Sales Order</strong> above: products and charges come from the approved quotation, and the order is checked and linked automatically.</p>}
-        {!link && gates.isManager && (
+        {!link && gates.isOrgAdmin && (
           <details className="mt-3 rounded border border-amber-200 bg-amber-50/40 p-3">
             <summary className="cursor-pointer py-1.5 text-xs font-medium text-amber-800">Advanced / administrative recovery (administrators only): attach an existing Cin7 Sale</summary>
             <p className="mt-2 text-xs text-slate-600">Only for a Sale the automatic creation could not finish linking. It reads the Sale live and links it ONLY if it is this project&apos;s own Sale (ExternalID, customer, products and totals all match the project). Another project&apos;s Sale, or any mismatch, is refused. A reason is required and the attempt is audited. Nothing is written to Cin7.</p>

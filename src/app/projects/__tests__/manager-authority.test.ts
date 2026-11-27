@@ -95,7 +95,8 @@ describe("negative: who is refused Manager work", () => {
   it.each(roleless)("%s cannot map, create the Sale or post", async (_n, who) => {
     as(who);
     await actions.resolveScopeItemAction("p1", MAP);
-    if (vi.mocked(scopeStore.resolveScopeItem).mock.calls.length) expect(gatesSeen()).toMatchObject({ isManager: false, canMapProducts: false });
+    if (who.orgId) expect(scopeStore.resolveScopeItem).not.toHaveBeenCalled(); // another organisation never reaches the store
+    else { expect(scopeStore.resolveScopeItem).toHaveBeenCalledTimes(1); expect(gatesSeen()).toMatchObject({ isManager: false, canMapProducts: false }); } // the store is the second gate: it refuses these gates
     expect((await actions.searchMappingProductsAction("door")).ok).toBe(false);
     await actions.createCin7SaleAction("p1", { confirmation: "x", customerName: "c", location: "MSTR", revenueAccount: "200", cin7TaxRule: "t" });
     const sale = vi.mocked(saleStore.createSaleForProject).mock.calls[0]?.[2]; if (sale) expect(sale).toMatchObject({ isManager: false });
