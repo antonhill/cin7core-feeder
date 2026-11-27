@@ -191,7 +191,7 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
                     <Input label="Reason (required)" value={r.reason} onChange={(e) => set({ reason: e.target.value })} />
                     <Button size="sm" variant="secondary" disabled={working || !r.reason.trim()} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "EXCLUDE", reason: r.reason }), `sale:item:${i.id}`)}>Exclude from the Sale</Button>
                   </div>
-                ) : <p className="mt-1 text-xs text-slate-600">A manager resolves this.</p>}
+                ) : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">A manager resolves this. Here &quot;manager&quot; means an organisation owner or admin (Settings → Members); a NewQuip Manager role alone does not show these controls. Sign in as an owner/admin, or ask an administrator to change your organisation role.</p>}
                 <Feedback k={`sale:item:${i.id}`} />
                 {gates.isManager ? (
                   <details open className="mt-3 rounded border border-slate-200 p-3">
@@ -213,7 +213,7 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
                       <Button size="sm" disabled={working || !r.reason.trim() || (multi[i.id] ?? []).length === 0} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "MAP_LINES", saveAsReusable: saveReuse[i.id] ?? false, reason: r.reason, lines: (multi[i.id] ?? []).map((p) => ({ sku: p.sku, factor: Number(p.quantity), unit: i.unit })) }), `sale:item:${i.id}`)}>Save mapping</Button>
                     </div>
                   </details>
-                ) : <p className="mt-1 text-xs text-slate-600">A manager resolves this.</p>}
+                ) : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">A manager resolves this. Here &quot;manager&quot; means an organisation owner or admin (Settings → Members); a NewQuip Manager role alone does not show these controls. Sign in as an owner/admin, or ask an administrator to change your organisation role.</p>}
               </div>
             );
           })}

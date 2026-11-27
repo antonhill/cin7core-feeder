@@ -188,7 +188,7 @@ describe("role and state cases keep today's messaging", () => {
   it("non-manager with blockers still sees the manager notice per item and the preflight button disabled", () => {
     initial = status({ gates: { ...gates, isManager: false }, scopeItems: [item], blockers: [item] }).data;
     render(<Host />);
-    expect(screen.getAllByText("A manager resolves this.").length).toBe(2);
+    expect(screen.getAllByTestId("resolve-needs-admin").length).toBe(2);
     goto("preflight");
     expect((screen.getByRole("button", { name: /Run P0 checklist/ }) as HTMLButtonElement).disabled).toBe(true);
   });
