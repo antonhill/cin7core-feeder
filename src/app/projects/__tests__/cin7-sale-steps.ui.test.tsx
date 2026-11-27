@@ -192,20 +192,20 @@ describe("role and state cases keep today's messaging", () => {
     goto("preflight");
     expect((screen.getByRole("button", { name: /Run P0 checklist/ }) as HTMLButtonElement).disabled).toBe(true);
   });
-  it("NewQuip Manager (not org admin) with blockers: sees the mapping controls, NOT Exclude, and Create stays disabled", () => {
-    initial = status({ gates: { ...gates, isManager: false, canMapProducts: true }, scopeItems: [item], blockers: [item] }).data;
+  it("a Manager who is NOT an org admin sees the mapping controls AND Exclude (with a mandatory reason), but not the reusable-mapping option", () => {
+    initial = status({ gates: { ...gates, isManager: true, canMapProducts: true, isOrgAdmin: false }, scopeItems: [item], blockers: [item] }).data;
     render(<Host />);
     expect(screen.getAllByText(/Map this package to Cin7 products/).length).toBe(1);
-    expect(screen.queryByRole("button", { name: /Exclude from the Sale/ })).toBeNull();
-    expect(screen.getAllByTestId("exclude-needs-admin").length).toBe(1);
+    expect(screen.getByRole("button", { name: /Exclude from the Sale/ })).toBeTruthy();
     expect(screen.queryByTestId("resolve-needs-admin")).toBeNull();
     expect(screen.queryByText(/also save as a reusable mapping/)).toBeNull();
   });
-  it("an org admin still sees both Exclude and the mapping controls", () => {
-    initial = status({ gates: { ...gates, canMapProducts: true }, scopeItems: [item], blockers: [item] }).data;
+  it("an org admin who is also a Manager additionally sees the reusable-mapping option (shared configuration)", () => {
+    initial = status({ gates: { ...gates, canMapProducts: true, isOrgAdmin: true }, scopeItems: [item], blockers: [item] }).data;
     render(<Host />);
     expect(screen.getByRole("button", { name: /Exclude from the Sale/ })).toBeTruthy();
     expect(screen.getAllByText(/Map this package to Cin7 products/).length).toBe(1);
+    expect(screen.getAllByText(/also save as a reusable mapping/).length).toBeGreaterThan(0);
   });
   it("writes off: today's reason is kept and Create stays disabled", () => {
     initial = status({ gates: { ...gates, writesEnabled: false } }).data;

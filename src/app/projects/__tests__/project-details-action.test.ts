@@ -9,6 +9,11 @@ import * as actions from "../actions";
 
 vi.mock("@/lib/authorization", () => ({ requireModuleAccess: vi.fn() }));
 vi.mock("@/lib/require-org-admin", () => ({ requireOrgAdmin: vi.fn() }));
+// The Manager gate (src/lib/projects/business-manager.ts) is tested on its own (business-manager.test.ts); these suites prove the ACTIONS call it, so it is wired to the org-admin mock they already drive.
+vi.mock("@/lib/projects/business-manager", async () => {
+  const { requireOrgAdmin } = await import("@/lib/require-org-admin");
+  return { requireBusinessManager: (a: string) => requireOrgAdmin(a), callerIsBusinessManager: async (a: string) => { try { await requireOrgAdmin(a); return true; } catch { return false; } } };
+});
 vi.mock("@/lib/approvals/role-store", () => ({ listOrgUsers: vi.fn() }));
 vi.mock("@/lib/projects/scope-access", async (orig) => ({ ...(await orig<typeof import("@/lib/projects/scope-access")>()), guardBillingScope: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: vi.fn(() => ({ __db: true })) }));

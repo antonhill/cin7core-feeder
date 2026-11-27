@@ -13,6 +13,11 @@ const REC = { saleId: "x", customerName: "c", location: "l", revenueAccount: "20
 
 vi.mock("@/lib/authorization", () => ({ requireModuleAccess: vi.fn() }));
 vi.mock("@/lib/require-org-admin", () => ({ requireOrgAdmin: vi.fn() }));
+// The Manager gate (src/lib/projects/business-manager.ts) is tested on its own (business-manager.test.ts); these suites prove the ACTIONS call it, so it is wired to the org-admin mock they already drive.
+vi.mock("@/lib/projects/business-manager", async () => {
+  const { requireOrgAdmin } = await import("@/lib/require-org-admin");
+  return { requireBusinessManager: (a: string) => requireOrgAdmin(a), callerIsBusinessManager: async (a: string) => { try { await requireOrgAdmin(a); return true; } catch { return false; } } };
+});
 vi.mock("@/lib/projects/scope-access", async (orig) => ({ ...(await orig<typeof import("@/lib/projects/scope-access")>()), guardBillingScope: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: vi.fn(() => ({ __db: true })) }));
 vi.mock("@/lib/activity-log", () => ({ logActivity: vi.fn(() => Promise.resolve()) }));
@@ -46,7 +51,7 @@ afterEach(() => { if (savedUrls.s === undefined) delete process.env.SUPABASE_URL
 describe("the write gates are derived on the server", () => {
   it("OFF by default: with the flag unset the store receives writesEnabled=false", async () => {
     await actions.postClaimToCin7Action("p", "c", POST_CONFIRMATION_TEXT);
-    expect(gatesOf()).toEqual({ writesEnabled: false, orgEnabled: true, isManager: true, canMapProducts: true });
+    expect(gatesOf()).toEqual({ writesEnabled: false, orgEnabled: true, isManager: true, canMapProducts: true, isOrgAdmin: true });
   });
   it.each(["TRUE", "1", "yes", "false", ""])("only the exact string 'true' enables writes (%j does not)", async (v) => {
     process.env.NEWQUIP_CIN7_WRITES_ENABLED = v;
@@ -206,7 +211,7 @@ describe("verifyInvoiceStatusesAction (UAT-028): read-only, manager only, one Sa
   });
   it("is owner/admin only: a plain user is refused and Cin7 is not read", async () => {
     vi.mocked(requireOrgAdmin).mockRejectedValue(new Error("not admin"));
-    expect(await actions.verifyInvoiceStatusesAction("p1")).toEqual({ ok: false, error: "Only an owner or admin can verify invoice statuses against Cin7." });
+    expect(await actions.verifyInvoiceStatusesAction("p1")).toEqual({ ok: false, error: "Only a Manager can verify invoice statuses against Cin7." });
     expect(fetchSale).not.toHaveBeenCalled();
   });
   it("a project with no linked Sale, a Sale on another instance, or another instance being active reads nothing", async () => {

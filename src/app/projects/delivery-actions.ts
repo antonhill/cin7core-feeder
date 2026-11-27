@@ -5,7 +5,7 @@
 // This file may export ONLY async functions and erased interfaces ("use server" rule in CLAUDE.md).
 
 import { requireModuleAccess } from "@/lib/authorization";
-import { requireOrgAdmin } from "@/lib/require-org-admin";
+import { requireBusinessManager } from "@/lib/projects/business-manager";
 import { logActivity } from "@/lib/activity-log";
 import { createServiceRoleClient } from "@/supabase/server";
 import { PROJECTS_MODULE } from "@/app/module-nav";
@@ -24,7 +24,7 @@ async function managerContext(projectId: string) {
   assertNewquipOrg(orgId);
   const db = createServiceRoleClient();
   await guardBillingScope(db, orgId, projectId, await callerIsOrgAdmin());
-  await requireOrgAdmin("manage delivery allocation"); // throws unless an owner/admin
+  await requireBusinessManager("manage delivery allocation"); // throws unless a business Manager
   return { orgId, userId, email: email ?? "unknown", db };
 }
 

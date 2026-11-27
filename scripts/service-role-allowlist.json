@@ -98,6 +98,7 @@
     "src/lib/current-org.ts",
     "src/lib/demo-mode/context.ts",
     "src/lib/org-switch.ts",
+    "src/lib/projects/business-manager.ts",
     "src/lib/require-org-admin.ts",
     "src/lib/require-privileged.ts",
     "src/lib/require-super-admin.ts",

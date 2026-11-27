@@ -62,7 +62,7 @@ export async function amendVariationSchedule(
   db: Db, gates: { isManager: boolean }, email: string,
   input: { orgId: string; projectId: string; variationId: string; stages: readonly ScheduleStageInput[]; reason: string },
 ): Promise<void> {
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can amend a variation's billing schedule.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can amend a variation's billing schedule.");
   if (!input.reason.trim()) fail("A reason is required to amend a billing schedule.");
   const check = validateVariationSchedule(input.stages);
   if (!check.ok) fail(check.error);
@@ -83,7 +83,7 @@ export async function createVariationBillingProject(
   db: Db, gates: { isManager: boolean }, email: string,
   input: { orgId: string; projectId: string; variationId: string; /** The variation's physical products, entered ONCE here (controlled scope addition); every later step inherits them. */ products?: Array<{ sku: string; description: string; quantity: number }> },
 ): Promise<{ billingProjectId: string; created: boolean }> {
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can start variation billing.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can start variation billing.");
   const v = await loadVariation(db, input.orgId, input.projectId, input.variationId);
   if (v.status !== "APPROVED") fail(`Only an APPROVED variation can be billed (this one is ${v.status}).`);
   if (v.amount_cents < 0) fail(NEGATIVE_VARIATION_UNSUPPORTED);

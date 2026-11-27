@@ -19,6 +19,11 @@ const ORG = NEWQUIP_POC_ORG_IDS[0];
 let db: FakeDb;
 vi.mock("@/lib/authorization", () => ({ requireModuleAccess: vi.fn() }));
 vi.mock("@/lib/require-org-admin", () => ({ requireOrgAdmin: vi.fn() }));
+// The Manager gate (src/lib/projects/business-manager.ts) is tested on its own (business-manager.test.ts); these suites prove the ACTIONS call it, so it is wired to the org-admin mock they already drive.
+vi.mock("@/lib/projects/business-manager", async () => {
+  const { requireOrgAdmin } = await import("@/lib/require-org-admin");
+  return { requireBusinessManager: (a: string) => requireOrgAdmin(a), callerIsBusinessManager: async (a: string) => { try { await requireOrgAdmin(a); return true; } catch { return false; } } };
+});
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: vi.fn(() => db) }));
 vi.mock("@/lib/activity-log", () => ({ logActivity: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/lib/projects/cin7-adapter", () => ({ buildCin7Port: vi.fn(() => ({})), singleActiveInstanceId: vi.fn(() => Promise.resolve("inst")) }));

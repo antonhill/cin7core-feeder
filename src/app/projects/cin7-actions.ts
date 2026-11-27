@@ -7,10 +7,9 @@
 import { verifyInvoiceStatuses, type InvoiceVerification } from "@/lib/projects/invoice-verification";
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
+import { callerIsBusinessManager } from "@/lib/projects/business-manager";
 import { logActivity } from "@/lib/activity-log";
 import { createServiceRoleClient } from "@/supabase/server";
-import { requireCurrentOrg } from "@/lib/current-org";
-import { callerHoldsNewquipManagerRole } from "@/lib/projects/mapping-authority";
 import { searchCatalogue, type CatalogueResult } from "@/lib/projects/catalogue-search";
 import { PROJECTS_MODULE } from "@/app/module-nav";
 import { prepareInvoiceProposal, type PreparedInvoice } from "@/lib/projects/invoice-proposal-store";
@@ -41,23 +40,18 @@ function message(e: unknown): string {
 }
 
 async function gatesFor(orgId: string): Promise<WriteGates> {
-  let isManager = false;
-  try {
-    await requireOrgAdmin("manage Cin7 posting");
-    isManager = true;
-  } catch {
-    isManager = false; // fail closed
-  }
-  let canMapProducts = isManager;
-  if (!isManager && isNewquipPocOrg(orgId)) {
-    try { const me = await requireCurrentOrg(); canMapProducts = me.orgId === orgId && (await callerHoldsNewquipManagerRole(createServiceRoleClient(), orgId, me.userId)); } catch { canMapProducts = false; }
-  }
+  // isManager = a business Manager (NewQuip: the explicit Manager role, member or admin; elsewhere an org owner/admin): creates/reconciles the Sale, prepares and posts invoices, maps and resolves scope.
+  // isOrgAdmin = the organisation owner/admin tier: ONLY the break-glass / configuration actions (Sale recovery, reusable mappings, P0 tooling). One does not imply the other.
+  const isManager = await callerIsBusinessManager("manage Cin7 posting");
+  let isOrgAdmin = false;
+  try { await requireOrgAdmin("administer Cin7 project configuration"); isOrgAdmin = true; } catch { isOrgAdmin = false; } // fail closed
   return {
     // OFF by default: only the exact string "true" turns the writer on.
     writesEnabled: cin7WritesEnabled(process.env),
     orgEnabled: isNewquipPocOrg(orgId),
     isManager,
-    canMapProducts,
+    canMapProducts: isManager,
+    isOrgAdmin,
   };
 }
 
@@ -100,12 +94,12 @@ export async function recoverLinkCin7SaleAction(projectId: string, input: { sale
     const gates = await gatesFor(orgId);
     await guardBillingScope(createServiceRoleClient(), orgId, projectId, gates.isManager);
     if (!gates.orgEnabled) throw new Error("Cin7 Sale recovery is not enabled for this organization.");
-    if (!gates.isManager) throw new Error("Only an organisation administrator can run Sale recovery.");
+    if (!gates.isOrgAdmin) throw new Error("Only an organisation administrator can run Sale recovery (a break-glass action, not a Manager task).");
     const db = createServiceRoleClient();
     const instanceId = await singleActiveInstanceId(db, orgId);
     if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("Recovery can only verify a Sale on the expected NewQuip POC Cin7 instance; it is not.");
     try {
-      const link = await recoverLinkExistingSale(db, buildSaleCreationPort(db, orgId, instanceId), gates, email ?? "unknown", { orgId, projectId, instanceId, ...input });
+      const link = await recoverLinkExistingSale(db, buildSaleCreationPort(db, orgId, instanceId), { ...gates, isManager: gates.isOrgAdmin === true }, email ?? "unknown", { orgId, projectId, instanceId, ...input });
       await logActivity(db, { orgId, actor: { userId, email }, action: "projects.cin7_sale_recovery_linked", summary: "ADMIN RECOVERY: linked an existing Cin7 Advanced Sale to a project after verifying it against the project's plan (read-only; nothing written to Cin7)", detail: { projectId, saleId: input.saleId.trim(), reason: input.reason.trim() } });
       return { ok: true, data: link };
     } catch (e) {
@@ -150,7 +144,7 @@ export async function getInvoiceProposalAction(projectId: string, claimId: strin
     const gates = await gatesFor(orgId);
     await guardBillingScope(createServiceRoleClient(), orgId, projectId, gates.isManager);
     if (!gates.orgEnabled) throw new Error("Not enabled for this organization.");
-    if (!gates.isManager) throw new Error("Only a manager (org owner/admin) can prepare an invoice.");
+    if (!gates.isManager) throw new Error("Only a Manager can prepare an invoice.");
     const db = createServiceRoleClient();
     const link = await loadSaleLink(db, orgId, projectId);
     if (!link) throw new Error("This project has no linked Cin7 Sale. Link or create one first.");
@@ -268,10 +262,10 @@ export async function resolveScopeItemAction(projectId: string, input: { itemId:
       mappingRef = { packageKey: key, version: m.version };
     }
     const kind = input.useSavedVersion !== undefined ? "MAP_LINES" as const : input.kind;
-    if (input.saveAsReusable && !gates.isManager) throw new Error("Saving a reusable mapping needs an organisation owner/admin. Your mapping for this project can still be saved without it.");
+    if (input.saveAsReusable && !gates.isOrgAdmin) throw new Error("Saving a reusable mapping (shared organisation configuration) needs an organisation owner/admin. Your mapping for this project can still be saved without it.");
     const items = await resolveScopeItem(db, port, { isManager: gates.isManager, canMapProducts: gates.canMapProducts }, email ?? "unknown", { orgId, projectId, itemId: input.itemId, kind, sku: input.sku, quantity: input.quantity, lines, mappingRef, reason: input.reason });
     if (input.saveAsReusable && input.useSavedVersion === undefined && kind === "MAP_LINES" && current && lines) {
-      const saved = await saveMappingVersion(db, port, { isManager: gates.isManager }, email ?? "unknown", { orgId, packageKey: packageKeyOf(current), lines, reason: input.reason });
+      const saved = await saveMappingVersion(db, port, { isManager: gates.isOrgAdmin === true }, email ?? "unknown", { orgId, packageKey: packageKeyOf(current), lines, reason: input.reason });
       await logActivity(db, { orgId, actor: { userId, email }, action: "projects.package_mapping_saved", summary: `Saved reusable mapping ${saved.package_key} v${saved.version}`, detail: { projectId, packageKey: saved.package_key, version: saved.version, lines: saved.lines } });
     }
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.scope_item_resolved", summary: `Resolved an unmapped product scope item (${input.kind}; no Cin7 write)`, detail: { projectId, itemId: input.itemId, kind: input.kind, sku: input.sku ?? null, quantity: input.quantity ?? null, lines: lines ?? input.lines ?? null, mappingRef: mappingRef ?? null, reason: input.reason } });
@@ -332,7 +326,7 @@ export async function runP0ChecklistAction(projectId: string, input: Omit<P0Inpu
     const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
     await guardBillingScope(createServiceRoleClient(), orgId, projectId, (await gatesFor(orgId)).isManager);
     const gates = await gatesFor(orgId);
-    if (!gates.isManager) throw new Error("Only a manager (org owner/admin) can run the P0 checklist.");
+    if (!gates.isManager) throw new Error("Only a Manager can run the read-only pre-flight check.");
     if (!gates.orgEnabled) throw new Error("Cin7 Sale creation is not enabled for this organization.");
     const db = createServiceRoleClient();
     const proj = await db.from("projects").select("project_reference").eq("org_id", orgId).eq("id", projectId).maybeSingle();
@@ -361,7 +355,7 @@ export async function getP0PrepStatusAction(): Promise<Cin7ActionResult<P0PrepSt
   try {
     const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
     const g = await gatesFor(orgId);
-    return { ok: true, data: { enabled: g.orgEnabled, isManager: g.isManager } };
+    return { ok: true, data: { enabled: g.orgEnabled, isManager: g.isOrgAdmin === true } };
   } catch (e) {
     return { ok: false, error: message(e) };
   }
@@ -373,7 +367,7 @@ export async function searchP0ProductsAction(location: string, query: string): P
     const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
     const g = await gatesFor(orgId);
     if (!g.orgEnabled) throw new Error("Not enabled for this organization.");
-    if (!g.isManager) throw new Error("Only a manager (org owner/admin) can prepare a P0 project.");
+    if (!g.isOrgAdmin) throw new Error("Only an organisation administrator can prepare a P0 project.");
     return { ok: true, data: await searchProductStock(createServiceRoleClient(), orgId, location, query) };
   } catch (e) {
     return { ok: false, error: message(e) };
@@ -390,7 +384,7 @@ export async function createP0ProjectAction(input: CreateP0Input): Promise<Cin7A
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     const g = await gatesFor(orgId);
     if (!g.orgEnabled) throw new Error("Not enabled for this organization.");
-    if (!g.isManager) throw new Error("Only a manager (org owner/admin) can prepare a P0 project.");
+    if (!g.isOrgAdmin) throw new Error("Only an organisation administrator can prepare a P0 project.");
     const db = createServiceRoleClient();
     const inst = await db.from("cin7_instances").select("id, name").eq("org_id", orgId).eq("active", true);
     if (inst.error) throw new Error(inst.error.message);
@@ -398,7 +392,7 @@ export async function createP0ProjectAction(input: CreateP0Input): Promise<Cin7A
     if (list.length !== 1 || list[0].id !== NEWQUIP_POC_CIN7_INSTANCE_ID) {
       throw new Error(list.length === 0 ? "No active Cin7 instance." : list.length > 1 ? `${list.length} active Cin7 instances; P0 will not choose one.` : `The active Cin7 instance is "${list[0].name}", not the NewQuip POC instance.`);
     }
-    const r = await createP0Project(db, buildSaleCreationPort(db, orgId, list[0].id), { isManager: g.isManager }, email ?? "unknown", OPERATIONAL_CUSTOMER_DENYLIST, { ...input, orgId });
+    const r = await createP0Project(db, buildSaleCreationPort(db, orgId, list[0].id), { isManager: g.isOrgAdmin === true }, email ?? "unknown", OPERATIONAL_CUSTOMER_DENYLIST, { ...input, orgId });
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.p0_project_created", summary: "Created a disposable P0 acceptance project (Toolbox rows only; no Cin7 write)", detail: { projectId: r.projectId, reference: r.reference, skus: input.products.map((p) => p.sku) } });
     return { ok: true, data: r };
   } catch (e) {
@@ -438,7 +432,7 @@ export async function verifyInvoiceStatusesAction(projectId: string): Promise<Ci
     const db = createServiceRoleClient();
     await guardBillingScope(db, orgId, projectId, gates.isManager);
     if (!gates.orgEnabled) throw new Error("Not enabled for this organization.");
-    if (!gates.isManager) throw new Error("Only an owner or admin can verify invoice statuses against Cin7.");
+    if (!gates.isManager) throw new Error("Only a Manager can verify invoice statuses against Cin7.");
     const instanceId = await singleActiveInstanceId(db, orgId);
     if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("Invoice statuses can only be verified on the expected NewQuip POC Cin7 instance; it is not.");
     const link = await loadSaleLink(db, orgId, projectId);
@@ -462,7 +456,7 @@ export async function getCin7ReferenceOptionsAction(projectId: string): Promise<
     const gates = await gatesFor(orgId);
     await guardBillingScope(createServiceRoleClient(), orgId, projectId, gates.isManager);
     if (!gates.orgEnabled) throw new Error("Not enabled for this organization.");
-    if (!gates.isManager) throw new Error("Only an owner or admin can load the Cin7 lists.");
+    if (!gates.isManager) throw new Error("Only a Manager can load the Cin7 lists.");
     const db = createServiceRoleClient();
     const inst = await db.from("cin7_instances").select("id").eq("org_id", orgId).eq("active", true);
     if (inst.error) throw new Error(inst.error.message);

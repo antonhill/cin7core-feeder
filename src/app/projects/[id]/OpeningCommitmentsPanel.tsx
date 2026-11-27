@@ -66,7 +66,7 @@ export function OpeningCommitmentsPanel({ view, isAdmin, run, working }: { view:
         </div>
       )}
       </>}
-      {!isAdmin && <p className="mt-3 text-xs text-slate-600">Only a manager (org owner/admin) can set opening commitments.</p>}
+      {!isAdmin && <p className="mt-3 text-xs text-slate-600">Only a Manager can set opening commitments.</p>}
     </Panel>
   );
 }

@@ -191,8 +191,7 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
                     <Input label="Reason (required)" value={r.reason} onChange={(e) => set({ reason: e.target.value })} />
                     <Button size="sm" variant="secondary" disabled={working || !r.reason.trim()} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "EXCLUDE", reason: r.reason }), `sale:item:${i.id}`)}>Exclude from the Sale</Button>
                   </div>
-                ) : gates.canMapProducts ? <p className="mt-1 text-xs text-slate-600" data-testid="exclude-needs-admin">Excluding equipment from the Sale needs an organisation owner/admin. As Manager you map it to a Cin7 product below.</p>
-                  : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">Only a Manager can map this to a Cin7 product. Ask a Manager (the NewQuip Manager role) or an organisation owner/admin.</p>}
+                ) : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">Only a Manager (the NewQuip Manager role) can map or resolve this.</p>}
                 <Feedback k={`sale:item:${i.id}`} />
                 {gates.canMapProducts ? (
                   <details open className="mt-3 rounded border border-slate-200 p-3">
@@ -210,7 +209,7 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
                       extra={(p) => (i.quantity ? `= ${Math.round(i.quantity * (Number(p.quantity) || 0) * 1e6) / 1e6} on the order` : "no quoted quantity")} /></div>
                     <div className="mt-2 flex flex-wrap items-end gap-2">
                       <Input label="Reason (required)" value={r.reason} onChange={(e) => set({ reason: e.target.value })} />
-                      {gates.isManager && <label className="flex items-center gap-1 pb-2 text-xs text-slate-600"><input type="checkbox" checked={saveReuse[i.id] ?? false} onChange={(e) => setSaveReuse({ ...saveReuse, [i.id]: e.target.checked })} /> also save as a reusable mapping (new version)</label>}
+                      {gates.isOrgAdmin && <label className="flex items-center gap-1 pb-2 text-xs text-slate-600"><input type="checkbox" checked={saveReuse[i.id] ?? false} onChange={(e) => setSaveReuse({ ...saveReuse, [i.id]: e.target.checked })} /> also save as a reusable mapping (new version)</label>}
                       <Button size="sm" disabled={working || !r.reason.trim() || (multi[i.id] ?? []).length === 0} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "MAP_LINES", saveAsReusable: saveReuse[i.id] ?? false, reason: r.reason, lines: (multi[i.id] ?? []).map((p) => ({ sku: p.sku, factor: Number(p.quantity), unit: i.unit })) }), `sale:item:${i.id}`)}>Save mapping</Button>
                     </div>
                   </details>

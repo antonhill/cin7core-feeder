@@ -6,7 +6,7 @@
 // This file may export ONLY async functions and erased interfaces ("use server" rule in CLAUDE.md).
 
 import { requireModuleAccess } from "@/lib/authorization";
-import { requireOrgAdmin } from "@/lib/require-org-admin";
+import { requireBusinessManager } from "@/lib/projects/business-manager";
 import { logActivity } from "@/lib/activity-log";
 import { createServiceRoleClient } from "@/supabase/server";
 import { PROJECTS_MODULE } from "@/app/module-nav";
@@ -97,7 +97,7 @@ export async function startVariationBillingAction(projectId: string, variationId
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     assertNewquipOrg(orgId);
-    await requireOrgAdmin("start variation billing");
+    await requireBusinessManager("start variation billing");
     const db = createServiceRoleClient();
     // Each pick is verified against the synced Cin7 catalogue and described from it (never from the browser); none = service-only.
     const verified = await resolveVariationProducts(db, orgId, products.map((p) => ({ sku: p.sku, quantity: p.quantity })));
@@ -127,7 +127,7 @@ export async function searchVariationProductsAction(query: string): Promise<Vari
   try {
     const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
     assertNewquipOrg(orgId);
-    await requireOrgAdmin("search products for a variation");
+    await requireBusinessManager("search products for a variation");
     return { ok: true, data: await searchCatalogue(createServiceRoleClient(), orgId, query) };
   } catch (e) {
     return { ok: false, error: message(e) };
@@ -139,7 +139,7 @@ export async function amendVariationScheduleAction(projectId: string, variationI
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     assertNewquipOrg(orgId);
-    await requireOrgAdmin("amend a variation billing schedule");
+    await requireBusinessManager("amend a variation billing schedule");
     const db = createServiceRoleClient();
     await amendVariationSchedule(db, { isManager: true }, email ?? "unknown", { orgId, projectId, variationId, stages: scheduleFromPercents(rows), reason });
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.variation_schedule_amended", summary: "Amended an approved variation's billing schedule (audited; no Cin7 write)", detail: { projectId, variationId, reason } });

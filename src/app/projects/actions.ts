@@ -7,8 +7,9 @@
 
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
+import { callerIsBusinessManager, requireBusinessManager } from "@/lib/projects/business-manager";
 import { logActivity } from "@/lib/activity-log";
-import { holdsManagerRoleForCommercialApproval, listOrgUsers, tierHoldsManagerRole } from "@/lib/approvals/role-store";
+import { holdsManagerRoleForCommercialApproval, listOrgUsers } from "@/lib/approvals/role-store";
 import { validateProjectDetails } from "@/lib/projects/project-details";
 import { loadProjectDetails, updateProjectDetails } from "@/lib/projects/project-details-store";
 import { createServiceRoleClient } from "@/supabase/server";
@@ -55,9 +56,9 @@ export interface ClaimPreviewResult {
   taxRateBps: number;
 }
 
-/** Whether the caller is an org owner/admin (may see internal costs). Fails closed. */
+/** Whether the caller is a business Manager (may see internal costs; NewQuip: the explicit Manager role, elsewhere an org owner/admin). Fails closed. */
 async function isAdmin(): Promise<boolean> {
-  try { const c = await requireOrgAdmin("view internal costs"); return await tierHoldsManagerRole(createServiceRoleClient(), c.orgId, c.userId); } catch { return false; }
+  return callerIsBusinessManager("view internal costs");
 }
 
 /**
@@ -109,13 +110,7 @@ export async function getViewerPermissionsAction(): Promise<ActionResult<{ canAp
     const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
     // `newquip` shows the NewQuip-only tabs (Variations, Products & Fulfilment); every such server action re-checks it.
     const newquip = isNewquipPocOrg(orgId);
-    try {
-      const c = await requireOrgAdmin("approve in Projects");
-      if (!(await tierHoldsManagerRole(createServiceRoleClient(), c.orgId, c.userId))) throw new Error("not a manager");
-      return { ok: true, data: { canApprove: true, newquip } };
-    } catch {
-      return { ok: true, data: { canApprove: false, newquip } };
-    }
+    return { ok: true, data: { canApprove: await callerIsBusinessManager("approve in Projects"), newquip } };
   } catch (e) {
     return { ok: false, error: message(e) };
   }
@@ -125,7 +120,7 @@ export async function getViewerPermissionsAction(): Promise<ActionResult<{ canAp
 export async function listProjectManagerOptionsAction(): Promise<ActionResult<string[]>> {
   try {
     const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
-    await requireOrgAdmin("assign a project manager");
+    await requireBusinessManager("assign a project manager");
     return { ok: true, data: (await listOrgUsers(createServiceRoleClient(), orgId)).map((u) => u.email) };
   } catch (e) {
     return { ok: false, error: message(e) };
@@ -139,7 +134,7 @@ export async function listProjectManagerOptionsAction(): Promise<ActionResult<st
 export async function updateProjectDetailsAction(projectId: string, input: { projectManager: string | null; startDate: string | null; targetCompletionDate: string | null }): Promise<ActionResult<null>> {
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
-    await requireOrgAdmin("edit project details");
+    await requireBusinessManager("edit project details");
     const db = createServiceRoleClient();
     await guardBillingScope(db, orgId, projectId, true);
     const current = await loadProjectDetails(db, orgId, projectId);
@@ -244,7 +239,7 @@ export async function approveClaimAction(projectId: string, claimId: string): Pr
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     await guardBillingScope(createServiceRoleClient(), orgId, projectId, await isAdmin());
-    { const c = await requireOrgAdmin("approve a progress claim"); if (!(await tierHoldsManagerRole(createServiceRoleClient(), c.orgId, c.userId))) throw new Error("This needs the Manager role."); }
+    await requireBusinessManager("approve a progress claim");
     const db = createServiceRoleClient();
     if (await approvalsAvailable(db)) await decideDocument(db, legacyCtx(orgId, userId, email, true), "CLAIM", claimId, "APPROVE"); // one approval path: separation of duties, digest, history
     else await approveClaim(db, orgId, email ?? "unknown", projectId, claimId);
@@ -333,7 +328,7 @@ export async function approveVariationAction(projectId: string, variationId: str
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     assertNewquipOrg(orgId);
-    { const c = await requireOrgAdmin("approve a variation"); if (!(await tierHoldsManagerRole(createServiceRoleClient(), c.orgId, c.userId))) throw new Error("This needs the Manager role."); }
+    await requireBusinessManager("approve a variation");
     const db = createServiceRoleClient();
     if (await approvalsAvailable(db)) await decideDocument(db, legacyCtx(orgId, userId, email, true), "VARIATION", variationId, "APPROVE");
     else await approveVariation(db, orgId, email ?? "unknown", projectId, variationId);
@@ -348,7 +343,7 @@ export async function rejectVariationAction(projectId: string, variationId: stri
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     assertNewquipOrg(orgId);
-    { const c = await requireOrgAdmin("reject a variation"); if (!(await tierHoldsManagerRole(createServiceRoleClient(), c.orgId, c.userId))) throw new Error("This needs the Manager role."); }
+    await requireBusinessManager("reject a variation");
     const db = createServiceRoleClient();
     if (await approvalsAvailable(db)) await decideDocument(db, legacyCtx(orgId, userId, email, true), "VARIATION", variationId, "REJECT", { reason });
     else await rejectVariation(db, orgId, email ?? "unknown", projectId, variationId, reason);
@@ -367,7 +362,7 @@ export async function setOpeningCommitmentsAction(projectId: string, items: Arra
   try {
     const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
     await guardBillingScope(createServiceRoleClient(), orgId, projectId, await isAdmin());
-    await requireOrgAdmin("set opening commitments");
+    await requireBusinessManager("set opening commitments");
     const db = createServiceRoleClient();
     await setOpeningCommitments(db, orgId, email ?? "unknown", { projectId, reason, items: items.map((i) => ({ stageId: i.stageId, amountCents: randsToCents(i.rands.trim() === "" ? "0" : i.rands) })) });
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.opening_commitments_set", summary: "Set project opening commitments (prior certified value; no claim, no Cin7 write)", detail: { projectId } });

@@ -109,7 +109,7 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
   const now = input.now ?? new Date();
   if (!gates.writesEnabled) fail("Cin7 writes are switched off (NEWQUIP_CIN7_WRITES_ENABLED).");
   if (!gates.orgEnabled) fail("Cin7 Sale creation is not enabled for this organization.");
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can create a Cin7 Sale.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can create a Cin7 Sale.");
   if (input.confirmation !== CREATE_CONFIRMATION_TEXT) fail("The confirmation was not given.");
 
   const p = await db.from("projects").select("id, status, project_reference, tax_rule, tax_rate_bps, original_contract_cents, billing_scope, baseline_snapshot").eq("org_id", input.orgId).eq("id", input.projectId).maybeSingle();
@@ -213,7 +213,7 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
 export async function reconcileSaleCreation(
   db: Db, port: SaleCreationPort, gates: Pick<WriteGates, "isManager">, email: string, input: { orgId: string; projectId: string; now?: Date },
 ): Promise<CreateResult> {
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can reconcile a Sale creation.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can reconcile a Sale creation.");
   const now = input.now ?? new Date();
   let row = await loadCreation(db, input.orgId, input.projectId);
   if (!row) fail("No Sale creation has been attempted for this project; there is nothing to reconcile.");

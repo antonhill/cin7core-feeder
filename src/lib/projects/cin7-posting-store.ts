@@ -57,8 +57,10 @@ export interface WriteGates {
   orgEnabled: boolean;
   /** The caller is a manager (org owner/admin). */
   isManager: boolean;
-  /** The caller may MAP project equipment to Cin7 products: an org owner/admin, or the NewQuip functional Manager role (src/lib/projects/mapping-authority.ts). Nothing else uses this. */
+  /** The caller may MAP project equipment to Cin7 products: the same business-Manager decision as isManager (src/lib/projects/business-manager.ts); kept as a separate flag so a mapping check can never be confused with Sale creation or posting. */
   canMapProducts?: boolean;
+  /** Organisation owner/admin tier (system administration): only the break-glass and configuration actions (Sale recovery, reusable mappings, P0 tooling) need it. Not a Manager. */
+  isOrgAdmin?: boolean;
 }
 
 function fail(message: string): never {
@@ -96,7 +98,7 @@ export async function linkCin7Sale(
   input: { orgId: string; projectId: string; instanceId: string; saleId: string; revenueAccount: string },
 ): Promise<SaleLinkRow> {
   if (!gates.orgEnabled) fail("Cin7 posting is not enabled for this organization.");
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can link a Cin7 Sale.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can link a Cin7 Sale.");
   const saleId = input.saleId.trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saleId)) fail("Enter the Cin7 SaleID (a GUID, from the sale's URL in Cin7).");
   if (!input.revenueAccount.trim()) fail("The Cin7 revenue account code is required.");
@@ -154,7 +156,7 @@ export async function postClaimToCin7(
   // 1–3: flag, org, manager, explicit confirmation — all enforced HERE, whatever the UI showed.
   if (!gates.writesEnabled) fail("Cin7 writes are switched off (NEWQUIP_CIN7_WRITES_ENABLED).");
   if (!gates.orgEnabled) fail("Cin7 posting is not enabled for this organization.");
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can post a claim to Cin7.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can post a claim to Cin7.");
   if (input.confirmation !== POST_CONFIRMATION_TEXT) fail("The confirmation was not given.");
 
   // 5–7: project ACTIVE, linked Sale, APPROVED claim.
@@ -323,7 +325,7 @@ export async function reconcileClaimPosting(
   db: Db, port: Cin7Port, gates: Pick<WriteGates, "isManager">,
   input: { orgId: string; projectId: string; claimId: string; now?: Date },
 ): Promise<PostResult> {
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can reconcile a posting.");
+  if (!gates.isManager) fail("Only a manager (the NewQuip Manager role; elsewhere an org owner/admin) can reconcile a posting.");
   const now = input.now ?? new Date();
   const r = await db.from("project_claim_cin7_postings").select("*").eq("org_id", input.orgId).eq("project_id", input.projectId).eq("claim_id", input.claimId).maybeSingle();
   if (r.error) fail(r.error.message);

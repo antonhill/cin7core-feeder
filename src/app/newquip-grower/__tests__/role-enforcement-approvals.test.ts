@@ -11,6 +11,7 @@ import { createWorkbookPriceSource } from "@/newquip/grower/workbook-price-sourc
 import { NEWQUIP_MASTER_POC_SNAPSHOT } from "@/newquip/grower/snapshot";
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
+import { requireCurrentOrg } from "@/lib/current-org";
 import { requireNewquipPocOrg } from "@/newquip/require-newquip-poc-org";
 import { sendEmail } from "@/lib/email/resend";
 
@@ -24,6 +25,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (k: string) => (jar.has(k) ? { value: jar.get(k) } : undefined), set: (k: string, v: string) => { jar.set(k, v); }, delete: (k: string) => { jar.delete(k); } }) }));
 vi.mock("@/lib/authorization", () => ({ requireModuleAccess: vi.fn() }));
 vi.mock("@/lib/require-org-admin", () => ({ requireOrgAdmin: vi.fn() }));
+vi.mock("@/lib/current-org", () => ({ requireCurrentOrg: vi.fn() }));
 vi.mock("@/newquip/require-newquip-poc-org", () => ({ requireNewquipPocOrg: vi.fn() }));
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: () => db }));
 vi.mock("@/lib/activity-log", () => ({ logActivity: vi.fn(() => Promise.resolve()) }));
@@ -57,6 +59,7 @@ function as(who: Who) {
   const a = ACCOUNT[who];
   vi.mocked(requireNewquipPocOrg).mockResolvedValue({ orgId: ORG } as never);
   vi.mocked(requireModuleAccess).mockResolvedValue({ orgId: ORG, userId: a.userId, email: a.email } as never);
+  vi.mocked(requireCurrentOrg).mockResolvedValue({ orgId: ORG, userId: a.userId } as never);
   vi.mocked(requireOrgAdmin).mockImplementation(async () => { if (a.tier === "member") throw new Error("Only an org owner or admin can do that."); return { orgId: ORG, userId: a.userId, email: a.email } as never; });
 }
 function world() {
