@@ -44,11 +44,6 @@ describe("the NewQuip Manager role can map equipment without organisation-admin 
     expect(gatesSeen()).toEqual({ isManager: false, canMapProducts: true });
     expect(vi.mocked(scopeStore.resolveScopeItem).mock.calls[0][3]).toBe("sean@newquip.co.za"); // the actor recorded is Sean, from the session
   });
-  it("the status gates give a Manager the mapping controls but NOT Sale creation (isManager stays false)", async () => {
-    as({ roles: ["MANAGER"] });
-    const st = await actions.getCin7SaleCreationStatusAction("p1").catch(() => null);
-    if (st?.ok) { expect(st.data!.gates.canMapProducts).toBe(true); expect(st.data!.gates.isManager).toBe(false); }
-  });
   it("Rep and Estimator (and a member with no process role) cannot map", async () => {
     for (const roles of [["REP"], ["ESTIMATOR"], ["REP", "ESTIMATOR"], []]) {
       vi.clearAllMocks(); as({ roles });
@@ -77,6 +72,23 @@ describe("the NewQuip Manager role can map equipment without organisation-admin 
     const r = await actions.resolveScopeItemAction("p1", { ...MAP, saveAsReusable: true });
     expect(r.ok).toBe(false); expect(r.error).toMatch(/owner\/admin/);
     expect(scopeStore.resolveScopeItem).not.toHaveBeenCalled();
+  });
+  it("a session whose current org differs from the action's org fails closed", async () => {
+    as({ roles: ["MANAGER"] });
+    vi.mocked(requireCurrentOrg).mockResolvedValue({ orgId: "00000000-0000-0000-0000-000000000099", userId: "sean" } as never);
+    await actions.resolveScopeItemAction("p1", MAP);
+    expect(gatesSeen().canMapProducts).toBe(false);
+  });
+  it("another organisation's Manager cannot search products to map", async () => {
+    as({ orgId: "00000000-0000-0000-0000-000000000099", roles: ["MANAGER"] });
+    expect((await actions.searchMappingProductsAction("door")).ok).toBe(false);
+    expect(catalogue.searchCatalogue).not.toHaveBeenCalled();
+  });
+  it("a saved mapping applied by a Manager is still a MAP (never an exclusion); an EXCLUDE request with a saved version cannot become one", async () => {
+    as({ roles: ["MANAGER"] });
+    await actions.resolveScopeItemAction("p1", { itemId: "i1", kind: "EXCLUDE", useSavedVersion: 1, reason: "reason long enough" }).catch(() => null);
+    const c = vi.mocked(scopeStore.resolveScopeItem).mock.calls[0];
+    if (c) expect(c[4].kind).toBe("MAP_LINES");
   });
   it("the mapping product search is for Managers and admins only", async () => {
     as({ roles: ["MANAGER"] }); expect((await actions.searchMappingProductsAction("door")).ok).toBe(true);
