@@ -9,6 +9,7 @@ import { Status, statusText } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { formatSast } from "@/lib/approvals/time";
+import { refreshApprovedBillingAddressAction } from "../customer-actions";
 import { getQuoteDocumentsAction, issueQuoteDocumentAction, sendTestPdfToRepAction, sendTestQuotationToCustomerAction, type QuoteDocumentsView } from "../document-actions";
 import { seedFresh, type BundleSeed } from "./bundle-seed";
 import { getQuoteDeliveryAction, retryQuoteSendAction, sendQuoteToCustomerAction, type DeliveryView } from "../delivery-actions";
@@ -61,6 +62,18 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
     return () => { live = false; };
   }, [reload, init, onSeedUsed]);
 
+  // An approved quotation's customer is locked, but its BILLING ADDRESS may be re-read from Cin7 (read-only GET; only the address is stored; audited). Shown only beside the missing-address blocker.
+  const refreshAddress = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true; setBusy("Checking Cin7 for the billing address…"); setErr(null); setNote(null);
+    try {
+      const r = await refreshApprovedBillingAddressAction(quoteId, true);
+      if (r.ok && r.data) { setNote(r.data.preview.applied ? "The billing address was updated from Cin7. Nothing else on the quotation changed." : "Cin7 still has no billing address for this customer. Add a Billing address in Cin7, then check again."); await reload(); }
+      else setErr(r.error ?? "Could not check Cin7. Nothing was changed.");
+    } catch { setErr("Could not check Cin7. Nothing was changed."); }
+    finally { inFlight.current = false; setBusy(null); }
+  };
+
   const run = async (fn: () => Promise<{ ok: boolean; error?: string }>, done: string, label: string, lost: string = "We could not confirm whether this completed. The latest status is shown below: check it before trying again.") => {
     if (inFlight.current) return; // a second click in the same tick (before React re-renders) is a no-op: the guard is a ref, not state
     inFlight.current = true;
@@ -93,7 +106,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
       {section === "quotation" && (<>
       <Sec steps={steps} id="issue" number={1} title="Issue PDF">
       <h3 className="mt-4 text-sm font-semibold text-slate-800">Quotation PDF</h3>
-      {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul><Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
+      {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
       {docs.previewAvailable && (
         <Alert tone="info">
           <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
