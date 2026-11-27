@@ -13,7 +13,9 @@ import { searchVariationProductsAction } from "../variation-billing-actions";
 // never zero, and an out-of-stock product can still be chosen. A variation with no products is a service-only variation.
 export interface PickedProduct { sku: string; description: string; quantity: string; /** Cin7 product type from the catalogue (informational). */ type?: string; /** The quantity depends on the layout: no formula, a manager confirms it per quotation. */ confirm?: boolean }
 
-export function VariationProductPicker({ picked, onChange, disabled, quantityLabel = "Quantity", withConfirm = false, extra }: {
+export function VariationProductPicker({ picked, onChange, disabled, quantityLabel = "Quantity", withConfirm = false, extra, searchAction }: {
+  /** Override the catalogue search (the Sale mapping picker uses the Manager-role search). Defaults to the variation (org owner/admin) search. */
+  searchAction?: (q: string) => Promise<{ ok: boolean; error?: string; data?: import("@/lib/projects/catalogue-search").CatalogueResult }>;
   picked: PickedProduct[]; onChange: (p: PickedProduct[]) => void; disabled?: boolean;
   /** Label of the quantity box (package mapping uses "SKU units per 1 quoted unit"). */
   quantityLabel?: string;
@@ -31,7 +33,7 @@ export function VariationProductPicker({ picked, onChange, disabled, quantityLab
 
   const search = async () => {
     setBusy(true); setError(null);
-    const r = await searchVariationProductsAction(query);
+    const r = await (searchAction ?? searchVariationProductsAction)(query);
     if (r.ok && r.data) { setResults(r.data.products); setNote(r.data.detail); } else { setResults(null); setError(r.error ?? "Search failed."); }
     setBusy(false);
   };

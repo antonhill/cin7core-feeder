@@ -11,14 +11,14 @@ import type { ProjectView } from "@/lib/projects/project-view";
 // OWNER REQUIREMENT: prove which interactions write. Navigation (Back/Next/rail/show-all/next-incomplete) calls NO action; createCin7SaleAction is called only by the final button.
 
 vi.mock("../cin7-actions", () => ({
-  getCin7ReferenceOptionsAction: vi.fn(), createCin7SaleAction: vi.fn(), getPackageMappingAction: vi.fn(), getCin7SaleCreationStatusAction: vi.fn(),
+  getCin7ReferenceOptionsAction: vi.fn(), createCin7SaleAction: vi.fn(), searchMappingProductsAction: vi.fn(), getPackageMappingAction: vi.fn(), getCin7SaleCreationStatusAction: vi.fn(),
   reconcileCin7SaleCreationAction: vi.fn(), resolveScopeItemAction: vi.fn(), runP0ChecklistAction: vi.fn(),
 }));
 vi.mock("../[id]/VariationProductPicker", () => ({ VariationProductPicker: () => null }));
 
 const view = { project: { id: "p1", customer_name: "Spark", originating_quote_ref: "NQ-Q-0017", tax_rate_bps: 1500 }, stages: [{ id: "s1", name: "Deposit", valueCents: 50_000_000 }] } as unknown as ProjectView;
 const item = { id: "i1", description: "Pump station", unit: "ea", quantity: 2, origin: { section: "Equipment" }, mapping: { status: "UNMAPPED", reason: "No SKU" }, resolution: null };
-const gates = { orgEnabled: true, isManager: true, writesEnabled: true };
+const gates: { orgEnabled: boolean; isManager: boolean; writesEnabled: boolean; canMapProducts?: boolean } = { orgEnabled: true, isManager: true, writesEnabled: true };
 const status = (over: Record<string, unknown> = {}) => ({ ok: true, data: { gates, creation: null, linked: false, scopeItems: [], saleLines: [], blockers: [], excluded: [], ...over } });
 const ACTIONS = ["createCin7SaleAction", "resolveScopeItemAction", "runP0ChecklistAction", "reconcileCin7SaleCreationAction", "getPackageMappingAction", "getCin7SaleCreationStatusAction"] as const;
 
@@ -188,9 +188,24 @@ describe("role and state cases keep today's messaging", () => {
   it("non-manager with blockers still sees the manager notice per item and the preflight button disabled", () => {
     initial = status({ gates: { ...gates, isManager: false }, scopeItems: [item], blockers: [item] }).data;
     render(<Host />);
-    expect(screen.getAllByTestId("resolve-needs-admin").length).toBe(2);
+    expect(screen.getAllByTestId("resolve-needs-admin").length).toBe(2); // neither mapping nor exclude for a non-manager
     goto("preflight");
     expect((screen.getByRole("button", { name: /Run P0 checklist/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("NewQuip Manager (not org admin) with blockers: sees the mapping controls, NOT Exclude, and Create stays disabled", () => {
+    initial = status({ gates: { ...gates, isManager: false, canMapProducts: true }, scopeItems: [item], blockers: [item] }).data;
+    render(<Host />);
+    expect(screen.getAllByText(/Map this package to Cin7 products/).length).toBe(1);
+    expect(screen.queryByRole("button", { name: /Exclude from the Sale/ })).toBeNull();
+    expect(screen.getAllByTestId("exclude-needs-admin").length).toBe(1);
+    expect(screen.queryByTestId("resolve-needs-admin")).toBeNull();
+    expect(screen.queryByText(/also save as a reusable mapping/)).toBeNull();
+  });
+  it("an org admin still sees both Exclude and the mapping controls", () => {
+    initial = status({ gates: { ...gates, canMapProducts: true }, scopeItems: [item], blockers: [item] }).data;
+    render(<Host />);
+    expect(screen.getByRole("button", { name: /Exclude from the Sale/ })).toBeTruthy();
+    expect(screen.getAllByText(/Map this package to Cin7 products/).length).toBe(1);
   });
   it("writes off: today's reason is kept and Create stays disabled", () => {
     initial = status({ gates: { ...gates, writesEnabled: false } }).data;

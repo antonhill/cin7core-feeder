@@ -9,6 +9,9 @@ import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
 import { logActivity } from "@/lib/activity-log";
 import { createServiceRoleClient } from "@/supabase/server";
+import { requireCurrentOrg } from "@/lib/current-org";
+import { callerHoldsNewquipManagerRole } from "@/lib/projects/mapping-authority";
+import { searchCatalogue, type CatalogueResult } from "@/lib/projects/catalogue-search";
 import { PROJECTS_MODULE } from "@/app/module-nav";
 import { prepareInvoiceProposal, type PreparedInvoice } from "@/lib/projects/invoice-proposal-store";
 import { loadProjectScope, resolveScopeItem } from "@/lib/projects/scope-store";
@@ -45,11 +48,16 @@ async function gatesFor(orgId: string): Promise<WriteGates> {
   } catch {
     isManager = false; // fail closed
   }
+  let canMapProducts = isManager;
+  if (!isManager && isNewquipPocOrg(orgId)) {
+    try { const me = await requireCurrentOrg(); canMapProducts = me.orgId === orgId && (await callerHoldsNewquipManagerRole(createServiceRoleClient(), orgId, me.userId)); } catch { canMapProducts = false; }
+  }
   return {
     // OFF by default: only the exact string "true" turns the writer on.
     writesEnabled: cin7WritesEnabled(process.env),
     orgEnabled: isNewquipPocOrg(orgId),
     isManager,
+    canMapProducts,
   };
 }
 
@@ -260,7 +268,8 @@ export async function resolveScopeItemAction(projectId: string, input: { itemId:
       mappingRef = { packageKey: key, version: m.version };
     }
     const kind = input.useSavedVersion !== undefined ? "MAP_LINES" as const : input.kind;
-    const items = await resolveScopeItem(db, port, { isManager: gates.isManager }, email ?? "unknown", { orgId, projectId, itemId: input.itemId, kind, sku: input.sku, quantity: input.quantity, lines, mappingRef, reason: input.reason });
+    if (input.saveAsReusable && !gates.isManager) throw new Error("Saving a reusable mapping needs an organisation owner/admin. Your mapping for this project can still be saved without it.");
+    const items = await resolveScopeItem(db, port, { isManager: gates.isManager, canMapProducts: gates.canMapProducts }, email ?? "unknown", { orgId, projectId, itemId: input.itemId, kind, sku: input.sku, quantity: input.quantity, lines, mappingRef, reason: input.reason });
     if (input.saveAsReusable && input.useSavedVersion === undefined && kind === "MAP_LINES" && current && lines) {
       const saved = await saveMappingVersion(db, port, { isManager: gates.isManager }, email ?? "unknown", { orgId, packageKey: packageKeyOf(current), lines, reason: input.reason });
       await logActivity(db, { orgId, actor: { userId, email }, action: "projects.package_mapping_saved", summary: `Saved reusable mapping ${saved.package_key} v${saved.version}`, detail: { projectId, packageKey: saved.package_key, version: saved.version, lines: saved.lines } });
@@ -460,6 +469,19 @@ export async function getCin7ReferenceOptionsAction(projectId: string): Promise<
     const list = (inst.data ?? []) as Array<{ id: string }>;
     if (list.length !== 1 || list[0].id !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("The lists can only be read from the single NewQuip Cin7 instance.");
     return { ok: true, data: await readCin7ReferenceOptions(db, orgId, list[0].id) };
+  } catch (e) {
+    return { ok: false, error: message(e) };
+  }
+}
+
+/** Product search for the Manager's mapping picker: an org owner/admin or the NewQuip Manager role (the variation picker's search stays owner/admin only). Read-only. */
+export async function searchMappingProductsAction(query: string): Promise<Cin7ActionResult<CatalogueResult>> {
+  try {
+    const { orgId } = await requireModuleAccess(PROJECTS_MODULE.href);
+    const gates = await gatesFor(orgId);
+    if (!gates.orgEnabled) throw new Error("Not enabled for this organization.");
+    if (!gates.canMapProducts) throw new Error("Only a Manager (or an organisation owner/admin) can search products to map.");
+    return { ok: true, data: await searchCatalogue(createServiceRoleClient(), orgId, query) };
   } catch (e) {
     return { ok: false, error: message(e) };
   }

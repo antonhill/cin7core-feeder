@@ -46,7 +46,7 @@ afterEach(() => { if (savedUrls.s === undefined) delete process.env.SUPABASE_URL
 describe("the write gates are derived on the server", () => {
   it("OFF by default: with the flag unset the store receives writesEnabled=false", async () => {
     await actions.postClaimToCin7Action("p", "c", POST_CONFIRMATION_TEXT);
-    expect(gatesOf()).toEqual({ writesEnabled: false, orgEnabled: true, isManager: true });
+    expect(gatesOf()).toEqual({ writesEnabled: false, orgEnabled: true, isManager: true, canMapProducts: true });
   });
   it.each(["TRUE", "1", "yes", "false", ""])("only the exact string 'true' enables writes (%j does not)", async (v) => {
     process.env.NEWQUIP_CIN7_WRITES_ENABLED = v;

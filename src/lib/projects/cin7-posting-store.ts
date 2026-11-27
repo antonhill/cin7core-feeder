@@ -57,6 +57,8 @@ export interface WriteGates {
   orgEnabled: boolean;
   /** The caller is a manager (org owner/admin). */
   isManager: boolean;
+  /** The caller may MAP project equipment to Cin7 products: an org owner/admin, or the NewQuip functional Manager role (src/lib/projects/mapping-authority.ts). Nothing else uses this. */
+  canMapProducts?: boolean;
 }
 
 function fail(message: string): never {

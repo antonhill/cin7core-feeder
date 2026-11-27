@@ -20,8 +20,9 @@ export async function loadProjectScope(db: Db, orgId: string, projectId: string)
 export interface ResolveScopeInput { orgId: string; projectId: string; itemId: string; kind: "MAP" | "MAP_LINES" | "EXCLUDE"; sku?: string; quantity?: number; lines?: ResolveLineInput[]; mappingRef?: { packageKey: string; version: number }; reason: string; now?: Date }
 
 /** Manager only. Maps an unmapped item to a real Cin7 SKU (verified live, read-only) or excludes it from the Sales Order, each with a reason. */
-export async function resolveScopeItem(db: Db, port: Pick<P0Port, "resolveProducts">, gates: { isManager: boolean }, email: string, input: ResolveScopeInput): Promise<ScopeItem[]> {
-  if (!gates.isManager) fail("Only a manager (org owner/admin) can resolve a product scope item.");
+export async function resolveScopeItem(db: Db, port: Pick<P0Port, "resolveProducts">, gates: { isManager: boolean; canMapProducts?: boolean }, email: string, input: ResolveScopeInput): Promise<ScopeItem[]> {
+  // Mapping to a real Cin7 product: an org owner/admin or the NewQuip Manager role. EXCLUDING equipment from the Sale stays org owner/admin only (equipment is never dropped by the mapping role).
+  if (input.kind === "EXCLUDE" ? !gates.isManager : !(gates.isManager || gates.canMapProducts)) fail(input.kind === "EXCLUDE" ? "Only a manager (org owner/admin) can exclude a product from the Sale." : "Only a manager (the NewQuip Manager role or an org owner/admin) can map a product scope item.");
   const p = await db.from("projects").select("id, status, baseline_snapshot").eq("org_id", input.orgId).eq("id", input.projectId).maybeSingle();
   if (p.error) fail(p.error.message);
   if (!p.data) fail("Project not found.");

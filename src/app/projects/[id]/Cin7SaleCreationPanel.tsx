@@ -23,7 +23,7 @@ import { CREATE_CONFIRMATION_TEXT } from "@/lib/projects/cin7-sale-creation";
 import { formatCents, type ProjectView } from "@/lib/projects/project-view";
 import { VariationProductPicker, type PickedProduct } from "./VariationProductPicker";
 import type { PackageMapping } from "@/lib/projects/package-mapping-store";
-import { getCin7ReferenceOptionsAction, type Cin7ReferenceOptions, createCin7SaleAction, getPackageMappingAction, getCin7SaleCreationStatusAction, reconcileCin7SaleCreationAction, resolveScopeItemAction, runP0ChecklistAction, type Cin7SaleCreationStatus } from "../cin7-actions";
+import { getCin7ReferenceOptionsAction, type Cin7ReferenceOptions, createCin7SaleAction, searchMappingProductsAction, getPackageMappingAction, getCin7SaleCreationStatusAction, reconcileCin7SaleCreationAction, resolveScopeItemAction, runP0ChecklistAction, type Cin7SaleCreationStatus } from "../cin7-actions";
 
 // Create the project's Cin7 ADVANCED SALE. The physical products come from the project's APPROVED PRODUCT SCOPE (inherited from the quotation,
 // or from the variation): nobody types or picks SKUs here. Anything the scope cannot identify as a real Cin7 SKU is listed as a blocker and
@@ -191,9 +191,10 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
                     <Input label="Reason (required)" value={r.reason} onChange={(e) => set({ reason: e.target.value })} />
                     <Button size="sm" variant="secondary" disabled={working || !r.reason.trim()} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "EXCLUDE", reason: r.reason }), `sale:item:${i.id}`)}>Exclude from the Sale</Button>
                   </div>
-                ) : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">A manager resolves this. Here &quot;manager&quot; means an organisation owner or admin (Settings → Members); a NewQuip Manager role alone does not show these controls. Sign in as an owner/admin, or ask an administrator to change your organisation role.</p>}
+                ) : gates.canMapProducts ? <p className="mt-1 text-xs text-slate-600" data-testid="exclude-needs-admin">Excluding equipment from the Sale needs an organisation owner/admin. As Manager you map it to a Cin7 product below.</p>
+                  : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">Only a Manager can map this to a Cin7 product. Ask a Manager (the NewQuip Manager role) or an organisation owner/admin.</p>}
                 <Feedback k={`sale:item:${i.id}`} />
-                {gates.isManager ? (
+                {gates.canMapProducts ? (
                   <details open className="mt-3 rounded border border-slate-200 p-3">
                     <summary className="cursor-pointer py-1.5 text-sm font-medium text-slate-800">Map this package to Cin7 products (search the catalogue; quantities are converted)</summary>
                     <p className="mt-1 text-xs text-slate-600">Search and add each product NewQuip supplies for this package (standard stock or a Cin7 assembly; its internal components stay in Cin7). Enter how many units of each make up ONE {i.unit}; the converted quantity is shown.</p>
@@ -205,15 +206,15 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
                         <span className="text-slate-700">Saved v{saved[i.id].active!.version} ({saved[i.id].active!.lines.map((l) => `${l.sku} x${l.factor}`).join(", ")}) <Button size="sm" disabled={working || !r.reason.trim()} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "MAP_LINES", useSavedVersion: saved[i.id].active!.version, reason: r.reason }), `sale:item:${i.id}`)}>Apply v{saved[i.id].active!.version} to this project</Button></span>
                       )}
                     </div>
-                    <div className="mt-2"><VariationProductPicker picked={multi[i.id] ?? []} onChange={(next) => setMulti({ ...multi, [i.id]: next })} disabled={working} quantityLabel={`SKU units per 1 ${i.unit}`}
+                    <div className="mt-2"><VariationProductPicker searchAction={searchMappingProductsAction} picked={multi[i.id] ?? []} onChange={(next) => setMulti({ ...multi, [i.id]: next })} disabled={working} quantityLabel={`SKU units per 1 ${i.unit}`}
                       extra={(p) => (i.quantity ? `= ${Math.round(i.quantity * (Number(p.quantity) || 0) * 1e6) / 1e6} on the order` : "no quoted quantity")} /></div>
                     <div className="mt-2 flex flex-wrap items-end gap-2">
                       <Input label="Reason (required)" value={r.reason} onChange={(e) => set({ reason: e.target.value })} />
-                      <label className="flex items-center gap-1 pb-2 text-xs text-slate-600"><input type="checkbox" checked={saveReuse[i.id] ?? false} onChange={(e) => setSaveReuse({ ...saveReuse, [i.id]: e.target.checked })} /> also save as a reusable mapping (new version)</label>
+                      {gates.isManager && <label className="flex items-center gap-1 pb-2 text-xs text-slate-600"><input type="checkbox" checked={saveReuse[i.id] ?? false} onChange={(e) => setSaveReuse({ ...saveReuse, [i.id]: e.target.checked })} /> also save as a reusable mapping (new version)</label>}
                       <Button size="sm" disabled={working || !r.reason.trim() || (multi[i.id] ?? []).length === 0} onClick={() => after(() => resolveScopeItemAction(projectId, { itemId: i.id, kind: "MAP_LINES", saveAsReusable: saveReuse[i.id] ?? false, reason: r.reason, lines: (multi[i.id] ?? []).map((p) => ({ sku: p.sku, factor: Number(p.quantity), unit: i.unit })) }), `sale:item:${i.id}`)}>Save mapping</Button>
                     </div>
                   </details>
-                ) : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">A manager resolves this. Here &quot;manager&quot; means an organisation owner or admin (Settings → Members); a NewQuip Manager role alone does not show these controls. Sign in as an owner/admin, or ask an administrator to change your organisation role.</p>}
+                ) : <p className="mt-1 text-xs text-slate-600" data-testid="resolve-needs-admin">Only a Manager can map this to a Cin7 product.</p>}
               </div>
             );
           })}
