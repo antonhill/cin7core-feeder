@@ -116,7 +116,7 @@ describe("arithmetic identities with explicit rounding tolerance", () => {
   });
 
   it("the No-VAT line contributes zero tax and the tax sum still holds", () => {
-    const s = richSale();
+    const s = richSale() as Raw;
     expect(s.Quote.Lines[2]).toMatchObject({ TaxRule: "No VAT", Tax: 0 });
     expect(statusOf(s, "tax_sum")).toBe("PASS");
   });
