@@ -1,3 +1,6 @@
 # Reviewed false positive: the NAMES of the three allowed credential-file keys (no value) in src/rwtsa-live/credentials.ts as first committed.
 # Fixed in the next commit; history is not rewritten.
 12c53389339605410d4f70106a5b0b08af0e7a02:src/rwtsa-live/credentials.ts:generic-api-key:7
+# Reviewed false positive: synthetic test-only webhook secret ("whsec_" + base64 of "synthetic...") in the
+# DocuSeal webhook-signature unit test. Not a credential; no real secret is committed.
+402a2963c4fe827e91632a86b9de1da3a3c843c5:src/esign/docuseal/__tests__/webhook-signature.test.ts:generic-api-key:5
