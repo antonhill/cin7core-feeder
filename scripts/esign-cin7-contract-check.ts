@@ -197,7 +197,7 @@ async function main(): Promise<number> {
       const insp = await inspectPdf(new Uint8Array(readFileSync(pdfPath)));
       console.log(`pdf ${pdfOrder}: quote-verdict=${v.verdict}; hygiene=${insp.hygiene.status} ${insp.hygiene.violations.map((x) => `${x.code}/${x.layer}`).join(" ")} pages=${insp.hygiene.pageCount ?? "?"}`);
       if (insp.lines && v.snapshot) {
-        const m = matchQuotePdf(insp.lines, v.snapshot);
+        const m = matchQuotePdf(insp.lines, v.snapshot, insp.layout);
         console.log(`pdf ${pdfOrder}: match-verdict=${m.verdict} | ${fmtChecks(m.checks)} | lines=${m.stats.lines} totalLabels=${m.stats.grandTotalLabels} totalAmounts=${m.stats.grandTotalAmounts} placeholders=${m.stats.placeholders}`);
         if (m.verdict !== "PASS" || v.verdict !== "PASS") ok = false;
       } else ok = false;
