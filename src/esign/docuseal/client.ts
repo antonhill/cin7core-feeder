@@ -109,10 +109,11 @@ export function classifyStatus(status: number, method: string, bodyIsJson: boole
   return "ambiguous";
 }
 
-function isJson(text: string): boolean {
+/** True only for a JSON object body (a provider validation answer), not arrays, strings or numbers. */
+export function isJson(text: string): boolean {
   try {
-    JSON.parse(text);
-    return true;
+    const v = JSON.parse(text) as unknown;
+    return typeof v === "object" && v !== null && !Array.isArray(v);
   } catch {
     return false;
   }

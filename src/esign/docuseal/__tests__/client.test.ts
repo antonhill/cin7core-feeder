@@ -155,6 +155,11 @@ describe("request transport", () => {
     expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("ambiguous");
   });
 
+  it.each([["[]"], ['"text"'], ["42"], ["null"]])("re-review (c): 400 with a non-object JSON body %s is ambiguous", async (body) => {
+    const f = vi.fn(async () => new Response(body, { status: 400, headers: { "content-type": "application/json" } }));
+    expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("ambiguous");
+  });
+
   it("review B2: 404 on POST create is ambiguous, never not_found", async () => {
     const f = vi.fn(async () => json(404, { error: "Not found" }));
     expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("ambiguous");

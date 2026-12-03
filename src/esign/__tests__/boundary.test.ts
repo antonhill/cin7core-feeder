@@ -102,12 +102,13 @@ export function importsOf(source: string, file: string): Imp[] {
 // ---------------------------------------------------------------- rule checks (pure)
 
 const APP_ESIGN = path.join(SRC, "app", "esign");
+const WEBHOOKS = path.join(SRC, "app", "api", "webhooks");
 
 export function rule1(file: string, source: string): string[] {
   const imps = importsOf(source, file);
   const v: string[] = [];
   // A non-literal specifier cannot be checked, so it is refused wherever e-sign code lives.
-  if (inside(file, ESIGN) || inside(file, APP_ESIGN)) for (const i of imps) if (i.dynamic && i.spec === "<non-literal>") v.push(`${file}: non-literal dynamic import/require`);
+  if (inside(file, ESIGN) || inside(file, APP_ESIGN) || inside(file, WEBHOOKS)) for (const i of imps) if (i.dynamic && i.spec === "<non-literal>") v.push(`${file}: non-literal dynamic import/require`);
   if (inside(file, DOCUSEAL) || file === REGISTRY || file === CONTRACT_SCRIPT) return v;
   return [...v, ...imps.filter((i) => i.resolved && inside(i.resolved, DOCUSEAL)).map((i) => `${file}: imports ${i.spec}`)];
 }
@@ -237,6 +238,12 @@ describe("e-sign boundaries over the real tree", () => {
     expect(all.flatMap((f) => rule1(f, read(f)))).toEqual([]);
   });
 
+  it("rule 1: no non-literal dynamic import under src/app/api/webhooks/** (existing routes included)", () => {
+    const hooks = walk(WEBHOOKS).filter((f) => isCode(f) && !isTest(f));
+    expect(hooks.length).toBeGreaterThan(0);
+    expect(hooks.flatMap((f) => rule1(f, read(f)))).toEqual([]);
+  });
+
   it("rule 1: registry.ts exports only its factory and re-exports nothing", () => {
     expect(registryExports(read(REGISTRY))).toEqual({ names: ["createSigningProvider"], reExports: 0 });
   });
@@ -295,6 +302,7 @@ describe("negative cases: the scanners flag each forbidden shape", () => {
   ])("rule 1 flags a non-literal dynamic import in e-sign code: %s", (_n, src) => {
     expect(rule1(app, src).length).toBeGreaterThan(0);
     expect(rule1(send, src).length).toBeGreaterThan(0);
+    expect(rule1(path.join(SRC, "app", "api", "webhooks", "docuseal", "route.ts"), src).length).toBeGreaterThan(0);
   });
 
   it("registry export check flags extra exports and re-exports", () => {

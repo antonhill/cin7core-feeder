@@ -223,6 +223,8 @@ async function main() {
     });
     if (snap.status !== "completed") continue;
     const ev = await provider.fetchEvidence(ref);
+    // Real DocuSeal completed PDFs must pass the strict signed-PDF parser.
+    check(`read_${id}_signature_valid`, ev.signatureValid);
     report(`read_${id}_evidence`, "INFO", {
       completionSource: ev.completionSource,
       signatureValid: ev.signatureValid,

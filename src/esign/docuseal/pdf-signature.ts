@@ -278,7 +278,6 @@ function scanValue(v: string): { names: string[]; refs: number[] } {
   if (skipWs(v, i) !== v.length) throw new Error("pdf: trailing data in value");
   return { names, refs };
 }
-const namesIn = (v: string) => scanValue(v).names;
 
 function normaliseDict(s: string): string {
   return s.replace(/\s+/g, " ").replace(/\s*([<>[\]/])\s*/g, "$1").trim();
