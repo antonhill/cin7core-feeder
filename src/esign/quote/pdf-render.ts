@@ -12,10 +12,11 @@
  *   - runs whose advance collapses (character spacing overlapping or reversing the glyphs);
  *   - text outside the page view (crop box within media box) or outside the current clip box,
  *     or drawn while a near-zero-area clip is active;
- * Near-white text is accepted ONLY where the most recent paint beneath it is an opaque, dark
- * (luminance <= 0.5), solid fill whose box contains the whole text box: white letterhead text on
- * a coloured band, as the Aspose-generated Cin7 templates draw it. Text over an image, a light or
- * partial fill, or nothing, is still refused.
+ * Near-white text is accepted ONLY when it contains NO digit and the most recent paint beneath it
+ * is a dark (luminance <= 0.5) band that certainly renders: one non-degenerate axis-aligned
+ * rectangle subpath (so the fill rule cannot matter), blend mode Normal, no soft mask, alpha >= 0.9, wholly
+ * inside the active clip, and containing the whole text box. That is white letterhead text on a
+ * coloured band, as the Aspose-generated Cin7 templates draw it. Everything else is refused.
  * And, after text has been drawn, any opaque filled path or image whose box covers at least
  * OCCLUSION_FRACTION of an earlier text run's box (text hidden underneath).
  *
@@ -113,6 +114,44 @@ function luminance(hex: string): number | null {
 /** A background at or below this luminance makes near-white text legible (white-on-dark letterheads). */
 const DARK_BACKGROUND_MAX_LUMINANCE = 0.5;
 
+/**
+ * True when pdf.js path data is exactly ONE axis-aligned, non-degenerate rectangle subpath
+ * (moveTo + 3 or 4 lineTo + optional closePath, as "re" produces) under an axis-aligned CTM.
+ * pdf.js path commands: 0 moveTo, 1 lineTo, 2 curveTo, 3 quadraticCurveTo, 4 closePath.
+ */
+function singleRectangle(pathArg: unknown, ctm: M): boolean {
+  if (Math.abs(ctm[1]) > 1e-9 || Math.abs(ctm[2]) > 1e-9) return false;
+  const list = Array.isArray(pathArg) ? pathArg : [];
+  if (list.length !== 1) return false;
+  const d = Array.isArray(list[0]) || ArrayBuffer.isView(list[0]) ? Array.from(list[0] as ArrayLike<number>) : null;
+  if (!d) return false;
+  const pts: Array<[number, number]> = [];
+  let i = 0;
+  if (d[i++] !== 0) return false;
+  pts.push([d[i++], d[i++]]);
+  while (i < d.length) {
+    const op = d[i++];
+    if (op === 1) pts.push([d[i++], d[i++]]);
+    else if (op === 4) {
+      if (i !== d.length) return false;
+    } else return false;
+  }
+  if (pts.length === 5 && pts[4][0] === pts[0][0] && pts[4][1] === pts[0][1]) pts.pop();
+  if (pts.length !== 4) return false;
+  const xs = [...new Set(pts.map((p) => p[0]))];
+  const ys = [...new Set(pts.map((p) => p[1]))];
+  if (xs.length !== 2 || ys.length !== 2) return false;
+  // Each consecutive edge must be horizontal or vertical (a rectangle, not a bow-tie).
+  for (let k = 0; k < 4; k++) {
+    const a = pts[k];
+    const b = pts[(k + 1) % 4];
+    if (a[0] !== b[0] && a[1] !== b[1]) return false;
+  }
+  const w = Math.abs(xs[0] - xs[1]) * Math.abs(ctm[0]);
+  const h = Math.abs(ys[0] - ys[1]) * Math.abs(ctm[3]);
+  return w >= 1 && h >= 1;
+}
+
 function isNearWhite(hex: unknown): boolean {
   if (typeof hex !== "string" || !/^#[0-9a-fA-F]{6}$/.test(hex)) return false;
   return [1, 3, 5].every((i) => parseInt(hex.slice(i, i + 2), 16) >= NEAR_WHITE);
@@ -147,7 +186,12 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
   let pendingClip = false;
   const textBoxes: Box[] = [];
   /** Every opaque paint in order (filled paths with their colour; images as "image"). */
-  const paints: Array<{ box: Box; colour: string; alpha: number }> = [];
+  /**
+   * Every paint in order. `band` is true only for a paint that certainly renders as an opaque solid
+   * rectangle: one non-degenerate axis-aligned rectangle subpath, filled ("f" or "f*"),
+   * blend mode Normal, no soft mask, alpha >= 0.9, and wholly inside the active clip.
+   */
+  const paints: Array<{ box: Box; colour: string; band: boolean }> = [];
   /**
    * Near-white text is legible only on a dark background: the most recent paint under the text
    * must be an opaque, dark, solid fill whose box contains the whole text box.
@@ -157,7 +201,7 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
       const p = paints[k];
       if (area(intersect(p.box, box)) <= 0) continue;
       const lum = luminance(p.colour);
-      return lum !== null && lum <= DARK_BACKGROUND_MAX_LUMINANCE && p.alpha >= 0.9 && inside(box, p.box, BOX_TOLERANCE);
+      return p.band && lum !== null && lum <= DARK_BACKGROUND_MAX_LUMINANCE && inside(box, p.box, BOX_TOLERANCE);
     }
     return false;
   };
@@ -234,14 +278,24 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
       }
       if (fills.has(paint) && box) {
         occlude(box);
-        paints.push({ box, colour: gs.pattern ? "pattern" : gs.fill, alpha: gs.alpha });
+        // Non-zero ("f") or even-odd ("f*"): for ONE simple rectangle subpath the winding rule cannot
+        // matter (holes need a second subpath, which singleRectangle refuses). The real Aspose
+        // template paints its letterhead band with "f*".
+        const band =
+          (paint === ops.fill || paint === ops.eoFill) &&
+          singleRectangle(args[1], gs.ctm) &&
+          gs.blend === "source-over" &&
+          !gs.smask &&
+          gs.alpha >= 0.9 &&
+          (gs.clip === null || inside(box, gs.clip, 0));
+        paints.push({ box, colour: gs.pattern ? "pattern" : gs.fill, band });
       }
     } else if (fills.has(fn)) {
       // A paint operator outside constructPath: its geometry is unknown, treat as covering nothing.
     } else if (images.has(fn)) {
       const box = boxOf(gs.ctm, 0, 0, 1, 1);
       occlude(box);
-      paints.push({ box, colour: "image", alpha: gs.alpha });
+      paints.push({ box, colour: "image", band: false });
     }
     else if (shows.has(fn)) {
       if (fn === ops.nextLineShowText || fn === ops.nextLineSetSpacingShowText) {
@@ -256,6 +310,7 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
       let nominal = 0;
       let glyphs = 0;
       let visible = false;
+      let digits = false;
       for (const it of list) {
         if (typeof it === "number") {
           adv += (-it / 1000) * fs * th;
@@ -265,6 +320,7 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
         const w = typeof it.width === "number" ? it.width : 0;
         const u = typeof it.unicode === "string" ? it.unicode : "";
         if (u.trim() !== "") visible = true;
+        if (/\p{Nd}/u.test(u)) digits = true;
         glyphs++;
         nominal += (w / 1000) * fs * Math.abs(th);
         adv += ((w / 1000) * fs + gs.charSpacing + (it.isSpace ? gs.wordSpacing : 0)) * th;
@@ -277,7 +333,8 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
         if (gs.mode !== 0) reasons.add("render_mode");
         if (gs.pattern) reasons.add("pattern_fill");
         const textBox = boxOf(trm, Math.min(0, adv), gs.rise, Math.max(0, adv), gs.rise + fs);
-        if (isNearWhite(gs.fill) && !onDarkBackground(textBox)) reasons.add("near_white_fill");
+        // Near-white text containing ANY digit is never exempt, whatever is beneath it.
+        if (isNearWhite(gs.fill) && (digits || !onDarkBackground(textBox))) reasons.add("near_white_fill");
         if (!(gs.alpha >= 0.5)) reasons.add("low_alpha");
         if (gs.smask) reasons.add("soft_mask");
         if (gs.blend !== "source-over") reasons.add("blend_mode");

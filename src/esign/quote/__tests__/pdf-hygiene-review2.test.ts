@@ -184,3 +184,48 @@ describe("near-white text is accepted only on an opaque dark band beneath it", (
     expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "HIDDEN_TEXT", detail: expect.stringContaining("near_white_fill") }));
   });
 });
+
+// Fourth review (scratchpad band.mts): the dark-band exception must only accept bands that render.
+describe("review 4, B3-R: white text on a dark band", () => {
+  const V = "BT /F1 10 Tf 50 800 Td (Synthetic quotation for customer) Tj ET\n";
+  const DIGITS = "1 1 1 rg BT /F1 10 Tf 50 780 Td (Total 286.00) Tj ET\n";
+  const WORDS = "1 1 1 rg BT /F1 10 Tf 50 780 Td (Fictitious Letterhead) Tj ET\n";
+  const SMASK = { 10: "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Group << /S /Transparency >> /Length 0 >>\nstream\n\nendstream" };
+  const BANDS: Array<[string, string, string?, Record<number, string>?]> = [
+    ["control band", "0 0 0 rg 40 770 300 30 re f\n"],
+    ["no band", ""],
+    ["band clipped away", "q 0 0 1 1 re W n 0 0 0 rg 40 770 300 30 re f Q\n"],
+    ["band partly clipped (20 pt clip)", "q 40 770 20 30 re W n 0 0 0 rg 40 770 300 30 re f Q\n"],
+    ["band under blend mode Screen", "q /GS1 gs 0 0 0 rg 40 770 300 30 re f Q\n", " /ExtGState << /GS1 << /BM /Screen >> >>"],
+    ["band under blend mode Lighten", "q /GS1 gs 0 0 0 rg 40 770 300 30 re f Q\n", " /ExtGState << /GS1 << /BM /Lighten >> >>"],
+    ["band under a soft mask", "q /GS1 gs 0 0 0 rg 40 770 300 30 re f Q\n", " /ExtGState << /GS1 << /SMask << /S /Alpha /G 10 0 R >> >> >>", SMASK],
+    ["zero-area m l f path", "0 0 0 rg 40 770 m 340 800 l f\n"],
+    ["stroke-only dark rectangle", "0 0 0 RG 40 770 300 30 re S\n"],
+    ["even-odd hole under the text", "0 0 0 rg 40 770 300 30 re 45 775 200 20 re f*\n"],
+    ["non-zero reversed-winding hole", "0 0 0 rg 40 770 300 30 re 45 795 m 245 795 l 245 775 l 45 775 l h f\n"],
+    ["light grey band", "0.9 0.9 0.9 rg 40 770 300 30 re f\n"],
+  ];
+  const run = async (band: string, text: string, resources?: string, extraObjs?: Record<number, string>) =>
+    (await inspectPdf(buildReviewPdf({ content: V + band + text, resources, extraObjs }))).hygiene.status;
+
+  it.each(BANDS)("text WITH digits is never exempt: %s -> FAIL", async (_, band, resources, extra) => {
+    expect(await run(band, DIGITS, resources, extra)).toBe("FAIL");
+  });
+
+  it("digit-free text on the control band passes", async () => {
+    expect(await run(BANDS[0][1], WORDS)).toBe("PASS");
+  });
+
+  it("Aspose-like band: ONE rectangle subpath painted with f* (even-odd) passes for digit-free text", async () => {
+    expect(await run("0.196 0.302 0.467 rg 40 770 m 340 770 l 340 800 l 40 800 l h f*\n", WORDS)).toBe("PASS");
+  });
+
+  it.each(BANDS.slice(1))("digit-free text on a band that does not certainly render: %s -> FAIL", async (_, band, resources, extra) => {
+    expect(await run(band, WORDS, resources, extra)).toBe("FAIL");
+  });
+
+  it("a light box painted over the band after the text is still caught", async () => {
+    const r = await inspectPdf(buildReviewPdf({ content: V + "0 0 0 rg 40 770 300 30 re f\n" + WORDS + "1 1 1 rg 45 775 120 20 re f\n" }));
+    expect(r.hygiene.status).toBe("FAIL");
+  });
+});
