@@ -423,8 +423,10 @@ jobs, so the e-sign route must neither reuse it nor widen what it unlocks.
   do. A run lock (advisory lock or lease row) stops overlapping runs.
 - **Failure behaviour.** Any authentication failure → 401 with no body and no database write
   except the nonce insert, which happens only after the signature verifies.
-- **Path and middleware.** `/api/esign/reconcile` is added to the middleware matcher exclusion
-  (shared infrastructure; included in PR7's review).
+- **Path and middleware.** Exactly `/api/esign/reconcile` (and, in PR5, exactly
+  `/api/esign/internal/`) is added to the middleware matcher exclusion, never an `api/esign`
+  prefix: later session-authenticated e-sign routes (such as PR8 downloads) must keep the
+  user-session middleware (shared infrastructure; included in PR7's and PR5's reviews).
 
 **Triggers.**
 
@@ -523,8 +525,9 @@ poller racing on the same request produce one transition.
 | `esign_create_lookups` | One row per reconciliation lookup of a `create_unconfirmed` request (§5.1a step 3) | Insert-only |
 
 All of these are service-role only (RLS enabled, no policies for anon or authenticated). Expired
-nonce, counter and lease rows are removed by the reconciliation run itself, so no extra cron is
-needed. PR3 creates **every** e-sign table, including these, so the pilot needs no second e-sign
+nonce, counter and lease rows are removed **globally** (not per org) in bounded batches by
+every `resolve` call, every reconcile-route call and every reconciliation run, so they stay
+small between the pilot's manual runs and no extra cron is needed. PR3 creates **every** e-sign table, including these, so the pilot needs no second e-sign
 migration.
 
 **RLS.** Org members may read their own org's rows; only the service role writes. Storage:
@@ -700,7 +703,7 @@ accepts `ESIGN_SIGNING_APP_KEY`:
 
 | Operation | Input | Output | Server-side effects |
 |---|---|---|---|
-| `POST /api/esign/internal/resolve` | signing token (as received), client IP, user agent | Either `{ branding, embed: EmbedDescriptor, expiresAt }` or one generic refusal code | Token lookup by hash; rate-limit counters (per token, per IP, per key); Cin7 re-check under the cooldown (§5.2); `superseded` + envelope archive if the quote changed |
+| `POST /api/esign/internal/resolve` | signing token (as received), client IP, user agent | Either `{ branding, embed: EmbedDescriptor, expiresAt }` or a refusal: one uniform code for invalid, expired, terminal or rate-limited tokens; for a valid token only, `quote_changed` or `retry_later` | Token lookup by hash; rate-limit counters (per token, per IP, per key); Cin7 re-check under the cooldown (§5.2); `superseded` + envelope archive if the quote changed |
 
 - The input is validated with a strict schema; unknown fields are refused. **No org ID, request
   ID, sale ID, provider ID or URL can be supplied by the caller**: everything is derived from the
@@ -710,7 +713,9 @@ accepts `ESIGN_SIGNING_APP_KEY`:
   prices, hashes, internal IDs, customer email (other than what the embed itself requires),
   evidence or provider download URLs.
 - Refusals are uniform (same status, body and timing class) for unknown, expired, terminal and
-  rate-limited tokens, so the signing app cannot be used as an oracle.
+  rate-limited tokens, so the signing app cannot be used as an oracle. The only distinct codes,
+  `quote_changed` and `retry_later`, are returned for a valid token, which the holder already
+  possesses (256-bit), so they reveal nothing about other tokens.
 - Toolbox rate-limits per token, per client IP (as reported in the signed request) and per key,
   so a compromised signing app key cannot enumerate tokens at speed. 256-bit tokens make
   enumeration infeasible in any case.
@@ -810,7 +815,7 @@ a provider.
 | O9 | POPIA operator agreement, cross-border transfer basis, DocuSeal Pro terms, licensing | Production gate | Owner |
 | O10 | Evidence vs organisation deletion: `ON DELETE RESTRICT` (blocks org deletion and trial cleanup for orgs with evidence) or another rule; retention period. If RESTRICT: the evidence check must run **before** any side effect in `src/lib/delete-organization.ts` (it deletes `org-logos` objects first), or deletion leaves a half-deleted org | PR3 (rule); production (period) | Owner |
 | O11 | Option A **approved** as direction. Still open: approval to create the signing app's Vercel project and its domain (a different registrable domain from Toolbox, SA-1) | PR5 deployment | Owner (infrastructure) |
-| O12 | How three callers reach a protected Toolbox Preview: sandbox signers (to the signing app), DocuSeal webhooks, and the **signing app's server calling the internal API**. Options: protection off for the pilot branch, or bypass tokens handled as secrets (§9.4, SA-1) | PR5, PR6 live runs | Owner |
+| O12 | How sandbox signers reach the signing app's own (possibly protected) Preview, and how two callers reach the protected Toolbox Preview: DocuSeal webhooks and the **signing app's server calling the internal API**. Options: protection off for the pilot branch, or bypass tokens handled as secrets (§9.4, SA-1) | PR5, PR6 live runs | Owner |
 | O13 | DocuSeal account-level settings that apply to every tenant (signer completion/copy emails, retention, decline) reviewed and recorded | PR1 | PR1 (engineering), owner confirms |
 | O14 | Whether DocuSeal's **automatic** webhook retries carry a fresh timestamp (the manual Resend does) | PR6 | PR6 (engineering) |
 | O15 | The API reliably exposes a 2FA-passed event with a timestamp on every signer completion. If not, acceptance condition 2 cannot be met and the design is amended, not relaxed | G1 | PR1 (engineering) |
@@ -831,3 +836,4 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r3 | After re-review (no blockers) and the Phase 0 session's handover. Signing-app credential scope and internal API (T24) under O11; option B same-site note; T20 per option; transient I/O failures stay in `completed_pending_recheck` (never `needs_review`); `passedAt` never inferred from configuration, 2FA event observability as G1 check (O15); poller never archives an adopted envelope; PDF hygiene on every PDF, attachment download limits; §3.2 late-completion wording aligned with §6; synthetic committed fixtures; late flag on every non-accepted terminal state and named as the trigger's only terminal-row update; stuck-state resolution; plan gate (O16); O10 deletion ordering. Handover facts: base64url audit hashes, `api_complete_form` marker, `GET /submitters?external_id=`, no webhook event ID, 40-minute download URLs, verified Cin7 contract, sale-status vs quote-status, Exclusive/ZAR-only coverage, matcher lessons. |
 | r4 | Owner review of PR #305. (1) Reconciliation route uses a dedicated signed `ESIGN_RECONCILE_SECRET` with nonce replay store and no parameters; `CRON_SECRET` refused; pilot trigger is a session-authenticated UI action; production scheduler O17 (T25). (2) Ambiguous create → non-terminal `create_unconfirmed`; reconciliation window before `send_failed`; no automatic re-create; tokens only for adopted envelopes (§5.1a, T26). (3) E-sign module is opt-in: hidden for existing and new orgs, enforced server-side by `requireEsignAccess`. (4) Option A recorded as approved direction, with the signing app security contract SA-1..SA-6: session separation on a different registrable domain, signed internal API with response signing, replay protection, single-operation scope (§9.2a, T24). |
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
+| r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
