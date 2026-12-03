@@ -4,6 +4,8 @@ import { analyseOperators } from "../pdf-render";
 import { inspectPdf, scanPdfBytes, pdfOpCodes, runOutsideOrTiny, toUnicodeRemapsDigits, DEFAULT_PDF_LIMITS, type HygieneCode } from "../pdf-hygiene";
 import { buildPdf, buildPdf15, page, textOps, toUnicodeCMap, type PdfExtras, type Pdf15Options } from "./fixtures/pdf-builder";
 
+/** Byte-rule unit snippets have no xref; XREF_INVALID is asserted separately. */
+const noXref = <T extends { code: string }>(v: T[]) => v.filter((x) => x.code !== "XREF_INVALID");
 const clean = () => buildPdf([page([[[50, "Synthetic quotation"]], [[50, "Total"], [300, "250.00"]]])]);
 const codes = (r: Awaited<ReturnType<typeof inspectPdf>>) => [...new Set(r.hygiene.violations.map((v) => v.code))];
 
@@ -57,11 +59,11 @@ describe("PDF hygiene: byte layer", () => {
     expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Acro#46orm 1 0 R >>"))).toContainEqual(expect.objectContaining({ code: "ACROFORM", layer: "bytes" }));
   });
   it("ignores an explicitly empty /Annots array but not a non-empty one", () => {
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Annots [ ] >>\n%%EOF"))).toEqual([]);
+    expect(noXref(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Annots [ ] >>\n%%EOF")))).toEqual([]);
     expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Annots [4 0 R] >>\n%%EOF"))).toContainEqual(expect.objectContaining({ code: "ANNOTATIONS", layer: "bytes" }));
   });
   it("does not confuse longer names with forbidden ones (/JSX is not /JS)", () => {
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /JSX 1 /OCGroup 2 >>\n%%EOF"))).toEqual([]);
+    expect(noXref(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /JSX 1 /OCGroup 2 >>\n%%EOF")))).toEqual([]);
   });
   it("flags encryption", () => {
     expect(scanPdfBytes(Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>\n%%EOF"))).toContainEqual(expect.objectContaining({ code: "ENCRYPTED", layer: "bytes" }));
@@ -108,7 +110,7 @@ describe("PDF hygiene: limits", () => {
   it("empty input, non-PDF input and a corrupt PDF are refused", async () => {
     expect(codes(await inspectPdf(new Uint8Array(0)))).toEqual(["EMPTY"]);
     expect(codes(await inspectPdf(Buffer.from("<html>not a pdf</html>")))).toEqual(["NOT_A_PDF"]);
-    expect(codes(await inspectPdf(Buffer.from("%PDF-1.4\ngarbage with no objects\n%%EOF")))).toEqual(["PARSE_ERROR"]);
+    expect(codes(await inspectPdf(Buffer.from("%PDF-1.4\ngarbage with no objects\n%%EOF")))).toEqual(expect.arrayContaining(["XREF_INVALID", "PARSE_ERROR"]));
   });
 });
 
@@ -155,7 +157,7 @@ describe("B2: PDF-1.5 object-stream + xref-stream fixtures (reviewer reproductio
   });
 
   it("an /OpenAction destination array (no action) is not flagged", () => {
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Type /Catalog /OpenAction [3 0 R /Fit] >>\n%%EOF"))).toEqual([]);
+    expect(noXref(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Type /Catalog /OpenAction [3 0 R /Fit] >>\n%%EOF")))).toEqual([]);
   });
 
   it("a stream with a filter that cannot be scanned is refused", () => {
@@ -180,7 +182,7 @@ describe("B2: PDF-1.5 object-stream + xref-stream fixtures (reviewer reproductio
     const obj = (n: number) => `${n} 0 obj\n<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`;
     const pdf = Buffer.concat([Buffer.from("%PDF-1.5\n" + obj(4), "latin1"), data, Buffer.from("\nendstream\nendobj\n" + obj(5), "latin1"), data, Buffer.from("\nendstream\nendobj\n%%EOF", "latin1")]);
     expect(scanPdfBytes(pdf, { maxInflatedBytes: 5000 })).toContainEqual(expect.objectContaining({ code: "DECOMPRESSION_LIMIT", layer: "streams" }));
-    expect(scanPdfBytes(pdf, { maxInflatedBytes: 7000 })).toEqual([]);
+    expect(noXref(scanPdfBytes(pdf, { maxInflatedBytes: 7000 }))).toEqual([]);
   });
 });
 

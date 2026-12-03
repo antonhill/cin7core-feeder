@@ -386,3 +386,69 @@ export function lzwEncode(input: Buffer, earlyChange = 1): Buffer {
   if (accBits > 0) out.push((acc << (8 - accBits)) & 255);
   return Buffer.from(out);
 }
+
+export type XrefAttackMode = "plain" | "nested" | "comment" | "nul";
+
+/**
+ * Third review's builder (scratchpad hyg5.mts): the object stream is reached only through the xref,
+ * (nested) inside another stream's data, or with comments / NUL bytes between its header tokens.
+ */
+export function buildXrefAttackPdf(mode: XrefAttackMode, catalogExtra = "", pageExtra = ""): Buffer {
+  const content = "BT /F1 10 Tf 50 800 Td (Synthetic quotation Total 286.00) Tj ET";
+  const inStm: Array<[number, string]> = [
+    [1, `<< /Type /Catalog /Pages 2 0 R${catalogExtra} >>`],
+    [2, "<< /Type /Pages /Kids [5 0 R] /Count 1 >>"],
+    [3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"],
+    [5, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R${pageExtra} >>`],
+  ];
+  let body = "";
+  const hdr: string[] = [];
+  for (const [n, s] of inStm) {
+    hdr.push(`${n} ${body.length}`);
+    body += s + "\n";
+  }
+  const head = hdr.join(" ") + "\n";
+  const stmData = deflateSync(Buffer.from(head + body, "latin1"));
+  const sep = mode === "comment" ? " %x\n" : mode === "nul" ? "\x00" : " ";
+  const objStm = Buffer.concat([Buffer.from(`7${sep}0${sep}obj\n<< /Type /ObjStm /N ${inStm.length} /First ${head.length} /Filter /FlateDecode /Length ${stmData.length} >>\nstream\n`, "latin1"), stmData, Buffer.from("\nendstream\nendobj\n", "latin1")]);
+  const parts: Buffer[] = [];
+  let off = 0;
+  const offs: Record<number, number> = {};
+  const push = (b: Buffer) => {
+    parts.push(b);
+    off += b.length;
+  };
+  push(Buffer.from("%PDF-1.5\n%\xE2\xE3\xCF\xD3\n", "latin1"));
+  offs[4] = off;
+  push(Buffer.from(`4 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`, "latin1"));
+  if (mode === "nested") {
+    push(Buffer.from(`20 0 obj\n<< /Length ${objStm.length + 2} >>\nstream\n`, "latin1"));
+    offs[7] = off;
+    push(objStm);
+    push(Buffer.from("\n\nendstream\nendobj\n", "latin1"));
+  } else {
+    offs[7] = off;
+    push(objStm);
+  }
+  offs[8] = off;
+  const rows: Buffer[] = [];
+  const row = (t: number, a: number, b: number) => {
+    const r = Buffer.alloc(7);
+    r[0] = t;
+    r.writeUInt32BE(a, 1);
+    r.writeUInt16BE(b, 5);
+    rows.push(r);
+  };
+  row(0, 0, 65535);
+  const idx = new Map(inStm.map(([n], i) => [n, i]));
+  for (let n = 1; n < 21; n++) {
+    if (idx.has(n)) row(2, 7, idx.get(n)!);
+    else if (offs[n] !== undefined) row(1, offs[n], 0);
+    else row(0, 0, 0);
+  }
+  const x = Buffer.concat(rows);
+  push(Buffer.from(`8 0 obj\n<< /Type /XRef /Size 21 /W [1 4 2] /Root 1 0 R /Length ${x.length} >>\nstream\n`, "latin1"));
+  push(x);
+  push(Buffer.from(`\nendstream\nendobj\nstartxref\n${offs[8]}\n%%EOF\n`, "latin1"));
+  return Buffer.concat(parts);
+}

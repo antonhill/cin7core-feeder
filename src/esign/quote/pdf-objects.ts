@@ -440,74 +440,224 @@ export interface PdfObjects {
   streams: PdfStreamObj[];
 }
 
-const OBJ_RE = /(?<![0-9])(\d+)\s+(\d+)\s+obj(?![A-Za-z0-9])/g;
+/** The xref does not validate (missing, malformed, or an offset that is not an "N G obj" header). */
+export class XrefInvalid extends Error {}
 
-/** Collects every object in the file. Throws UnscannableStream, DecompressionLimit or PdfSyntaxError. */
+/** PDF whitespace (including NUL) and comments between tokens. */
+const SEP = String.raw`(?:[\x00\t\n\f\r ]|%[^\r\n]*(?:\r\n|\r|\n))+`;
+const OBJ_RE = new RegExp(String.raw`(?<![0-9])(\d+)${SEP}(\d+)${SEP}obj(?![A-Za-z0-9])`, "g");
+
+interface Parsed {
+  num: number;
+  gen: number;
+  value: PdfValue;
+  stream: PdfStreamObj | null;
+  /** Offset just past the object (after "endstream" for a stream). */
+  end: number;
+}
+
+interface Ctx {
+  raw: string;
+  budget: DecodeBudget;
+  ints: Map<string, number>;
+  /** Parsed objects by file offset (shared by the raw scan and the xref fetch, so nothing is decoded twice). */
+  byOffset: Map<number, Parsed>;
+  /** Object-stream members by the object stream's own number. */
+  objStmMembers: Map<number, Array<{ num: number; value: PdfValue }>>;
+}
+
+/** Parses "N G obj <value> [stream ... endstream]" at an exact offset, with the tokenizer. */
+function parseIndirectAt(ctx: Ctx, offset: number): Parsed {
+  const cached = ctx.byOffset.get(offset);
+  if (cached) return cached;
+  const { raw } = ctx;
+  const r = new PdfReader(raw);
+  r.pos = offset;
+  const num = r.value();
+  const gen = r.value();
+  const kw = r.value();
+  if (typeof num !== "number" || typeof gen !== "number" || !Number.isInteger(num) || !Number.isInteger(gen) || !(kw && typeof kw === "object" && !Array.isArray(kw) && (kw as { t: string }).t === "kw" && (kw as { v: string }).v === "obj")) {
+    throw new XrefInvalid("offset is not an object header");
+  }
+  const v = r.value();
+  r.skipWs();
+  let stream: PdfStreamObj | null = null;
+  let end = r.pos;
+  if (raw.startsWith("stream", r.pos) && isDict(v)) {
+    let p = r.pos + 6;
+    if (raw[p] === "\r") p++;
+    if (raw[p] === "\n") p++;
+    const lenV = v.v.get("Length");
+    const len = typeof lenV === "number" ? lenV : isRef(lenV) ? ctx.ints.get(`${lenV.n} ${lenV.g}`) : undefined;
+    if (len === undefined || !Number.isInteger(len) || len < 0 || p + len > raw.length) throw new UnscannableStream("stream length unknown");
+    const after = new PdfReader(raw);
+    after.pos = p + len;
+    after.skipWs();
+    if (!raw.startsWith("endstream", after.pos)) throw new UnscannableStream("stream length does not reach endstream");
+    const dec = decodeStream(Buffer.from(raw.slice(p, p + len), "latin1"), v, ctx.budget);
+    stream = { dict: v, decoded: dec.image ? null : dec.data };
+    end = after.pos + 9;
+    if (isName(v.v.get("Type"), "ObjStm")) ctx.objStmMembers.set(num, readObjStm(stream));
+  }
+  const parsed: Parsed = { num, gen, value: v, stream, end };
+  ctx.byOffset.set(offset, parsed);
+  return parsed;
+}
+
+function readObjStm(so: PdfStreamObj): Array<{ num: number; value: PdfValue }> {
+  if (!so.decoded) throw new UnscannableStream("object stream with an image filter");
+  const n = so.dict.v.get("N");
+  const first = so.dict.v.get("First");
+  if (typeof n !== "number" || typeof first !== "number" || !Number.isInteger(n) || !Number.isInteger(first) || n < 0 || n > 1_000_000) throw new UnscannableStream("bad object stream header");
+  const text = so.decoded.toString("latin1");
+  const hdr = new PdfReader(text.slice(0, first));
+  const index: Array<[number, number]> = [];
+  for (let i = 0; i < n; i++) {
+    const num = hdr.value();
+    const off = hdr.value();
+    if (typeof num !== "number" || typeof off !== "number") throw new UnscannableStream("bad object stream index");
+    index.push([num, off]);
+  }
+  return index.map(([num, off]) => {
+    const r = new PdfReader(text);
+    r.pos = first + off;
+    return { num, value: r.value() };
+  });
+}
+
+type XrefEntry = { num: number; type: 1; offset: number; gen: number } | { num: number; type: 2; stm: number; idx: number };
+
+/** Reads every xref section reachable from the last startxref (classic tables, xref streams, /XRefStm, /Prev). */
+function readXref(ctx: Ctx): { entries: XrefEntry[]; trailers: PdfValue[] } {
+  const { raw } = ctx;
+  const sx = raw.lastIndexOf("startxref");
+  if (sx === -1) throw new XrefInvalid("no startxref");
+  const sr = new PdfReader(raw);
+  sr.pos = sx + 9;
+  const start = sr.value();
+  if (typeof start !== "number" || !Number.isInteger(start) || start < 0 || start >= raw.length) throw new XrefInvalid("bad startxref");
+  const entries: XrefEntry[] = [];
+  const trailers: PdfValue[] = [];
+  const seen = new Set<number>();
+  const visit = (off: number, depth: number) => {
+    if (depth > 16 || seen.has(off)) throw new XrefInvalid("xref loop");
+    seen.add(off);
+    const r = new PdfReader(raw);
+    r.pos = off;
+    r.skipWs();
+    let trailer: PdfDict;
+    if (raw.startsWith("xref", r.pos)) {
+      r.pos += 4;
+      for (;;) {
+        r.skipWs();
+        if (raw.startsWith("trailer", r.pos)) break;
+        const first = r.value();
+        const count = r.value();
+        if (typeof first !== "number" || typeof count !== "number" || count < 0 || count > 1_000_000) throw new XrefInvalid("bad xref subsection");
+        for (let i = 0; i < count; i++) {
+          const o = r.value();
+          const g = r.value();
+          const t = r.value();
+          const kind = t && typeof t === "object" && !Array.isArray(t) && (t as { t: string }).t === "kw" ? (t as { v: string }).v : "";
+          if (typeof o !== "number" || typeof g !== "number" || (kind !== "n" && kind !== "f")) throw new XrefInvalid("bad xref entry");
+          if (kind === "n") entries.push({ num: first + i, type: 1, offset: o, gen: g });
+        }
+      }
+      r.pos += 7;
+      const t = r.value();
+      if (!isDict(t)) throw new XrefInvalid("bad trailer");
+      trailer = t;
+      const xs = t.v.get("XRefStm");
+      if (typeof xs === "number") visit(xs, depth + 1);
+    } else {
+      const p = parseIndirectAt(ctx, off);
+      if (!p.stream || !isName(p.stream.dict.v.get("Type"), "XRef") || !p.stream.decoded) throw new XrefInvalid("startxref does not point at an xref");
+      const d = p.stream.dict.v;
+      const w = d.get("W");
+      const size = d.get("Size");
+      if (!Array.isArray(w) || w.length !== 3 || !w.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 8) || typeof size !== "number") throw new XrefInvalid("bad /W or /Size");
+      const [w1, w2, w3] = w as number[];
+      const idxV = d.get("Index");
+      const index = Array.isArray(idxV) ? (idxV as number[]) : [0, size];
+      if (index.length % 2 !== 0 || !index.every((x) => typeof x === "number")) throw new XrefInvalid("bad /Index");
+      const data = p.stream.decoded;
+      const rowLen = w1 + w2 + w3;
+      let pos = 0;
+      const field = (n: number) => {
+        let v = 0;
+        for (let k = 0; k < n; k++) v = v * 256 + data[pos++];
+        return v;
+      };
+      for (let s = 0; s < index.length; s += 2) {
+        for (let i = 0; i < index[s + 1]; i++) {
+          if (pos + rowLen > data.length) throw new XrefInvalid("xref stream too short");
+          const type = w1 === 0 ? 1 : field(w1);
+          const a = field(w2);
+          const b = field(w3);
+          const num = index[s] + i;
+          if (type === 1) entries.push({ num, type: 1, offset: a, gen: b });
+          else if (type === 2) entries.push({ num, type: 2, stm: a, idx: b });
+          else if (type !== 0) throw new XrefInvalid("unknown xref entry type");
+        }
+      }
+      trailer = p.stream.dict;
+    }
+    trailers.push(trailer);
+    const prev = trailer.v.get("Prev");
+    if (typeof prev === "number") visit(prev, depth + 1);
+  };
+  visit(start, 0);
+  return { entries, trailers };
+}
+
+/**
+ * Collects every object in the file, two ways that must both succeed:
+ *   1. the cross-reference table: every in-use entry is fetched AT ITS OFFSET with the tokenizer
+ *      (an offset that is not an "N G obj" header for that number fails), and every compressed
+ *      entry must resolve to that object inside an object stream this reader decoded;
+ *   2. a raw scan for "N G obj" headers anywhere outside stream data (PDF whitespace, NUL and
+ *      comments between the tokens), which also sees unreferenced objects.
+ * Throws XrefInvalid, UnscannableStream, DecompressionLimit or PdfSyntaxError.
+ */
 export function collectObjects(raw: string, budget: DecodeBudget): PdfObjects {
-  const values: PdfValue[] = [];
-  const streams: PdfStreamObj[] = [];
-
-  // Indirect /Length values: "n g obj <int> endobj".
   const ints = new Map<string, number>();
-  for (const m of raw.matchAll(/(?<![0-9])(\d+)\s+(\d+)\s+obj\s*(\d+)\s*endobj/g)) ints.set(`${m[1]} ${m[2]}`, Number(m[3]));
+  for (const m of raw.matchAll(new RegExp(String.raw`(?<![0-9])(\d+)${SEP}(\d+)${SEP}obj${SEP}(\d+)${SEP}endobj`, "g"))) ints.set(`${m[1]} ${m[2]}`, Number(m[3]));
+  const ctx: Ctx = { raw, budget, ints, byOffset: new Map(), objStmMembers: new Map() };
 
-  const objStms: PdfStreamObj[] = [];
+  // 2. Raw scan (skips stream data by /Length).
   OBJ_RE.lastIndex = 0;
   for (let m = OBJ_RE.exec(raw); m; m = OBJ_RE.exec(raw)) {
-    const r = new PdfReader(raw);
-    r.pos = m.index + m[0].length;
-    const v = r.value();
-    r.skipWs();
-    if (raw.startsWith("stream", r.pos) && isDict(v)) {
-      let p = r.pos + 6;
-      if (raw[p] === "\r") p++;
-      if (raw[p] === "\n") p++;
-      const lenV = v.v.get("Length");
-      const len = typeof lenV === "number" ? lenV : isRef(lenV) ? ints.get(`${lenV.n} ${lenV.g}`) : undefined;
-      if (len === undefined || !Number.isInteger(len) || len < 0 || p + len > raw.length) throw new UnscannableStream("stream length unknown");
-      const after = new PdfReader(raw);
-      after.pos = p + len;
-      after.skipWs();
-      if (!raw.startsWith("endstream", after.pos)) throw new UnscannableStream("stream length does not reach endstream");
-      const data = Buffer.from(raw.slice(p, p + len), "latin1");
-      const isXref = isName(v.v.get("Type"), "XRef");
-      const dec = decodeStream(data, v, budget);
-      const so: PdfStreamObj = { dict: v, decoded: dec.image ? null : dec.data };
-      values.push(v);
-      if (!isXref) streams.push(so);
-      if (isName(v.v.get("Type"), "ObjStm")) objStms.push(so);
-      OBJ_RE.lastIndex = after.pos + 9;
-    } else {
-      values.push(v);
-      OBJ_RE.lastIndex = r.pos;
-    }
+    const p = parseIndirectAt(ctx, m.index);
+    OBJ_RE.lastIndex = p.end;
   }
 
+  // 1. The xref, fetched entry by entry.
+  const { entries, trailers } = readXref(ctx);
+  const stmNumAt = new Map<number, number>();
+  for (const e of entries) {
+    if (e.type !== 1) continue;
+    const p = parseIndirectAt(ctx, e.offset);
+    if (p.num !== e.num || p.gen !== e.gen) throw new XrefInvalid("xref offset points at a different object");
+    if (p.stream && isName(p.stream.dict.v.get("Type"), "ObjStm")) stmNumAt.set(e.num, e.offset);
+  }
+  for (const e of entries) {
+    if (e.type !== 2) continue;
+    if (!stmNumAt.has(e.stm)) throw new XrefInvalid("compressed entry outside a fetched object stream");
+    const members = ctx.objStmMembers.get(e.stm);
+    if (!members || e.idx >= members.length || members[e.idx].num !== e.num) throw new XrefInvalid("compressed entry does not resolve");
+  }
+
+  const values: PdfValue[] = [...trailers];
+  const streams: PdfStreamObj[] = [];
+  for (const p of ctx.byOffset.values()) {
+    values.push(p.value);
+    if (p.stream && !isName(p.stream.dict.v.get("Type"), "XRef")) streams.push(p.stream);
+  }
+  for (const members of ctx.objStmMembers.values()) for (const m of members) values.push(m.value);
   for (const t of raw.matchAll(/(?<![A-Za-z])trailer\s*<</g)) {
     const r = new PdfReader(raw);
     r.pos = t.index + 7;
     values.push(r.value());
-  }
-
-  for (const so of objStms) {
-    if (!so.decoded) throw new UnscannableStream("object stream with an image filter");
-    const n = so.dict.v.get("N");
-    const first = so.dict.v.get("First");
-    if (typeof n !== "number" || typeof first !== "number" || !Number.isInteger(n) || !Number.isInteger(first) || n < 0 || n > 1_000_000) throw new UnscannableStream("bad object stream header");
-    const text = so.decoded.toString("latin1");
-    const hdr = new PdfReader(text.slice(0, first));
-    const offsets: number[] = [];
-    for (let i = 0; i < n; i++) {
-      const num = hdr.value();
-      const off = hdr.value();
-      if (typeof num !== "number" || typeof off !== "number") throw new UnscannableStream("bad object stream index");
-      offsets.push(off);
-    }
-    for (const off of offsets) {
-      const r = new PdfReader(text);
-      r.pos = first + off;
-      values.push(r.value());
-    }
   }
   return { values, streams };
 }

@@ -25,7 +25,21 @@ const WORD_GAP_FRACTION = 0.4;
 /** A gap up to this fraction of the font size means the runs touch. */
 const TOUCH_GAP_FRACTION = 0.05;
 
-export function buildLines(runs: TextRun[]): string[] {
+/** Where each TAB-separated cell of a reading line sits on the page (PDF user space). */
+export interface CellBox {
+  x0: number;
+  x1: number;
+}
+export interface RowLayout {
+  /** Baseline y of the row and its page (1-based). */
+  y: number;
+  page: number;
+  /** One box per TAB-separated cell of the matching line, in order. */
+  cells: CellBox[];
+}
+
+/** Like buildLines, plus each line's cell boxes. */
+export function buildRows(runs: TextRun[], page = 1): Array<{ text: string; layout: RowLayout }> {
   const visible = runs.filter((r) => r.str.trim() !== "");
   const sorted = [...visible].sort((a, b) => b.y - a.y || a.x - b.x);
   const rows: TextRun[][] = [];
@@ -38,6 +52,7 @@ export function buildLines(runs: TextRun[]): string[] {
   return rows.map((row) => {
     const cells = [...row].sort((a, b) => a.x - b.x);
     let out = cells[0].str;
+    const boxes: CellBox[] = [{ x0: cells[0].x, x1: cells[0].x + cells[0].width }];
     for (let i = 1; i < cells.length; i++) {
       const prev = cells[i - 1];
       const cur = cells[i];
@@ -45,7 +60,13 @@ export function buildLines(runs: TextRun[]): string[] {
       const gap = cur.x - (prev.x + prev.width);
       const sep = gap <= TOUCH_GAP_FRACTION * size ? "" : gap <= WORD_GAP_FRACTION * size ? " " : "\t";
       out += sep + cur.str;
+      if (sep === "\t") boxes.push({ x0: cur.x, x1: cur.x + cur.width });
+      else boxes[boxes.length - 1].x1 = Math.max(boxes[boxes.length - 1].x1, cur.x + cur.width);
     }
-    return out;
+    return { text: out, layout: { y: cells[0].y, page, cells: boxes } };
   });
+}
+
+export function buildLines(runs: TextRun[]): string[] {
+  return buildRows(runs).map((r) => r.text);
 }

@@ -1,8 +1,8 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
-import { buildLines, type TextRun } from "./pdf-text";
-import { collectObjects, structuralFindingsDetailed, hasEncrypt, isContentLike, UnscannableStream, DecompressionLimit, PdfSyntaxError, type DecodeBudget } from "./pdf-objects";
+import { buildRows, type TextRun, type RowLayout } from "./pdf-text";
+import { collectObjects, structuralFindingsDetailed, hasEncrypt, isContentLike, UnscannableStream, DecompressionLimit, PdfSyntaxError, XrefInvalid, type DecodeBudget } from "./pdf-objects";
 import { analyseOperators, type RenderOpCodes, type HiddenReason } from "./pdf-render";
 
 /**
@@ -24,20 +24,33 @@ import { analyseOperators, type RenderOpCodes, type HiddenReason } from "./pdf-r
  *
  * Layers, each of which rejects on its own:
  *   1. "bytes": a byte scan of the raw file (cheap tripwire);
- *   2. "objects": an independent structural walk (pdf-objects.ts) over every top-level object,
- *      every trailer and every object inside every object stream, with real filter and predictor
- *      decoding; the decision does not depend on regular expressions;
+ *   2. "objects": an independent structural walk (pdf-objects.ts): the cross-reference table is
+ *      parsed and EVERY in-use entry fetched at its offset (compressed entries resolved inside the
+ *      object streams it decoded); an xref that does not validate is XREF_INVALID (pdf.js would
+ *      silently rebuild it). A raw scan for object headers outside stream data runs as well. Real
+ *      filter and predictor decoding; the decision does not depend on regular expressions;
  *   3. "streams": decoded content-like streams re-scanned, and every ToUnicode CMap checked;
  *   4. "structure": pdf.js itself (annotations with intent "any", document and page JS actions,
  *      open action, attachments, optional content, form fields, operator-list render analysis,
  *      text positions and widths, drawn-versus-extracted glyph counts).
  *
- * NOT detected (residual risk, see the design record T1a amendment): a wrong amount drawn as an
- * image or vector paths with no text beneath it; text hidden by a non-rectangular clip inside its
- * bounding box, by a shading, or by an opaque shape covering less than a quarter of the run;
- * text in the page's background colour when the background is not white; digit re-mapping
- * inside two-byte (CID) embedded fonts or by glyph substitution inside the embedded font program;
- * one long synchronous pdf.js step exceeding the time budget.
+ * NOT detected (residual risk, see the design record T1a amendment):
+ *   - a wrong amount drawn as an IMAGE or as VECTOR PATHS with no text beneath it;
+ *   - an opaque shape covering LESS than 25% of a text run's box drawn after it: that is enough to
+ *     overwrite a single digit (one digit of "286.00" is about 8% of the run) and, combined with a
+ *     digit drawn as a path or image on top, to change the rendered amount;
+ *   - text hidden by a non-rectangular clip inside the clip's bounding box, or by a shading;
+ *   - text in the page's background colour when that background is not white, or near-white
+ *     text on a dark solid band that itself hides other text;
+ *   - digit re-mapping inside two-byte (CID, e.g. Identity-H) embedded fonts, glyph substitution
+ *     inside any embedded font program, and Type 3 fonts (glyphs are arbitrary drawing
+ *     procedures, so a glyph mapped to "1" may draw "7");
+ *   - one long synchronous pdf.js step exceeding the time budget (cooperative timeout only).
+ * Matcher residuals (pdf-match.ts): the memo and terms are checked for PRESENCE only (other,
+ * contradicting wording elsewhere is not detected); the unit-of-measure text column (e.g. "Pack
+ * of 10") is not validated against Cin7, whose verified sale-line contract has no UOM; free text
+ * with no amounts or labels is not compared; without cell positions the table is read by column
+ * order only.
  *
  * Server-side only by use (pdf.js parsing, zlib). No provider imports. No override parameter.
  */
@@ -74,7 +87,8 @@ export type HygieneCode =
   | "DECOMPRESSION_LIMIT"
   | "UNSCANNABLE_STREAM"
   | "HIDDEN_TEXT"
-  | "GLYPH_REMAP";
+  | "GLYPH_REMAP"
+  | "XREF_INVALID";
 
 export interface HygieneViolation {
   code: HygieneCode;
@@ -91,6 +105,8 @@ export interface PdfInspection {
   hygiene: { status: "PASS" | "FAIL"; violations: HygieneViolation[]; pageCount: number | null };
   /** Reading lines (see pdf-text.ts). Null unless hygiene PASSED. */
   lines: string[] | null;
+  /** Cell positions aligned one-to-one with `lines` (for column-faithful table matching). */
+  layout: RowLayout[] | null;
 }
 
 // A PDF name token ends at whitespace or a delimiter.
@@ -203,6 +219,7 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
   } catch (e) {
     if (e instanceof DecompressionLimit) out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams", detail: e.message });
     else if (e instanceof UnscannableStream) out.push({ code: "UNSCANNABLE_STREAM", layer: "streams", detail: e.message });
+    else if (e instanceof XrefInvalid) out.push({ code: "XREF_INVALID", layer: "objects", detail: e.message });
     else if (e instanceof PdfSyntaxError) out.push({ code: "PARSE_ERROR", layer: "objects", detail: e.message });
     else throw e;
   }
@@ -319,17 +336,19 @@ export async function pdfOpCodes(): Promise<RenderOpCodes> {
 }
 
 /** Layer 4: pdf.js structural read plus text extraction. */
-async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViolation[], checkDeadline: () => void, hiddenReasons: Set<HiddenReason | "extracted">): Promise<{ pageCount: number; lines: string[] | null }> {
+type Structure = { pageCount: number; lines: string[] | null; layout: RowLayout[] | null };
+
+async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViolation[], checkDeadline: () => void, hiddenReasons: Set<HiddenReason | "extracted">): Promise<Structure> {
   checkDeadline();
   const pageCount = doc.numPages;
   const v = (code: HygieneCode) => out.push({ code, layer: "structure" });
   if (pageCount < 1) {
     v("PARSE_ERROR");
-    return { pageCount, lines: null };
+    return { pageCount, lines: null, layout: null };
   }
   if (pageCount > limits.maxPages) {
     v("TOO_MANY_PAGES");
-    return { pageCount, lines: null };
+    return { pageCount, lines: null, layout: null };
   }
   const ops = await pdfOpCodes();
   if ((await doc.getAttachments()) != null) v("EMBEDDED_FILES");
@@ -360,7 +379,8 @@ async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViola
   if (annotations > 0) v("ANNOTATIONS");
   if (pageJs) v("JAVASCRIPT");
   if (hiddenReasons.size > 0) out.push({ code: "HIDDEN_TEXT", layer: "structure", detail: [...hiddenReasons].sort().join(" ") });
-  return { pageCount, lines: runs.flatMap(buildLines) };
+  const rows = runs.flatMap((pr, i) => buildRows(pr, i + 1));
+  return { pageCount, lines: rows.map((r) => r.text), layout: rows.map((r) => r.layout) };
 }
 
 function dedupe(vs: HygieneViolation[]): HygieneViolation[] {
@@ -392,6 +412,7 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
   const failed = (violations: HygieneViolation[], pageCount: number | null = null): PdfInspection => ({
     hygiene: { status: "FAIL", violations: dedupe(violations), pageCount },
     lines: null,
+    layout: null,
   });
   if (bytes.byteLength === 0) return failed([{ code: "EMPTY", layer: "bytes" }]);
   if (bytes.byteLength > limits.maxBytes) return failed([{ code: "TOO_LARGE", layer: "bytes" }]);
@@ -403,7 +424,7 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
 
   let doc: PdfJsDoc | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let structure: { pageCount: number; lines: string[] | null } | null = null;
+  let structure: Structure | null = null;
   const startedAt = now();
   const checkDeadline = () => {
     if (now() - startedAt > limits.parseTimeoutMs) throw new ParseTimeout();
@@ -435,5 +456,5 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
   }
 
   if (violations.length > 0 || !structure) return failed(violations, structure?.pageCount ?? null);
-  return { hygiene: { status: "PASS", violations: [], pageCount: structure.pageCount }, lines: structure.lines };
+  return { hygiene: { status: "PASS", violations: [], pageCount: structure.pageCount }, lines: structure.lines, layout: structure.layout };
 }

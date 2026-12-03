@@ -122,6 +122,7 @@ describe("synthetic passing fixtures PASS", () => {
       "memo_in_pdf",
       "total_before_tax_in_pdf",
       "tax_in_pdf",
+      "item_table_header",
       "line_totals_in_pdf",
       "line_rows_in_pdf",
       "charge_totals_in_pdf",
@@ -444,5 +445,38 @@ describe("review 2: match2 cases", () => {
   it("presence checks use exact cents (nit 1)", () => {
     const r = blocked(base().map((l) => (l === "VAT\t36.00" ? "VAT\t36.004" : l)));
     expect(statusOf(r, "tax_in_pdf")).toBe("FAIL");
+  });
+});
+
+// ---- Third review (scratchpad match2.mts "round 3" and "new attacks") ----
+describe("review 3: header mapping and item-row count", () => {
+  const snap = () => snapshotOf(richSale());
+  const hdr = ["Example Trading Co", "Quotation SO-90001", `Customer: ${CUSTOMER}`, "Terms: 30 days", "Valid for 14 days"];
+  const tail = ["Sub Total\t250.00", "VAT\t36.00"];
+  const H = "Code\tDescription\tQty\tUnit Price\tDisc %\tTotal";
+  const rowsOk = ["TEST-SKU-A\tWidget A\t2\t50.00\t0\t100.00", "TEST-SKU-B\tWidget B\t1\t100.00\t10\t90.00", "TEST-SKU-C\tExempt item\t4\t2.50\t0\t10.00", "Delivery\t1\t50.00\t0\t50.00"];
+  const L = { a: "TEST-SKU-A\tWidget A\t2\t50.00\t100.00", b: "TEST-SKU-B\tWidget B\t1\t100.00\t10%\t90.00", c: "TEST-SKU-C\tExempt item\t4\t2.50\t10.00", d: "Delivery\t1\t50.00\t50.00" };
+  const base = (over: Partial<typeof L> = {}) => [...hdr, ...Object.values({ ...L, ...over }), ...tail, "Total\t286.00"];
+  const m = (lines: string[]) => matchQuotePdf(lines, snap());
+
+  it("control with a header passes", () => {
+    expect(m([...hdr, H, ...rowsOk, ...tail, "Total\t286.00"]).verdict).toBe("PASS");
+  });
+
+  it.each<[string, string[], string]>([
+    ["decoy header before the real one (two header rows)", [...hdr, "Price\tQty\tDisc %\tTotal", H, "TEST-SKU-A\tWidget A\t50.00\t2\t0\t100.00", ...rowsOk.slice(1), ...tail, "Total\t286.00"], "item_table_header"],
+    ["header without quantity and unit-price columns", [...hdr, "Item\tDescription\tDisc %\tTax\tTotal", "TEST-SKU-A\tWidget A\t4 units\tR25.00 each\t0\t15.00\t100.00", "TEST-SKU-B\tWidget B\t3 units\tR30.00 each\t10\t13.50\t90.00", "TEST-SKU-C\tExempt item\t1 unit\tR10.00 each\t0\t0.00\t10.00", "Delivery\t9 trips\t0\t7.50\t50.00", ...tail, "Total\t286.00"], "item_table_header"],
+    ["a second header after the table", [...hdr, H, ...rowsOk, ...tail, "Total\t286.00", "Price\tQty\tTotal"], "item_table_header"],
+    ["quantity in the description text (headerless)", base({ a: "TEST-SKU-A\tWidget A (4 pcs @ R25)\t2\t50.00\t100.00" }), "line_rows_in_pdf"],
+    ["extra item with its quantity in text", [...base(), "TEST-SKU-Z Bonus\t10 x R500.00\t5000.00"], "item_row_count"],
+    ["extra item with two numeric cells", [...base(), "Installation\t1\t1500.00"], "item_row_count"],
+  ])("%s -> %s not PASS", (_, lines, check) => {
+    const r = m(lines);
+    expect(r.checks.filter((c) => c.status !== "PASS").map((c) => c.name)).toContain(check);
+    expect(r.verdict).toBe("BLOCKED");
+  });
+
+  it("identifier rows without decimals (VAT or registration numbers) are not item rows", () => {
+    expect(statusOf(m([...base(), "VAT Reg\t4123456789", "Postal\t0001"]), "item_row_count")).toBe("PASS");
   });
 });
