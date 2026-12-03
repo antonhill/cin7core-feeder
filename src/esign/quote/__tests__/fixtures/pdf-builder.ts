@@ -3,6 +3,8 @@
 // ever committed. The output is a plain, uncompressed PDF 1.4 (Helvetica, WinAnsi), which is
 // enough to exercise text extraction, the matcher and every hygiene rule.
 
+import { deflateSync } from "node:zlib";
+
 export interface PdfText {
   x: number;
   y: number;
@@ -120,4 +122,106 @@ export function page(rows: Array<Array<[number, string]>>, top = 800, step = 16)
     for (const [x, text] of cells) out.push({ x, y: top - i * step, text });
   });
   return out;
+}
+
+export interface Pdf15Options {
+  /** Raw page content-stream operators. */
+  content: string;
+  /** Flate-compress the content stream (default true). */
+  compressContent?: boolean;
+  /** Extra entries appended to the page dictionary (e.g. " /AA << ... >>"). */
+  pageExtra?: string;
+  /** One annotation dictionary placed (with the page, catalog and font) inside the object stream. */
+  annot?: string | null;
+  /** Extra entries appended to the catalog dictionary. */
+  catalogExtra?: string;
+  mediaBox?: string;
+  cropBox?: string;
+  /** A ToUnicode CMap body for font /F1, stored as a Flate-compressed stream. */
+  toUnicode?: string;
+}
+
+/**
+ * A PDF-1.5 file whose catalog, pages, page, font and annotation live inside a Flate-compressed
+ * OBJECT STREAM, indexed by a compressed XREF STREAM: the layout in which forbidden names are
+ * invisible to a raw byte scan. Adapted from the financial-correctness reviewer's reproduction.
+ */
+export function buildPdf15(o: Pdf15Options): Buffer {
+  const pageDict = `<< /Type /Page /Parent 2 0 R /MediaBox ${o.mediaBox ?? "[0 0 595 842]"}${o.cropBox ? ` /CropBox ${o.cropBox}` : ""} /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R${o.annot ? " /Annots [6 0 R]" : ""}${o.pageExtra ?? ""} >>`;
+  const inStm: Array<[number, string]> = [
+    [1, `<< /Type /Catalog /Pages 2 0 R${o.catalogExtra ?? ""} >>`],
+    [2, "<< /Type /Pages /Kids [5 0 R] /Count 1 >>"],
+    [3, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding${o.toUnicode ? " /ToUnicode 9 0 R" : ""} >>`],
+    [5, pageDict],
+  ];
+  if (o.annot) inStm.push([6, o.annot]);
+  let body = "";
+  const hdr: string[] = [];
+  for (const [n, s] of inStm) {
+    hdr.push(`${n} ${body.length}`);
+    body += s + "\n";
+  }
+  const head = hdr.join(" ") + "\n";
+  const stmData = deflateSync(Buffer.from(head + body, "latin1"));
+  const parts: Buffer[] = [];
+  let off = 0;
+  const offs: Record<number, number> = {};
+  const push = (b: Buffer) => {
+    parts.push(b);
+    off += b.length;
+  };
+  const streamObj = (n: number, data: Buffer, compressed: boolean) => {
+    offs[n] = off;
+    push(Buffer.from(`${n} 0 obj\n<< /Length ${data.length}${compressed ? " /Filter /FlateDecode" : ""} >>\nstream\n`, "latin1"));
+    push(data);
+    push(Buffer.from("\nendstream\nendobj\n", "latin1"));
+  };
+  push(Buffer.from("%PDF-1.5\n%\xE2\xE3\xCF\xD3\n", "latin1"));
+  const compress = o.compressContent ?? true;
+  const content = Buffer.from(o.content, "latin1");
+  streamObj(4, compress ? deflateSync(content) : content, compress);
+  if (o.toUnicode) streamObj(9, deflateSync(Buffer.from(o.toUnicode, "latin1")), true);
+  offs[7] = off;
+  push(Buffer.from(`7 0 obj\n<< /Type /ObjStm /N ${inStm.length} /First ${head.length} /Filter /FlateDecode /Length ${stmData.length} >>\nstream\n`, "latin1"));
+  push(stmData);
+  push(Buffer.from("\nendstream\nendobj\n", "latin1"));
+  offs[8] = off;
+  const rows: Buffer[] = [];
+  const row = (t: number, a: number, b: number) => {
+    const r = Buffer.alloc(7);
+    r[0] = t;
+    r.writeUInt32BE(a, 1);
+    r.writeUInt16BE(b, 5);
+    rows.push(r);
+  };
+  row(0, 0, 65535);
+  const idx = new Map(inStm.map(([n], i) => [n, i]));
+  for (let n = 1; n <= 9; n++) {
+    if (idx.has(n)) row(2, 7, idx.get(n)!);
+    else if (offs[n] !== undefined) row(1, offs[n], 0);
+    else row(0, 0, 0);
+  }
+  const x = deflateSync(Buffer.concat(rows));
+  push(Buffer.from(`8 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Filter /FlateDecode /Length ${x.length} >>\nstream\n`, "latin1"));
+  push(x);
+  push(Buffer.from(`\nendstream\nendobj\nstartxref\n${offs[8]}\n%%EOF\n`, "latin1"));
+  return Buffer.concat(parts);
+}
+
+/** Text-showing content: one BT/ET block per [x, y, text], with optional operators before it. */
+export function textOps(runs: Array<[number, number, string]>, before = ""): string {
+  return `${before}\n` + runs.map(([x, y, t]) => `BT /F1 10 Tf ${x} ${y} Td (${esc(t)}) Tj ET`).join("\n");
+}
+
+/** A ToUnicode CMap body with single-byte bfchar mappings: [code, unicode] pairs. */
+export function toUnicodeCMap(pairs: Array<[number, number]>): string {
+  const hex = (n: number, w: number) => n.toString(16).toUpperCase().padStart(w, "0");
+  return [
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Synthetic-UCS def /CMapType 2 def",
+    "1 begincodespacerange <00> <FF> endcodespacerange",
+    `${pairs.length} beginbfchar`,
+    ...pairs.map(([c, u]) => `<${hex(c, 2)}> <${hex(u, 4)}>`),
+    "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end",
+  ].join("\n");
 }
