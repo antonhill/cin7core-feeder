@@ -336,3 +336,53 @@ export function zlibWithEndstreamInside(b: Buffer): Buffer {
   const raw1 = Buffer.concat([Buffer.from([0x00, pre.length & 0xff, pre.length >> 8, ~pre.length & 0xff, (~pre.length >> 8) & 0xff]), pre]);
   return Buffer.concat([Buffer.from([0x78, 0x9c]), raw1, deflateRawSync(b), Buffer.alloc(4)]);
 }
+
+/** Test-only PDF LZW encoder (clear code first, 9-12 bit codes, EarlyChange 0 or 1). */
+export function lzwEncode(input: Buffer, earlyChange = 1): Buffer {
+  const out: number[] = [];
+  let acc = 0;
+  let accBits = 0;
+  let width = 9;
+  const emit = (code: number) => {
+    acc = (acc << width) | code;
+    accBits += width;
+    while (accBits >= 8) {
+      out.push((acc >>> (accBits - 8)) & 255);
+      accBits -= 8;
+    }
+    acc &= (1 << accBits) - 1;
+  };
+  const dict = new Map<string, number>();
+  for (let i = 0; i < 256; i++) dict.set(String.fromCharCode(i), i);
+  let next = 258;
+  let decNext = 258;
+  let emitted = 0;
+  // Mirror the decoder's code-width schedule (it adds an entry from its second code on).
+  const afterEmit = () => {
+    emitted++;
+    if (emitted >= 2 && decNext < 4096) decNext++;
+    const n = decNext + earlyChange;
+    if ((n & (n - 1)) === 0 && width < 12) width = Math.min(Math.log2(n) + 1, 12);
+  };
+  emit(256);
+  let w = "";
+  for (const byte of input) {
+    const c = String.fromCharCode(byte);
+    const wc = w + c;
+    if (dict.has(wc)) {
+      w = wc;
+      continue;
+    }
+    emit(dict.get(w)!);
+    afterEmit();
+    if (next < 4096) dict.set(wc, next++);
+    w = c;
+  }
+  if (w) {
+    emit(dict.get(w)!);
+    afterEmit();
+  }
+  emit(257);
+  if (accBits > 0) out.push((acc << (8 - accBits)) & 255);
+  return Buffer.from(out);
+}

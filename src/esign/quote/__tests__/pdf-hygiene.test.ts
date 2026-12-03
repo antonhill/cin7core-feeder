@@ -46,28 +46,28 @@ describe("PDF hygiene: one synthetic fixture per forbidden feature is rejected",
       [{ acroForm: true }, "ACROFORM"],
     ] as Array<[PdfExtras, HygieneCode]>) {
       const r = await inspectPdf(buildPdf([page([[[50, "x"]]])], extras));
-      expect(r.hygiene.violations).toContainEqual({ code, layer: "structure" });
+      expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code, layer: "structure" }));
     }
   });
 });
 
 describe("PDF hygiene: byte layer", () => {
   it("sees #-escaped names (/J#53 is /JS)", () => {
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n1 0 obj << /S /JavaScript /J#53 (x) >> endobj"))).toContainEqual({ code: "JAVASCRIPT", layer: "bytes" });
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Acro#46orm 1 0 R >>"))).toContainEqual({ code: "ACROFORM", layer: "bytes" });
+    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n1 0 obj << /S /JavaScript /J#53 (x) >> endobj"))).toContainEqual(expect.objectContaining({ code: "JAVASCRIPT", layer: "bytes" }));
+    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Acro#46orm 1 0 R >>"))).toContainEqual(expect.objectContaining({ code: "ACROFORM", layer: "bytes" }));
   });
   it("ignores an explicitly empty /Annots array but not a non-empty one", () => {
     expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Annots [ ] >>\n%%EOF"))).toEqual([]);
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Annots [4 0 R] >>\n%%EOF"))).toContainEqual({ code: "ANNOTATIONS", layer: "bytes" });
+    expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /Annots [4 0 R] >>\n%%EOF"))).toContainEqual(expect.objectContaining({ code: "ANNOTATIONS", layer: "bytes" }));
   });
   it("does not confuse longer names with forbidden ones (/JSX is not /JS)", () => {
     expect(scanPdfBytes(Buffer.from("%PDF-1.4\n<< /JSX 1 /OCGroup 2 >>\n%%EOF"))).toEqual([]);
   });
   it("flags encryption", () => {
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>\n%%EOF"))).toContainEqual({ code: "ENCRYPTED", layer: "bytes" });
+    expect(scanPdfBytes(Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>\n%%EOF"))).toContainEqual(expect.objectContaining({ code: "ENCRYPTED", layer: "bytes" }));
   });
   it("flags a /Prev trailer key (an update or a linearized file) as more than one revision", () => {
-    expect(scanPdfBytes(Buffer.from("%PDF-1.4\ntrailer << /Prev 100 >>\n%%EOF"))).toContainEqual({ code: "MULTIPLE_REVISIONS", layer: "bytes" });
+    expect(scanPdfBytes(Buffer.from("%PDF-1.4\ntrailer << /Prev 100 >>\n%%EOF"))).toContainEqual(expect.objectContaining({ code: "MULTIPLE_REVISIONS", layer: "bytes" }));
   });
 });
 
@@ -146,12 +146,12 @@ describe("B2: PDF-1.5 object-stream + xref-stream fixtures (reviewer reproductio
 
   it("the no-view annotation is caught by pdf.js itself (intent \"any\"), not only by the stream scan", async () => {
     const r = await inspectPdf(buildPdf15({ content: T, annot: "<< /Type /Annot /Subtype /FreeText /Rect [40 790 300 812] /F 36 /Contents (Total 125.00) >>" }));
-    expect(r.hygiene.violations).toContainEqual({ code: "ANNOTATIONS", layer: "structure" });
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "ANNOTATIONS", layer: "structure" }));
   });
 
   it("page-level JavaScript is caught by pdf.js itself (page.getJSActions)", async () => {
     const r = await inspectPdf(buildPdf15({ content: T, pageExtra: " /AA << /O << /S /JavaScript /JS (app.alert\\(1\\)) >> >>" }));
-    expect(r.hygiene.violations).toContainEqual({ code: "JAVASCRIPT", layer: "structure" });
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "JAVASCRIPT", layer: "structure" }));
   });
 
   it("an /OpenAction destination array (no action) is not flagged", () => {
@@ -160,7 +160,7 @@ describe("B2: PDF-1.5 object-stream + xref-stream fixtures (reviewer reproductio
 
   it("a stream with a filter that cannot be scanned is refused", () => {
     const pdf = Buffer.from("%PDF-1.5\n4 0 obj\n<< /Length 4 /Filter /LZWDecode >>\nstream\n2F4A\nendstream\nendobj\n%%EOF", "latin1");
-    expect(scanPdfBytes(pdf)).toContainEqual({ code: "UNSCANNABLE_STREAM", layer: "streams" });
+    expect(scanPdfBytes(pdf)).toContainEqual(expect.objectContaining({ code: "UNSCANNABLE_STREAM", layer: "streams" }));
   });
 
   it("a decompression bomb is refused before parsing (ratio cap)", async () => {
@@ -179,7 +179,7 @@ describe("B2: PDF-1.5 object-stream + xref-stream fixtures (reviewer reproductio
     const data = deflateSync(Buffer.alloc(3000, 0x41));
     const obj = (n: number) => `${n} 0 obj\n<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`;
     const pdf = Buffer.concat([Buffer.from("%PDF-1.5\n" + obj(4), "latin1"), data, Buffer.from("\nendstream\nendobj\n" + obj(5), "latin1"), data, Buffer.from("\nendstream\nendobj\n%%EOF", "latin1")]);
-    expect(scanPdfBytes(pdf, { maxInflatedBytes: 5000 })).toContainEqual({ code: "DECOMPRESSION_LIMIT", layer: "streams" });
+    expect(scanPdfBytes(pdf, { maxInflatedBytes: 5000 })).toContainEqual(expect.objectContaining({ code: "DECOMPRESSION_LIMIT", layer: "streams" }));
     expect(scanPdfBytes(pdf, { maxInflatedBytes: 7000 })).toEqual([]);
   });
 });
@@ -198,7 +198,7 @@ describe("B3: hidden text is rejected", () => {
     ["horizontal scaling 5%", "BT 5 Tz ET"],
   ])("%s -> HIDDEN_TEXT", async (_, before) => {
     const r = await run(before);
-    expect(r.hygiene.violations).toContainEqual({ code: "HIDDEN_TEXT", layer: "structure" });
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "HIDDEN_TEXT", layer: "structure" }));
     expect(r.lines).toBeNull();
   });
 
@@ -253,7 +253,7 @@ describe("B3: hidden text is rejected", () => {
 describe("B3: ToUnicode digit re-mapping (simple fonts)", () => {
   it("a font whose ToUnicode maps the glyph code for 1 to the digit 2 -> GLYPH_REMAP", async () => {
     const r = await inspectPdf(buildPdf15({ content: T, toUnicode: toUnicodeCMap([[0x31, 0x32]]) }));
-    expect(r.hygiene.violations).toContainEqual({ code: "GLYPH_REMAP", layer: "streams" });
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "GLYPH_REMAP", layer: "streams" }));
   });
   it("a letter code mapped to a digit -> GLYPH_REMAP", () => {
     expect(toUnicodeRemapsDigits(toUnicodeCMap([[0x41, 0x35]]))).toBe(true);

@@ -1,6 +1,6 @@
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { buildLines, type TextRun } from "./pdf-text";
-import { collectObjects, structuralFindings, hasEncrypt, isContentLike, UnscannableStream, DecompressionLimit, PdfSyntaxError, type DecodeBudget } from "./pdf-objects";
+import { collectObjects, structuralFindingsDetailed, hasEncrypt, isContentLike, UnscannableStream, DecompressionLimit, PdfSyntaxError, type DecodeBudget } from "./pdf-objects";
 import { analyseOperators, type RenderOpCodes, type HiddenReason } from "./pdf-render";
 
 /**
@@ -77,6 +77,12 @@ export type HygieneCode =
 export interface HygieneViolation {
   code: HygieneCode;
   layer: "bytes" | "objects" | "streams" | "structure";
+  /**
+   * Diagnosis without content: the PDF name, action type, filter or hidden-text reason(s) that
+   * triggered the violation (e.g. "/S /URI", "unsupported filter LZWDecode", "near_white_fill").
+   * Never document text.
+   */
+  detail?: string;
 }
 
 export interface PdfInspection {
@@ -108,7 +114,10 @@ const unescapeNames = (s: string) => s.replace(/#([0-9A-Fa-f]{2})/g, (_, h: stri
 
 function applyByteRules(text: string, layer: HygieneViolation["layer"], out: HygieneViolation[]): void {
   const t = unescapeNames(text);
-  for (const [code, re] of BYTE_RULES) if (re.test(t)) out.push({ code, layer });
+  for (const [code, re] of BYTE_RULES) {
+    const names = new Set([...t.matchAll(new RegExp(re.source, "g"))].map((m) => m[0]));
+    if (names.size > 0) out.push({ code, layer, detail: [...names].sort().join(" ") });
+  }
 }
 
 const hexClean = (h: string) => h.replace(/\s+/g, "");
@@ -181,8 +190,8 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
   const budget: DecodeBudget = { remaining: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES, ratio: limits.maxInflateRatio ?? DEFAULT_MAX_INFLATE_RATIO };
   try {
     const objs = collectObjects(raw, budget);
-    for (const code of structuralFindings(objs.values)) out.push({ code, layer: "objects" });
-    if (hasEncrypt(objs.values)) out.push({ code: "ENCRYPTED", layer: "objects" });
+    for (const [code, details] of structuralFindingsDetailed(objs.values)) out.push({ code, layer: "objects", detail: [...details].sort().join(" ") });
+    if (hasEncrypt(objs.values)) out.push({ code: "ENCRYPTED", layer: "objects", detail: "/Encrypt" });
     for (const so of objs.streams) {
       if (!isContentLike(so)) continue;
       const text = so.decoded!.toString("latin1");
@@ -190,9 +199,9 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
       if (text.includes("begincmap") && toUnicodeRemapsDigits(text)) out.push({ code: "GLYPH_REMAP", layer: "streams" });
     }
   } catch (e) {
-    if (e instanceof DecompressionLimit) out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams" });
-    else if (e instanceof UnscannableStream) out.push({ code: "UNSCANNABLE_STREAM", layer: "streams" });
-    else if (e instanceof PdfSyntaxError) out.push({ code: "PARSE_ERROR", layer: "objects" });
+    if (e instanceof DecompressionLimit) out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams", detail: e.message });
+    else if (e instanceof UnscannableStream) out.push({ code: "UNSCANNABLE_STREAM", layer: "streams", detail: e.message });
+    else if (e instanceof PdfSyntaxError) out.push({ code: "PARSE_ERROR", layer: "objects", detail: e.message });
     else throw e;
   }
   return out;
@@ -337,18 +346,19 @@ async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViola
   }
   if (annotations > 0) v("ANNOTATIONS");
   if (pageJs) v("JAVASCRIPT");
-  if (hiddenReasons.size > 0) v("HIDDEN_TEXT");
+  if (hiddenReasons.size > 0) out.push({ code: "HIDDEN_TEXT", layer: "structure", detail: [...hiddenReasons].sort().join(" ") });
   return { pageCount, lines: runs.flatMap(buildLines) };
 }
 
 function dedupe(vs: HygieneViolation[]): HygieneViolation[] {
-  const seen = new Set<string>();
-  return vs.filter((x) => {
+  const byKey = new Map<string, HygieneViolation>();
+  for (const x of vs) {
     const k = `${x.code}:${x.layer}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
+    const prev = byKey.get(k);
+    if (!prev) byKey.set(k, { ...x });
+    else if (x.detail && !(prev.detail ?? "").split(" ").includes(x.detail)) prev.detail = prev.detail ? `${prev.detail} ${x.detail}` : x.detail;
+  }
+  return [...byKey.values()];
 }
 
 /**

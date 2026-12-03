@@ -27,7 +27,7 @@ describe("review 2, B2: stream-scan bypasses (hyg2)", () => {
   ])("%s -> FAIL %s found by the structural object walk", async (_, o, code) => {
     const r = await inspectPdf(buildReviewPdf(o));
     expect(r.hygiene.status).toBe("FAIL");
-    expect(r.hygiene.violations).toContainEqual({ code, layer: "objects" });
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code, layer: "objects" }));
   });
 
   it.each<[string, ReviewPdfOptions]>([
@@ -106,7 +106,7 @@ describe("review 2: hidden text (hyg3)", () => {
   ])("%s -> HIDDEN_TEXT (%s)", async (_, o, reason) => {
     const reasons = new Set<HiddenReason | "extracted">();
     const r = await inspectPdf(buildReviewPdf(o), undefined, undefined, reasons);
-    expect(r.hygiene.violations).toContainEqual({ code: "HIDDEN_TEXT", layer: "structure" });
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "HIDDEN_TEXT", layer: "structure" }));
     expect([...reasons]).toContain(reason);
   });
 

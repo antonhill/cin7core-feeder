@@ -12,10 +12,11 @@ import { inflateSync, constants as zlibConstants } from "node:zlib";
  *   - every stream, sliced by its /Length (direct, or an indirect integer object), never by
  *     searching for "endstream";
  *   - every object inside every object stream (/Type /ObjStm), after decoding.
- * Decoding supports FlateDecode, ASCIIHexDecode, ASCII85Decode and RunLengthDecode (direct names
- * or arrays of direct names, under /Filter or the abbreviation /F) with PNG (10-15) and TIFF (2,
- * 8 bits per component) predictors. Anything else (an indirect /Filter or /DecodeParms, LZW, an
- * unknown filter, a bad predictor, a /Length that does not land on "endstream") is reported as
+ * Decoding supports FlateDecode, LZWDecode (EarlyChange 1 by default, 0 honoured), ASCIIHexDecode,
+ * ASCII85Decode and RunLengthDecode (direct names or arrays of direct names, under /Filter or the
+ * abbreviation /F) with PNG (10-15) and TIFF (2, 8 bits per component) predictors after Flate or
+ * LZW. Anything else (an indirect /Filter or /DecodeParms, an unknown filter, a bad predictor or
+ * EarlyChange, corrupt data, a /Length that does not land on "endstream") is reported as
  * UNSCANNABLE_STREAM, which fails hygiene: a stream this module cannot read is never assumed safe.
  */
 
@@ -234,6 +235,59 @@ function runLength(data: Buffer): Buffer {
   return Buffer.from(out);
 }
 
+/**
+ * PDF LZW decoder (MSB-first, 9 to 12-bit codes, 256 = clear, 257 = end of data). With EarlyChange
+ * 1 (the default) the code width grows one code early, as pdf.js does. Output is capped. Exported
+ * for tests.
+ */
+export function lzwDecode(data: Buffer, earlyChange: number, cap: number): Buffer {
+  if (earlyChange !== 0 && earlyChange !== 1) throw new UnscannableStream("bad EarlyChange");
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let dict: Buffer[] = [];
+  const reset = () => {
+    dict = [];
+    for (let i = 0; i < 256; i++) dict.push(Buffer.from([i]));
+    dict.push(Buffer.alloc(0), Buffer.alloc(0));
+  };
+  reset();
+  let codeLen = 9;
+  let prev: Buffer | null = null;
+  let bitBuf = 0;
+  let bits = 0;
+  let pos = 0;
+  for (;;) {
+    while (bits < codeLen && pos < data.length) {
+      bitBuf = ((bitBuf << 8) | data[pos++]) >>> 0;
+      bits += 8;
+    }
+    if (bits < codeLen) break;
+    const code = (bitBuf >>> (bits - codeLen)) & ((1 << codeLen) - 1);
+    bits -= codeLen;
+    bitBuf &= (1 << bits) - 1;
+    if (code === 256) {
+      reset();
+      codeLen = 9;
+      prev = null;
+      continue;
+    }
+    if (code === 257) break;
+    let entry: Buffer;
+    if (code < dict.length && code > 257) entry = dict[code];
+    else if (code < 256) entry = dict[code];
+    else if (code === dict.length && prev) entry = Buffer.concat([prev, prev.subarray(0, 1)]);
+    else throw new UnscannableStream("corrupt LZW data");
+    total += entry.length;
+    if (total > cap) throw new DecompressionLimit("LZW cap");
+    chunks.push(entry);
+    if (prev && dict.length < 4096) dict.push(Buffer.concat([prev, entry.subarray(0, 1)]));
+    prev = entry;
+    const n = dict.length + earlyChange;
+    if ((n & (n - 1)) === 0 && codeLen < 12) codeLen = Math.min(Math.log2(n) + 1, 12);
+  }
+  return Buffer.concat(chunks);
+}
+
 function intParam(p: PdfDict | null, key: string, dflt: number): number {
   const v = p?.v.get(key);
   if (v === undefined || v === null) return dflt;
@@ -341,7 +395,7 @@ export function decodeStream(data: Buffer, dict: PdfDict, budget: DecodeBudget):
           inflated = inflateSync(out, { maxOutputLength: Math.max(1, cap + 1), finishFlush: zlibConstants.Z_SYNC_FLUSH });
         } catch (e) {
           if (e instanceof RangeError || (e as { code?: string })?.code === "ERR_BUFFER_TOO_LARGE") throw new DecompressionLimit("inflate cap");
-          throw new UnscannableStream("corrupt Flate data");
+          throw new UnscannableStream("corrupt FlateDecode data");
         }
         if (inflated.length > cap) throw new DecompressionLimit("inflate cap");
         out = unpredict(inflated, parms[i]);
@@ -357,10 +411,13 @@ export function decodeStream(data: Buffer, dict: PdfDict, budget: DecodeBudget):
         out = runLength(out);
         if (out.length > cap) throw new DecompressionLimit("run-length cap");
         break;
+      case "LZWDecode":
+        out = unpredict(lzwDecode(out, intParam(parms[i], "EarlyChange", 1), cap), parms[i]);
+        break;
       default:
         throw new UnscannableStream(`unsupported filter ${name}`);
     }
-    if (name !== "FlateDecode" && parms[i] && intParam(parms[i], "Predictor", 1) !== 1) throw new UnscannableStream("predictor on a non-Flate filter");
+    if (name !== "FlateDecode" && name !== "LZWDecode" && parms[i] && intParam(parms[i], "Predictor", 1) !== 1) throw new UnscannableStream(`predictor on ${name}`);
   }
   budget.remaining -= out.length;
   if (budget.remaining < 0) throw new DecompressionLimit("total budget");
@@ -465,9 +522,15 @@ export type StructuralCode = "ENCRYPTED" | "JAVASCRIPT" | "ACTIVE_CONTENT" | "EM
 const ACTION_TYPES = new Set(["Launch", "URI", "Named", "SubmitForm", "ImportData", "ResetForm", "GoToR", "GoToE", "RichMediaExecute", "Rendition", "Sound", "Movie", "Hide", "SetOCGState", "Trans", "GoTo3DView"]);
 const ANNOT_SUBTYPES = new Set(["Text", "Link", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight", "Underline", "Squiggly", "StrikeOut", "Stamp", "Caret", "Ink", "Popup", "FileAttachment", "Sound", "Movie", "Widget", "Screen", "PrinterMark", "TrapNet", "Watermark", "3D", "Redact", "RichMedia", "Projection"]);
 
-/** Walks every value and reports every forbidden structure. Exported for tests. */
-export function structuralFindings(values: PdfValue[]): Set<StructuralCode> {
-  const out = new Set<StructuralCode>();
+/** Walks every value and reports every forbidden structure, with the key or action name that triggered it. */
+export function structuralFindingsDetailed(values: PdfValue[]): Map<StructuralCode, Set<string>> {
+  const found = new Map<StructuralCode, Set<string>>();
+  const out = {
+    add(code: StructuralCode, detail: string) {
+      if (!found.has(code)) found.set(code, new Set());
+      found.get(code)!.add(detail);
+    },
+  };
   const seen = new Set<unknown>();
   const visit = (v: PdfValue, depth: number): void => {
     if (depth > 200 || v === null || typeof v !== "object" || seen.has(v)) return;
@@ -479,30 +542,35 @@ export function structuralFindings(values: PdfValue[]): Set<StructuralCode> {
     if (!isDict(v)) return;
     const d = v.v;
     for (const [k, val] of d) {
-      if (k === "AA") out.add("ACTIVE_CONTENT");
-      if (k === "OpenAction" && !Array.isArray(val)) out.add("ACTIVE_CONTENT");
-      if (k === "JS" || k === "JavaScript") out.add("JAVASCRIPT");
-      if (k === "URI" || k.startsWith("RichMedia")) out.add("ACTIVE_CONTENT");
-      if (k === "EmbeddedFiles" || k === "EmbeddedFile" || k === "EF") out.add("EMBEDDED_FILES");
-      if (k === "OCProperties" || k === "OC") out.add("OPTIONAL_CONTENT");
-      if (k === "AcroForm" || k === "XFA") out.add("ACROFORM");
-      if (k === "Annots" && !(Array.isArray(val) && val.length === 0)) out.add("ANNOTATIONS");
+      if (k === "AA") out.add("ACTIVE_CONTENT", "/AA");
+      if (k === "OpenAction" && !Array.isArray(val)) out.add("ACTIVE_CONTENT", "/OpenAction");
+      if (k === "JS" || k === "JavaScript") out.add("JAVASCRIPT", `/${k}`);
+      if (k === "URI" || k.startsWith("RichMedia")) out.add("ACTIVE_CONTENT", `/${k}`);
+      if (k === "EmbeddedFiles" || k === "EmbeddedFile" || k === "EF") out.add("EMBEDDED_FILES", `/${k}`);
+      if (k === "OCProperties" || k === "OC") out.add("OPTIONAL_CONTENT", `/${k}`);
+      if (k === "AcroForm" || k === "XFA") out.add("ACROFORM", `/${k}`);
+      if (k === "Annots" && !(Array.isArray(val) && val.length === 0)) out.add("ANNOTATIONS", "/Annots");
     }
     const s = d.get("S");
     if (isName(s)) {
-      if (s.v === "JavaScript") out.add("JAVASCRIPT");
-      else if (ACTION_TYPES.has(s.v)) out.add("ACTIVE_CONTENT");
+      if (s.v === "JavaScript") out.add("JAVASCRIPT", "/S /JavaScript");
+      else if (ACTION_TYPES.has(s.v)) out.add("ACTIVE_CONTENT", `/S /${s.v}`);
     }
     const type = d.get("Type");
-    if (isName(type, "OCG") || isName(type, "OCMD")) out.add("OPTIONAL_CONTENT");
-    if (isName(type, "EmbeddedFile")) out.add("EMBEDDED_FILES");
-    if (isName(type, "Annot")) out.add("ANNOTATIONS");
+    if (isName(type, "OCG") || isName(type, "OCMD")) out.add("OPTIONAL_CONTENT", `/Type /${(type as PdfName).v}`);
+    if (isName(type, "EmbeddedFile")) out.add("EMBEDDED_FILES", "/Type /EmbeddedFile");
+    if (isName(type, "Annot")) out.add("ANNOTATIONS", "/Type /Annot");
     const sub = d.get("Subtype");
-    if (isName(sub) && d.has("Rect") && ANNOT_SUBTYPES.has(sub.v)) out.add(sub.v === "Widget" ? "ACROFORM" : sub.v === "FileAttachment" ? "EMBEDDED_FILES" : "ANNOTATIONS");
+    if (isName(sub) && d.has("Rect") && ANNOT_SUBTYPES.has(sub.v)) out.add(sub.v === "Widget" ? "ACROFORM" : sub.v === "FileAttachment" ? "EMBEDDED_FILES" : "ANNOTATIONS", `/Subtype /${sub.v}`);
     for (const val of d.values()) visit(val, depth + 1);
   };
   for (const v of values) visit(v, 0);
-  return out;
+  return found;
+}
+
+/** The finding codes only (see structuralFindingsDetailed). Exported for tests. */
+export function structuralFindings(values: PdfValue[]): Set<StructuralCode> {
+  return new Set(structuralFindingsDetailed(values).keys());
 }
 
 /** True if any value carries an /Encrypt entry. */
