@@ -878,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r9 | §16.3 PR3 amendments after two independent security reviews. |
 | r8 | §17 PR3 plan added. O15 resolved with browser-signed evidence (§16.1). O10 decided by the owner as a retention-aware hold (§7): no blanket `RESTRICT`, database backstop, pre-check before side effects, cron skips held orgs. O2: `0131` provisional (`0130` taken by NewQuip); delete guard mirrors the `0107`/`0129` append-only cascade precedent. |
 | r7 | §16.2 records PR2 implementation amendments and the complete T1/T1a residual list (accepted for the sandbox only, with conditions); O18 hyperlinks; production-gate re-assessment of residuals. |
 
@@ -1029,3 +1030,30 @@ independent RLS-and-storage security review until there are no blockers (gate G2
 replays every migration on a disposable local database, so **no shared, hosted or branch
 database is touched**. Applying `0131` to an isolated Supabase branch database for G2 sign-off
 needs the owner's approval.
+
+### 16.3 PR3 (schema, bucket, RLS, retention), accepted after two independent security reviews
+
+- **Migration `0131`** (number confirmed unused on `origin/main`, every remote branch, local
+  worktrees and the hosted history; the NewQuip stream was informed). Applied only to the isolated
+  Supabase branch `esign-pr3-g2`.
+- **Read access is narrower than §7 said:** members can read their own org's `esign_requests`,
+  `esign_documents`, `esign_review_notes` and `esign_org_settings` only. Lookups, tokens, webhook
+  events, hold audit, nonces, rate limits, lease and policy are service-role only.
+- **Additional database guards:** a request must use a Cin7 instance of its own org; the
+  database stamps lookup times and lifecycle timestamps (callers cannot set them); `send_failed`
+  is refused once any lookup found an envelope; a missing retention-policy row refuses
+  evidence; service_role cannot TRUNCATE e-sign tables, insert or delete the policy row, or
+  write hold-audit rows directly; new evidence after a release restarts the hold.
+- **Instance deletion:** `cin7_instance_id` is `ON DELETE NO ACTION`, so a Cin7 instance with
+  e-sign history cannot be deleted on its own (deactivate it); inside an organisation deletion
+  both cascades complete. A friendlier settings message is a PR8 item.
+- **Deletion path:** the database backstop's refusal (hint `esign_retention_hold`) is also
+  reported as `retained`; the expired-trial cron reports `skipped: "retention"` and
+  `skippedRetentionCount`. The org logo is still removed before the row delete (existing order),
+  so a hold that starts between the pre-check and the delete leaves the org without its logo.
+- **Residual risks (accepted for the sandbox):** bucket objects are not protected by the
+  database hold (the server must upload with no-upsert and never delete held objects); hold-audit
+  rows are deleted with their organisation; `esign_org_settings.updated_by` is visible to
+  members; `PGRST202` is treated as "migration not applied" (the database backstop still
+  prevents loss); the orphan sweep is only listed, not run, until PR7.
+- **Zod row schemas** (`src/esign/db/`) move to PR4, where they are first used.
