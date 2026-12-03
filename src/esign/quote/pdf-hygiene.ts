@@ -1,6 +1,7 @@
-import { inflateSync, constants as zlibConstants } from "node:zlib";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { buildLines, type TextRun } from "./pdf-text";
+import { collectObjects, structuralFindings, hasEncrypt, isContentLike, UnscannableStream, DecompressionLimit, PdfSyntaxError, type DecodeBudget } from "./pdf-objects";
+import { analyseOperators, type RenderOpCodes, type HiddenReason } from "./pdf-render";
 
 /**
  * PDF hygiene (threat T1a) and text extraction, applied to EVERY PDF: a Cin7 attachment proves
@@ -8,37 +9,33 @@ import { buildLines, type TextRun } from "./pdf-text";
  *
  * A PDF is rejected if it carries anything that can make what is rendered differ from what the
  * matcher read, or that can act on the viewer:
- *   - annotations of ANY visibility (including hidden / print-only / no-view ones), JavaScript at
- *     document OR page level, any additional-actions (/AA) or /OpenAction ACTION, and the action
- *     types /Launch, /URI, /SubmitForm, /ImportData, /GoToR, /GoToE, /Named, /RichMedia, /Sound,
- *     /Movie, /Rendition, /Hide, /SetOCGState, /Trans;
- *   - embedded files, optional-content layers, AcroForm/XFA fields, encryption;
- *   - more than one revision (incremental updates);
- *   - HIDDEN TEXT (reviewer option B): text drawn with a rendering mode other than 0 (fill), in a
- *     near-white fill colour, with a fill alpha below 0.5, with horizontal scaling at or below 10%,
- *     with a pattern fill, at a size below 2 pt, or positioned outside the page's crop/media box
- *     (detected as drawn glyphs that pdf.js dropped from the extracted text);
- *   - a simple-font ToUnicode CMap that maps a digit code to a different digit (or a non-digit
- *     code to a digit): text that extracts as one number and renders as another.
+ *   - annotations of ANY visibility, JavaScript at any level, any additional-actions (/AA), any
+ *     /OpenAction other than a destination array, any action of type Launch, URI, Named,
+ *     SubmitForm, ImportData, ResetForm, GoToR, GoToE, RichMediaExecute, Rendition, Sound, Movie,
+ *     Hide, SetOCGState, Trans or GoTo3DView;
+ *   - embedded files, optional content, AcroForm/XFA fields, encryption;
+ *   - more than one revision (incremental updates; linearized files included);
+ *   - a stream that cannot be decoded and inspected (UNSCANNABLE_STREAM);
+ *   - hidden text (see pdf-render.ts) and text whose extracted width collapses;
+ *   - a simple-font ToUnicode CMap that maps any code to a digit other than the code itself.
  * Size, page-count, parse-time and decompression limits bound a hostile file.
  *
- * Three layers each reject:
- *   1. a byte scan of the raw file;
- *   2. the same byte rules over EVERY Flate-decoded stream (object streams, content streams,
- *      CMaps), so names hidden in compressed PDF-1.5 object streams are seen; a stream with a
- *      filter this module cannot decode (other than an image codec) is refused;
- *   3. a pdf.js structural read: annotations (intent "any"), document and page JS actions, the
- *      open action, attachments, optional content, form fields, the operator list (hidden-text
- *      rules) and text positions.
+ * Layers, each of which rejects on its own:
+ *   1. "bytes": a byte scan of the raw file (cheap tripwire);
+ *   2. "objects": an independent structural walk (pdf-objects.ts) over every top-level object,
+ *      every trailer and every object inside every object stream, with real filter and predictor
+ *      decoding; the decision does not depend on regular expressions;
+ *   3. "streams": decoded content-like streams re-scanned, and every ToUnicode CMap checked;
+ *   4. "structure": pdf.js itself (annotations with intent "any", document and page JS actions,
+ *      open action, attachments, optional content, form fields, operator-list render analysis,
+ *      text positions and widths, drawn-versus-extracted glyph counts).
  *
- * NOT covered (accepted residual risk, to be recorded in the design): a wrong amount drawn as an
- * IMAGE or as VECTOR PATHS (over or instead of correct text), text covered by an opaque shape,
- * text hidden by a clipping path or a non-white page background, and digit re-mapping inside a
- * CID (two-byte, e.g. Identity-H) embedded font, whose glyph shapes cannot be compared with their
- * ToUnicode values without rendering.
- *
- * Linearized ("fast web view") files carry a second xref section and are rejected as
- * MULTIPLE_REVISIONS. That fails closed; it is not an exemption to be added casually.
+ * NOT detected (residual risk, see the design record T1a amendment): a wrong amount drawn as an
+ * image or vector paths with no text beneath it; text hidden by a non-rectangular clip inside its
+ * bounding box, by a shading, or by an opaque shape covering less than a quarter of the run;
+ * text in the page's background colour when the background is not white; digit re-mapping
+ * inside two-byte (CID) embedded fonts or by glyph substitution inside the embedded font program;
+ * one long synchronous pdf.js step exceeding the time budget.
  *
  * Server-side only by use (pdf.js parsing, zlib). No provider imports. No override parameter.
  */
@@ -47,9 +44,9 @@ export interface PdfLimits {
   maxPages: number;
   /** Wall-clock budget for the structural parse and text extraction. See the note in inspectPdf. */
   parseTimeoutMs: number;
-  /** Total bytes all Flate streams together may inflate to (default DEFAULT_MAX_INFLATED_BYTES). */
+  /** Total bytes all decoded streams together may reach (default DEFAULT_MAX_INFLATED_BYTES). */
   maxInflatedBytes?: number;
-  /** Per-stream ceiling on inflated size / compressed size (default DEFAULT_MAX_INFLATE_RATIO). */
+  /** Per-stream ceiling on decoded size / encoded size (default DEFAULT_MAX_INFLATE_RATIO). */
   maxInflateRatio?: number;
 }
 
@@ -79,7 +76,7 @@ export type HygieneCode =
 
 export interface HygieneViolation {
   code: HygieneCode;
-  layer: "bytes" | "streams" | "structure";
+  layer: "bytes" | "objects" | "streams" | "structure";
 }
 
 export interface PdfInspection {
@@ -94,17 +91,12 @@ const BYTE_RULES: Array<[HygieneCode, RegExp]> = [
   ["ENCRYPTED", new RegExp(String.raw`/Encrypt${END}`)],
   ["JAVASCRIPT", new RegExp(String.raw`/(?:JavaScript|JS)${END}`)],
   ["ACTIVE_CONTENT", new RegExp(String.raw`/(?:AA|Launch|URI|SubmitForm|ImportData|RichMedia|GoToR|GoToE|Named|Sound|Movie|Rendition|Hide|SetOCGState|Trans)${END}`)],
-  // An /OpenAction that is an explicit destination array ("/OpenAction [3 0 R /Fit]") is benign;
-  // an action dictionary or an indirect reference (which could be one) is not.
   ["ACTIVE_CONTENT", new RegExp(String.raw`/OpenAction${END}(?!\s*\[)`)],
   ["EMBEDDED_FILES", new RegExp(String.raw`/(?:EmbeddedFiles?|FileAttachment)${END}`)],
   ["OPTIONAL_CONTENT", new RegExp(String.raw`/(?:OCProperties|OCG|OCMD|OC)${END}`)],
   ["ACROFORM", new RegExp(String.raw`/(?:AcroForm|XFA)${END}`)],
-  // "/Annots []" (an explicitly empty array) is harmless; any other /Annots value is not.
   ["ANNOTATIONS", new RegExp(String.raw`/Annots${END}(?!\s*\[\s*\])`)],
 ];
-
-const IMAGE_FILTERS = new Set(["DCTDecode", "JPXDecode", "CCITTFaxDecode", "JBIG2Decode"]);
 
 function countOf(hay: string, needle: string): number {
   let n = 0;
@@ -119,34 +111,54 @@ function applyByteRules(text: string, layer: HygieneViolation["layer"], out: Hyg
   for (const [code, re] of BYTE_RULES) if (re.test(t)) out.push({ code, layer });
 }
 
+const hexClean = (h: string) => h.replace(/\s+/g, "");
+function utf16(hex: string): string {
+  let out = "";
+  for (let i = 0; i + 4 <= hex.length; i += 4) out += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16));
+  if (hex.length % 4 !== 0) out += "\uFFFD"; // odd-length destination: treat as suspicious content
+  return out;
+}
+
 /**
- * Checks single-byte ToUnicode mappings for digit substitution: a code in 0x30..0x39 must map to
- * that same digit, and no other code may map to a digit. Two-byte (CID) codes cannot be judged
- * this way and are left to the residual risk noted above. Exported for tests.
+ * Checks single-byte ToUnicode mappings for digit substitution. Whitespace inside hex strings is
+ * ignored. A single-byte code may map to a destination containing a digit (any script) ONLY if
+ * the code is that same ASCII digit and the destination is exactly that digit; a destination
+ * that cannot be decoded cleanly also fails. Two-byte (CID) codes cannot be judged this way and
+ * are residual risk. Exported for tests.
  */
 export function toUnicodeRemapsDigits(cmap: string): boolean {
-  const isDigit = (u: number) => u >= 0x30 && u <= 0x39;
-  const bad = (code: number, uni: number) => (isDigit(code) && uni !== code) || (!isDigit(code) && isDigit(uni));
-  const hexes = (s: string) => [...s.matchAll(/<([0-9A-Fa-f]*)>/g)].map((m) => m[1]);
+  const DIGIT = /\p{Nd}/u;
+  const bad = (code: number, dst: string) => {
+    const isAsciiDigit = code >= 0x30 && code <= 0x39;
+    if (isAsciiDigit) return dst !== String.fromCharCode(code);
+    return DIGIT.test(dst) || dst.includes("\uFFFD");
+  };
+  const hexes = (s: string) => [...s.matchAll(/<([0-9A-Fa-f\s]*)>/g)].map((m) => hexClean(m[1]));
   for (const block of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
     const h = hexes(block[1]);
     for (let i = 0; i + 1 < h.length; i += 2) {
       if (h[i].length !== 2) continue;
-      const dst = h[i + 1];
-      if (dst.length === 4 && bad(parseInt(h[i], 16), parseInt(dst, 16))) return true;
+      if (bad(parseInt(h[i], 16), utf16(h[i + 1]))) return true;
     }
   }
   for (const block of cmap.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
-    for (const m of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<[0-9A-Fa-f]+>|\[[^\]]*\])/g)) {
-      if (m[1].length !== 2) continue;
-      const lo = parseInt(m[1], 16);
-      const hi = parseInt(m[2], 16);
-      if (hi < lo || hi - lo > 255) return true;
-      const dsts = m[3].startsWith("[") ? hexes(m[3]).map((d) => parseInt(d.slice(0, 4), 16)) : null;
-      const start = dsts ? 0 : parseInt(m[3].slice(1, 5), 16);
-      for (let c = lo; c <= hi; c++) {
-        const uni = dsts ? dsts[c - lo] : start + (c - lo);
-        if (uni !== undefined && bad(c, uni)) return true;
+    for (const m of block[1].matchAll(/<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>\s*(<[0-9A-Fa-f\s]+>|\[[^\]]*\])/g)) {
+      const loH = hexClean(m[1]);
+      const hiH = hexClean(m[2]);
+      if (loH.length !== 2 || hiH.length !== 2) continue;
+      const lo = parseInt(loH, 16);
+      const hi = parseInt(hiH, 16);
+      if (hi < lo) return true;
+      if (m[3].startsWith("[")) {
+        const dsts = hexes(m[3]);
+        for (let c = lo; c <= hi; c++) if (dsts[c - lo] !== undefined && bad(c, utf16(dsts[c - lo]))) return true;
+      } else {
+        const start = hexClean(m[3].slice(1, -1));
+        const base = utf16(start);
+        for (let c = lo; c <= hi; c++) {
+          const dst = base.slice(0, -1) + String.fromCharCode(base.charCodeAt(base.length - 1) + (c - lo));
+          if (bad(c, dst)) return true;
+        }
       }
     }
   }
@@ -154,8 +166,8 @@ export function toUnicodeRemapsDigits(cmap: string): boolean {
 }
 
 /**
- * Layers 1 and 2: raw byte scan, then every Flate stream inflated (bounded) and scanned with the
- * same rules, plus the ToUnicode digit check. Exported for tests.
+ * Layers 1 to 3: raw byte scan, the structural object walk, and decoded content-like streams
+ * (byte rules again plus the ToUnicode digit check). Exported for tests.
  */
 export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInflatedBytes" | "maxInflateRatio"> = {}): HygieneViolation[] {
   const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
@@ -164,135 +176,26 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
   if (countOf(raw, "%%EOF") > 1 || countOf(raw, "startxref") > 1 || new RegExp(String.raw`/Prev${END}`).test(unescapeNames(raw))) {
     out.push({ code: "MULTIPLE_REVISIONS", layer: "bytes" });
   }
-
-  const budget = limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES;
-  const ratio = limits.maxInflateRatio ?? DEFAULT_MAX_INFLATE_RATIO;
-  let inflatedTotal = 0;
-  const streamRe = /\bstream(?:\r\n|\n|\r)/g;
-  for (let m = streamRe.exec(raw); m; m = streamRe.exec(raw)) {
-    const dataStart = m.index + m[0].length;
-    const dataEnd = raw.indexOf("endstream", dataStart);
-    if (dataEnd === -1) {
-      out.push({ code: "UNSCANNABLE_STREAM", layer: "streams" });
-      break;
-    }
-    const objAt = raw.lastIndexOf(" obj", m.index);
-    const dict = unescapeNames(raw.slice(Math.max(objAt, m.index - 4096, 0), m.index));
-    const fm = /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/.exec(dict);
-    const filters = fm ? [...fm[1].matchAll(/\/([A-Za-z0-9]+)/g)].map((x) => x[1]) : [];
-    streamRe.lastIndex = dataEnd;
-    if (filters.length === 0) continue; // already covered by the raw scan
-    if (filters.every((f) => IMAGE_FILTERS.has(f))) continue;
-    if (!(filters.length === 1 && (filters[0] === "FlateDecode" || filters[0] === "Fl"))) {
-      out.push({ code: "UNSCANNABLE_STREAM", layer: "streams" });
-      continue;
-    }
-    const data = Buffer.from(raw.slice(dataStart, dataEnd), "latin1");
-    const cap = Math.min(budget - inflatedTotal, Math.max(1024, data.length * ratio));
-    let inflated: Buffer;
-    try {
-      inflated = inflateSync(data, { maxOutputLength: Math.max(1, cap + 1), finishFlush: zlibConstants.Z_SYNC_FLUSH });
-    } catch (e) {
-      const tooBig = e instanceof RangeError || (e as { code?: string })?.code === "ERR_BUFFER_TOO_LARGE";
-      out.push({ code: tooBig ? "DECOMPRESSION_LIMIT" : "UNSCANNABLE_STREAM", layer: "streams" });
-      if (tooBig) break;
-      continue;
-    }
-    if (inflated.length > cap) {
-      out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams" });
-      break;
-    }
-    inflatedTotal += inflated.length;
-    const text = inflated.toString("latin1");
-    applyByteRules(text, "streams", out);
-    if (text.includes("begincmap") && toUnicodeRemapsDigits(text)) out.push({ code: "GLYPH_REMAP", layer: "streams" });
-  }
-  // Uncompressed CMaps.
   if (raw.includes("begincmap") && toUnicodeRemapsDigits(raw)) out.push({ code: "GLYPH_REMAP", layer: "bytes" });
+
+  const budget: DecodeBudget = { remaining: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES, ratio: limits.maxInflateRatio ?? DEFAULT_MAX_INFLATE_RATIO };
+  try {
+    const objs = collectObjects(raw, budget);
+    for (const code of structuralFindings(objs.values)) out.push({ code, layer: "objects" });
+    if (hasEncrypt(objs.values)) out.push({ code: "ENCRYPTED", layer: "objects" });
+    for (const so of objs.streams) {
+      if (!isContentLike(so)) continue;
+      const text = so.decoded!.toString("latin1");
+      applyByteRules(text, "streams", out);
+      if (text.includes("begincmap") && toUnicodeRemapsDigits(text)) out.push({ code: "GLYPH_REMAP", layer: "streams" });
+    }
+  } catch (e) {
+    if (e instanceof DecompressionLimit) out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams" });
+    else if (e instanceof UnscannableStream) out.push({ code: "UNSCANNABLE_STREAM", layer: "streams" });
+    else if (e instanceof PdfSyntaxError) out.push({ code: "PARSE_ERROR", layer: "objects" });
+    else throw e;
+  }
   return out;
-}
-
-/** Operator codes this module needs, resolved from pdf.js at run time. */
-export interface OpCodes {
-  save: number;
-  restore: number;
-  paintFormXObjectBegin: number;
-  paintFormXObjectEnd: number;
-  setFillRGBColor: number;
-  setFillColorN: number;
-  setGState: number;
-  setTextRenderingMode: number;
-  setHScale: number;
-  showText: number;
-  showSpacedText: number;
-  nextLineShowText: number;
-  nextLineSetSpacingShowText: number;
-}
-
-/** Channels at or above this (0..255) on all of R, G and B count as near-white. */
-const NEAR_WHITE = 0xe6;
-
-function isNearWhite(hex: unknown): boolean {
-  if (typeof hex !== "string" || !/^#[0-9a-fA-F]{6}$/.test(hex)) return false;
-  return [1, 3, 5].every((i) => parseInt(hex.slice(i, i + 2), 16) >= NEAR_WHITE);
-}
-
-function glyphsVisible(arg: unknown): boolean {
-  const glyphs = Array.isArray(arg) ? arg : [];
-  return glyphs.some((g) => g && typeof g === "object" && typeof (g as { unicode?: unknown }).unicode === "string" && (g as { unicode: string }).unicode.trim() !== "");
-}
-
-/**
- * Hidden-text rules over a pdf.js operator list (fill colour, alpha, rendering mode, horizontal
- * scaling and pattern fill, tracked through save/restore and form XObjects). Exported for tests.
- */
-export function hiddenTextInOperators(fnArray: number[], argsArray: unknown[][], ops: OpCodes): boolean {
-  type St = { fill: string; pattern: boolean; alpha: number; mode: number; hscale: number };
-  let st: St = { fill: "#000000", pattern: false, alpha: 1, mode: 0, hscale: 100 };
-  const stack: St[] = [];
-  const shows = new Set([ops.showText, ops.showSpacedText, ops.nextLineShowText, ops.nextLineSetSpacingShowText]);
-  for (let i = 0; i < fnArray.length; i++) {
-    const fn = fnArray[i];
-    const args = argsArray[i] ?? [];
-    if (fn === ops.save || fn === ops.paintFormXObjectBegin) stack.push({ ...st });
-    else if (fn === ops.restore || fn === ops.paintFormXObjectEnd) st = stack.pop() ?? st;
-    else if (fn === ops.setFillRGBColor) st = { ...st, fill: String(args[0]), pattern: false };
-    else if (fn === ops.setFillColorN) st = { ...st, pattern: true };
-    else if (fn === ops.setTextRenderingMode) st = { ...st, mode: Number(args[0]) };
-    else if (fn === ops.setHScale) st = { ...st, hscale: Number(args[0]) };
-    else if (fn === ops.setGState) {
-      for (const pair of (Array.isArray(args[0]) ? args[0] : []) as unknown[]) {
-        if (Array.isArray(pair) && pair[0] === "ca") st = { ...st, alpha: Number(pair[1]) };
-      }
-    } else if (shows.has(fn)) {
-      const glyphArg = fn === ops.nextLineSetSpacingShowText ? args[2] : args[0];
-      if (!glyphsVisible(glyphArg)) continue;
-      if (st.mode !== 0 || st.pattern || isNearWhite(st.fill) || !(st.alpha >= 0.5) || !(Math.abs(st.hscale) > 10)) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Non-blank characters drawn by text-showing operators. pdf.js silently DROPS text positioned
- * outside the page view from getTextContent, so text drawn off-page (or outside the crop box)
- * shows up as fewer extracted characters than drawn ones. Exported for tests.
- */
-export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: OpCodes): number {
-  let n = 0;
-  for (let i = 0; i < fnArray.length; i++) {
-    const fn = fnArray[i];
-    const args = argsArray[i] ?? [];
-    let glyphs: unknown = null;
-    if (fn === ops.showText || fn === ops.showSpacedText || fn === ops.nextLineShowText) glyphs = args[0];
-    else if (fn === ops.nextLineSetSpacingShowText) glyphs = args[2];
-    if (!Array.isArray(glyphs)) continue;
-    for (const g of glyphs) {
-      const u = g && typeof g === "object" ? (g as { unicode?: unknown }).unicode : undefined;
-      if (typeof u === "string") n += u.replace(/\s/g, "").length;
-    }
-  }
-  return n;
 }
 
 class ParseTimeout extends Error {}
@@ -334,47 +237,67 @@ function countGroups(config: unknown): number {
 const MIN_TEXT_SIZE = 2;
 /** Tolerance (pt) for text sitting on a box edge. */
 const BOX_TOLERANCE = 1;
+/** Minimum average extracted glyph width as a fraction of the text size. */
+const MIN_GLYPH_WIDTH_RATIO = 0.1;
 
-/** True for visible text that is tiny or not fully inside the page view (crop box within media box). Exported for tests. */
+/**
+ * True for a visible extracted run that is tiny, squashed (average glyph width below 10% of its
+ * size, or a non-positive width), or not fully inside the page view. Exported for tests.
+ */
 export function runOutsideOrTiny(r: TextRun, view: number[]): boolean {
   const [x0, y0, x1, y1] = view;
-  if (r.str.trim() === "") return false;
+  const chars = r.str.replace(/\s/g, "").length;
+  if (chars === 0) return false;
   if (!(r.size >= MIN_TEXT_SIZE)) return true;
+  if (chars >= 2 && !(r.width / chars >= MIN_GLYPH_WIDTH_RATIO * r.size)) return true;
   return r.x < x0 - BOX_TOLERANCE || r.x + r.width > x1 + BOX_TOLERANCE || r.y < y0 - BOX_TOLERANCE || r.y > y1 + BOX_TOLERANCE;
 }
 
-let opCodes: OpCodes | null = null;
-async function resolveOpCodes(): Promise<OpCodes> {
-  if (opCodes) return opCodes;
-  const pdfjs = (await getResolvedPDFJS()) as unknown as { OPS: Record<string, number> };
-  const O = pdfjs.OPS;
-  const need = (k: keyof OpCodes) => {
-    if (typeof O[k] !== "number") throw new Error(`pdf.js OPS.${k} missing`);
-    return O[k];
-  };
-  opCodes = {
-    save: need("save"),
-    restore: need("restore"),
-    paintFormXObjectBegin: need("paintFormXObjectBegin"),
-    paintFormXObjectEnd: need("paintFormXObjectEnd"),
-    setFillRGBColor: need("setFillRGBColor"),
-    setFillColorN: need("setFillColorN"),
-    setGState: need("setGState"),
-    setTextRenderingMode: need("setTextRenderingMode"),
-    setHScale: need("setHScale"),
-    showText: need("showText"),
-    showSpacedText: need("showSpacedText"),
-    nextLineShowText: need("nextLineShowText"),
-    nextLineSetSpacingShowText: need("nextLineSetSpacingShowText"),
-  };
-  return opCodes;
+/**
+ * Non-blank characters drawn by text-showing operators. pdf.js silently DROPS text positioned
+ * outside the page view from getTextContent, so text drawn off-page shows up as fewer extracted
+ * characters than drawn ones. Exported for tests.
+ */
+export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: RenderOpCodes): number {
+  let n = 0;
+  for (let i = 0; i < fnArray.length; i++) {
+    const fn = fnArray[i];
+    const args = argsArray[i] ?? [];
+    let glyphs: unknown = null;
+    if (fn === ops.showText || fn === ops.showSpacedText || fn === ops.nextLineShowText) glyphs = args[0];
+    else if (fn === ops.nextLineSetSpacingShowText) glyphs = args[2];
+    if (!Array.isArray(glyphs)) continue;
+    for (const g of glyphs) {
+      const u = g && typeof g === "object" ? (g as { unicode?: unknown }).unicode : undefined;
+      if (typeof u === "string") n += u.replace(/\s/g, "").length;
+    }
+  }
+  return n;
 }
 
-/** Exposed for tests: the resolved pdf.js operator codes. */
-export const pdfOpCodes = resolveOpCodes;
+let opCodes: RenderOpCodes | null = null;
+/** The pdf.js operator codes the render analysis needs, resolved at run time. */
+export async function pdfOpCodes(): Promise<RenderOpCodes> {
+  if (opCodes) return opCodes;
+  const pdfjs = (await getResolvedPDFJS()) as unknown as { OPS: Record<string, number> };
+  const keys: Array<keyof RenderOpCodes> = [
+    "save", "restore", "transform", "paintFormXObjectBegin", "paintFormXObjectEnd", "setFillRGBColor", "setFillColorN", "setGState",
+    "beginText", "setFont", "setTextMatrix", "moveText", "setLeadingMoveText", "nextLine", "setLeading", "setCharSpacing", "setWordSpacing",
+    "setHScale", "setTextRise", "setTextRenderingMode", "showText", "showSpacedText", "nextLineShowText", "nextLineSetSpacingShowText",
+    "clip", "eoClip", "constructPath", "fill", "eoFill", "fillStroke", "eoFillStroke", "closeFillStroke", "closeEOFillStroke",
+    "paintImageXObject", "paintInlineImageXObject", "paintImageMaskXObject", "paintSolidColorImageMask",
+  ];
+  const codes = {} as RenderOpCodes;
+  for (const k of keys) {
+    if (typeof pdfjs.OPS[k] !== "number") throw new Error(`pdf.js OPS.${k} missing`);
+    codes[k] = pdfjs.OPS[k];
+  }
+  opCodes = codes;
+  return codes;
+}
 
-/** Layer 3: pdf.js structural read plus text extraction. */
-async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViolation[], checkDeadline: () => void): Promise<{ pageCount: number; lines: string[] | null }> {
+/** Layer 4: pdf.js structural read plus text extraction. */
+async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViolation[], checkDeadline: () => void, hiddenReasons: Set<HiddenReason | "extracted">): Promise<{ pageCount: number; lines: string[] | null }> {
   checkDeadline();
   const pageCount = doc.numPages;
   const v = (code: HygieneCode) => out.push({ code, layer: "structure" });
@@ -386,7 +309,7 @@ async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViola
     v("TOO_MANY_PAGES");
     return { pageCount, lines: null };
   }
-  const ops = await resolveOpCodes();
+  const ops = await pdfOpCodes();
   if ((await doc.getAttachments()) != null) v("EMBEDDED_FILES");
   if ((await doc.getJSActions()) != null) v("JAVASCRIPT");
   const open = (await doc.getOpenAction()) as { action?: unknown } | null;
@@ -398,24 +321,23 @@ async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViola
   const runs: TextRun[][] = [];
   let annotations = 0;
   let pageJs = false;
-  let hidden = false;
   for (let p = 1; p <= pageCount; p++) {
     const page = await doc.getPage(p);
     annotations += (await page.getAnnotations({ intent: "any" })).length;
     if ((await page.getJSActions()) != null) pageJs = true;
     const ol = await page.getOperatorList();
-    if (hiddenTextInOperators(ol.fnArray, ol.argsArray, ops)) hidden = true;
+    for (const r of analyseOperators(ol.fnArray, ol.argsArray, ops, page.view)) hiddenReasons.add(r);
     const tc = await page.getTextContent();
     const pageRuns = tc.items.map(toRun).filter((r): r is TextRun => r !== null);
-    if (pageRuns.some((r) => runOutsideOrTiny(r, page.view))) hidden = true;
+    if (pageRuns.some((r) => runOutsideOrTiny(r, page.view))) hiddenReasons.add("extracted");
     const extracted = pageRuns.reduce((acc, r) => acc + r.str.replace(/\s/g, "").length, 0);
-    if (extracted < shownCharCount(ol.fnArray, ol.argsArray, ops)) hidden = true;
+    if (extracted < shownCharCount(ol.fnArray, ol.argsArray, ops)) hiddenReasons.add("outside_page");
     runs.push(pageRuns);
     checkDeadline();
   }
   if (annotations > 0) v("ANNOTATIONS");
   if (pageJs) v("JAVASCRIPT");
-  if (hidden) v("HIDDEN_TEXT");
+  if (hiddenReasons.size > 0) v("HIDDEN_TEXT");
   return { pageCount, lines: runs.flatMap(buildLines) };
 }
 
@@ -440,9 +362,10 @@ function dedupe(vs: HygieneViolation[]): HygieneViolation[] {
  * byte and decompression caps are the primary bound on parser cost. A hard bound would need a
  * worker thread that can be terminated (a follow-up for PR4, which owns the send path).
  *
- * `now` is injectable for tests only.
+ * `now` is injectable for tests only. `hiddenReasons`, when given, receives the detailed
+ * hidden-text reasons (diagnostics and tests; never needed for the verdict).
  */
-export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_PDF_LIMITS, now: () => number = Date.now): Promise<PdfInspection> {
+export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_PDF_LIMITS, now: () => number = Date.now, hiddenReasons: Set<HiddenReason | "extracted"> = new Set()): Promise<PdfInspection> {
   const failed = (violations: HygieneViolation[], pageCount: number | null = null): PdfInspection => ({
     hygiene: { status: "FAIL", violations: dedupe(violations), pageCount },
     lines: null,
@@ -471,7 +394,7 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
         enableXfa: false,
         stopAtErrors: true,
       })) as unknown as PdfJsDoc;
-      return readStructure(doc, limits, violations, checkDeadline);
+      return readStructure(doc, limits, violations, checkDeadline, hiddenReasons);
     })();
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new ParseTimeout()), limits.parseTimeoutMs);

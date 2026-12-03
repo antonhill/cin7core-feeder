@@ -3,7 +3,7 @@
 // ever committed. The output is a plain, uncompressed PDF 1.4 (Helvetica, WinAnsi), which is
 // enough to exercise text extraction, the matcher and every hygiene rule.
 
-import { deflateSync } from "node:zlib";
+import { deflateSync, deflateRawSync } from "node:zlib";
 
 export interface PdfText {
   x: number;
@@ -224,4 +224,115 @@ export function toUnicodeCMap(pairs: Array<[number, number]>): string {
     ...pairs.map(([c, u]) => `<${hex(c, 2)}> <${hex(u, 4)}>`),
     "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end",
   ].join("\n");
+}
+
+export interface ReviewPdfOptions {
+  pageExtra?: string;
+  annot?: string;
+  catalogExtra?: string;
+  content?: string;
+  /** Extra entries inside the page /Resources dictionary. */
+  resources?: string;
+  /** Extra entries in the object-stream dictionary. */
+  stmDictExtra?: string;
+  /** Replaces "/Filter /FlateDecode" on the object stream. */
+  stmFilter?: string;
+  /** Encodes the object-stream body (default: deflate). */
+  encodeStm?: (b: Buffer) => Buffer;
+  /** Extra top-level objects: number -> body. */
+  extraObjs?: Record<number, string>;
+  contentFilter?: boolean;
+}
+
+/**
+ * The second financial-correctness review's builder (scratchpad hyg2.mts), ported verbatim in
+ * behaviour: PDF-1.5, catalog/pages/font/page(/annot) in an object stream, UNCOMPRESSED xref stream,
+ * hooks for the object-stream filter, its decode parameters and extra objects.
+ */
+export function buildReviewPdf(o: ReviewPdfOptions = {}): Buffer {
+  const content = o.content ?? "BT /F1 10 Tf 50 800 Td (Synthetic quotation Total 286.00) Tj ET";
+  const inStm: Array<[number, string]> = [
+    [1, `<< /Type /Catalog /Pages 2 0 R${o.catalogExtra ?? ""} >>`],
+    [2, "<< /Type /Pages /Kids [5 0 R] /Count 1 >>"],
+    [3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"],
+    [5, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >>${o.resources ?? ""} >> /Contents 4 0 R${o.annot ? " /Annots [6 0 R]" : ""}${o.pageExtra ?? ""} >>`],
+  ];
+  if (o.annot) inStm.push([6, o.annot]);
+  let body = "";
+  const hdr: string[] = [];
+  for (const [n, s] of inStm) {
+    hdr.push(`${n} ${body.length}`);
+    body += s + "\n";
+  }
+  const head = hdr.join(" ") + "\n";
+  const plain = Buffer.from(head + body, "latin1");
+  const stmData = o.encodeStm ? o.encodeStm(plain) : deflateSync(plain);
+  const parts: Buffer[] = [];
+  let off = 0;
+  const offs: Record<number, number> = {};
+  const push = (b: Buffer) => {
+    parts.push(b);
+    off += b.length;
+  };
+  push(Buffer.from("%PDF-1.5\n%\xE2\xE3\xCF\xD3\n", "latin1"));
+  const cBytes = o.contentFilter ? deflateSync(Buffer.from(content, "latin1")) : Buffer.from(content, "latin1");
+  offs[4] = off;
+  push(Buffer.from(`4 0 obj\n<< /Length ${cBytes.length}${o.contentFilter ? " /Filter /FlateDecode" : ""} >>\nstream\n`, "latin1"));
+  push(cBytes);
+  push(Buffer.from("\nendstream\nendobj\n", "latin1"));
+  for (const [n, s] of Object.entries(o.extraObjs ?? {})) {
+    offs[Number(n)] = off;
+    push(Buffer.from(`${n} 0 obj\n${s}\nendobj\n`, "latin1"));
+  }
+  offs[7] = off;
+  push(Buffer.from(`7 0 obj\n<< /Type /ObjStm /N ${inStm.length} /First ${head.length} ${o.stmFilter ?? "/Filter /FlateDecode"}${o.stmDictExtra ?? ""} /Length ${stmData.length} >>\nstream\n`, "latin1"));
+  push(stmData);
+  push(Buffer.from("\nendstream\nendobj\n", "latin1"));
+  const maxN = 20;
+  offs[8] = off;
+  const rows: Buffer[] = [];
+  const row = (t: number, a: number, b: number) => {
+    const r = Buffer.alloc(7);
+    r[0] = t;
+    r.writeUInt32BE(a, 1);
+    r.writeUInt16BE(b, 5);
+    rows.push(r);
+  };
+  row(0, 0, 65535);
+  const idx = new Map(inStm.map(([n], i) => [n, i]));
+  for (let n = 1; n < maxN; n++) {
+    if (idx.has(n)) row(2, 7, idx.get(n)!);
+    else if (offs[n] !== undefined) row(1, offs[n], 0);
+    else row(0, 0, 0);
+  }
+  const x = Buffer.concat(rows);
+  push(Buffer.from(`8 0 obj\n<< /Type /XRef /Size ${maxN} /W [1 4 2] /Root 1 0 R /Length ${x.length} >>\nstream\n`, "latin1"));
+  push(x);
+  push(Buffer.from(`\nendstream\nendobj\nstartxref\n${offs[8]}\n%%EOF\n`, "latin1"));
+  return Buffer.concat(parts);
+}
+
+/** PNG "Up" predictor encoding (Predictor 12) with the given column count. */
+export function pngUp(buf: Buffer, c: number): Buffer {
+  const rowsN = Math.ceil(buf.length / c);
+  const padded = Buffer.alloc(rowsN * c, 0x20);
+  buf.copy(padded);
+  const out: Buffer[] = [];
+  let prev = Buffer.alloc(c);
+  for (let r = 0; r < rowsN; r++) {
+    const cur = padded.subarray(r * c, (r + 1) * c);
+    const enc = Buffer.alloc(c + 1);
+    enc[0] = 2;
+    for (let i = 0; i < c; i++) enc[i + 1] = (cur[i] - prev[i]) & 0xff;
+    out.push(enc);
+    prev = Buffer.from(cur);
+  }
+  return Buffer.concat(out);
+}
+
+/** A zlib stream whose first (stored) block contains the bytes "endstream" (review case b_endstream_in_data). */
+export function zlibWithEndstreamInside(b: Buffer): Buffer {
+  const pre = Buffer.from("% endstream marker\n", "latin1");
+  const raw1 = Buffer.concat([Buffer.from([0x00, pre.length & 0xff, pre.length >> 8, ~pre.length & 0xff, (~pre.length >> 8) & 0xff]), pre]);
+  return Buffer.concat([Buffer.from([0x78, 0x9c]), raw1, deflateRawSync(b), Buffer.alloc(4)]);
 }

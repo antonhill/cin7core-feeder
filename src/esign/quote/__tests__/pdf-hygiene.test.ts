@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deflateSync } from "node:zlib";
-import { inspectPdf, scanPdfBytes, hiddenTextInOperators, pdfOpCodes, runOutsideOrTiny, toUnicodeRemapsDigits, DEFAULT_PDF_LIMITS, type HygieneCode } from "../pdf-hygiene";
+import { analyseOperators } from "../pdf-render";
+import { inspectPdf, scanPdfBytes, pdfOpCodes, runOutsideOrTiny, toUnicodeRemapsDigits, DEFAULT_PDF_LIMITS, type HygieneCode } from "../pdf-hygiene";
 import { buildPdf, buildPdf15, page, textOps, toUnicodeCMap, type PdfExtras, type Pdf15Options } from "./fixtures/pdf-builder";
 
 const clean = () => buildPdf([page([[[50, "Synthetic quotation"]], [[50, "Total"], [300, "250.00"]]])]);
@@ -158,7 +159,7 @@ describe("B2: PDF-1.5 object-stream + xref-stream fixtures (reviewer reproductio
   });
 
   it("a stream with a filter that cannot be scanned is refused", () => {
-    const pdf = Buffer.from("%PDF-1.5\n4 0 obj\n<< /Length 4 /Filter /ASCIIHexDecode >>\nstream\n2F4A\nendstream\nendobj\n%%EOF", "latin1");
+    const pdf = Buffer.from("%PDF-1.5\n4 0 obj\n<< /Length 4 /Filter /LZWDecode >>\nstream\n2F4A\nendstream\nendobj\n%%EOF", "latin1");
     expect(scanPdfBytes(pdf)).toContainEqual({ code: "UNSCANNABLE_STREAM", layer: "streams" });
   });
 
@@ -227,16 +228,20 @@ describe("B3: hidden text is rejected", () => {
 
   it("operator-level rules: alpha, pattern fill and form XObject state", async () => {
     const ops = await pdfOpCodes();
-    const glyph = [[{ unicode: "1" }]];
-    const show = (pre: Array<[number, unknown[]]>) => hiddenTextInOperators([...pre.map((p) => p[0]), ops.showText], [...pre.map((p) => p[1]), glyph], ops);
+    const glyph = [[{ unicode: "1", width: 556 }]];
+    const pre0: Array<[number, unknown[]]> = [[ops.beginText, []], [ops.setFont, ["f", 10]], [ops.moveText, [50, 700]]];
+    const show = (pre: Array<[number, unknown[]]>) => {
+      const all = [...pre, ...pre0];
+      return analyseOperators([...all.map((p) => p[0]), ops.showText], [...all.map((p) => p[1]), glyph], ops).length > 0;
+    };
     expect(show([])).toBe(false);
     expect(show([[ops.setGState, [[["ca", 0]]]]])).toBe(true);
     expect(show([[ops.setGState, [[["ca", 0.4]]]]])).toBe(true);
     expect(show([[ops.setGState, [[["ca", 0.8]]]]])).toBe(false);
     expect(show([[ops.setFillColorN, ["pattern"]]])).toBe(true);
-    expect(show([[ops.paintFormXObjectBegin, []], [ops.setFillRGBColor, ["#ffffff"]], [ops.paintFormXObjectEnd, []]])).toBe(false);
+    expect(show([[ops.paintFormXObjectBegin, [null, null]], [ops.setFillRGBColor, ["#ffffff"]], [ops.paintFormXObjectEnd, []]])).toBe(false);
     // whitespace-only glyphs in white are not hidden content
-    expect(hiddenTextInOperators([ops.setFillRGBColor, ops.showText], [["#ffffff"], [[{ unicode: " " }]]], ops)).toBe(false);
+    expect(analyseOperators([ops.setFont, ops.setFillRGBColor, ops.showText], [["f", 10], ["#ffffff"], [[{ unicode: " ", width: 278 }]]], ops)).toEqual([]);
   });
 
   it("runOutsideOrTiny ignores blank runs and tolerates 1 pt on the edge", () => {
