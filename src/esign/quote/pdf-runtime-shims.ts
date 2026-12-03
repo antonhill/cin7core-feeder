@@ -1,37 +1,36 @@
 /**
- * Runtime shims for the pdf.js build bundled by unpdf 1.9.1 (pdf.js 6.4.299), installed ONLY when
- * the running Node lacks them. Both packages declare Node >= 22 (unpdf "engines": ">=22";
- * pdfjs-dist ">=22.13.0 || >=24"), while this repository's CI runs Node 20.
+ * PRODUCTION MUST RUN NODE >= 22. unpdf 1.9.1 ("engines": ">=22") bundles pdf.js 6.4.299 (pdfjs-dist
+ * ">=22.13.0 || >=24"). These shims exist ONLY so that CI on Node 20 exercises the real PDF code
+ * paths. They are installed only when the Node major version is below 22 AND the runtime genuinely
+ * lacks the API, so a Node 22/24 deployment never runs any of them.
  *
- * Root cause (observed on Node 20.20): pdf.js ships its own guarded shims for Promise.withResolvers,
- * Promise.try, Map.prototype.getOrInsert(Computed), Math.sumPrecise, Uint8Array.prototype.toHex and
- * others, but its Iterator.prototype.join shim reads the GLOBAL `Iterator`, which does not exist
- * before Node 22, so loading pdf.js throws "ReferenceError: Iterator is not defined". pdf.js also
- * calls iterator helpers (.filter/.toArray on Map key iterators, XFA code),
- * ArrayBuffer.prototype.transferToFixedLength (Node >= 21; used while building operator lists),
- * and Uint8Array.fromBase64 / toBase64 (XFA attachments, signature editor) without shims.
+ * Root cause they address (observed on Node 20.20): pdf.js's own Iterator.prototype.join shim reads
+ * the GLOBAL `Iterator`, which does not exist before Node 22, so loading pdf.js threw "ReferenceError:
+ * Iterator is not defined"; and pdf.js calls ArrayBuffer.prototype.transferToFixedLength (Node >= 21)
+ * while building operator lists, without which getOperatorList silently returned an EMPTY list.
+ * (pdf-hygiene.ts also fails closed on such truncation on any runtime.)
  *
- * Each shim below is installed only if missing, follows the ES2025 / TC39 semantics closely enough
- * for pdf.js, and never replaces a native implementation. On Node >= 22 this module does nothing
- * except for the Uint8Array base64 methods on runtimes that lack them. Hygiene results do not
- * depend on these shims: they only let pdf.js load; every check still runs unchanged.
+ * Deliberately NOT shimmed: Uint8Array.fromBase64 / toBase64. pdf.js uses them only for XFA and the
+ * signature editor, both refused by hygiene; if pdf.js ever calls them on Node 20 it throws, and
+ * hygiene fails closed with PARSE_ERROR.
  */
-type AnyIter = Iterator<unknown> & { [k: string]: unknown };
+
+const nodeMajor = Number((typeof process !== "undefined" && process.versions?.node ? process.versions.node : "99").split(".")[0]);
+/** True only on Node < 22, where the shims below may be installed. */
+export const SHIMS_ALLOWED = Number.isFinite(nodeMajor) && nodeMajor < 22;
+
+type AnyIter = Iterator<unknown> & { return?: (v?: unknown) => IteratorResult<unknown> };
 
 const g = globalThis as unknown as Record<string, unknown>;
-const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())) as Record<string, unknown>;
+const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())) as Record<PropertyKey, unknown>;
 
-function define(target: object, name: string, value: unknown): void {
-  if (Object.prototype.hasOwnProperty.call(target, name) && typeof (target as Record<string, unknown>)[name] !== "undefined") return;
+function define(target: object, name: PropertyKey, value: unknown): void {
   Object.defineProperty(target, name, { value, writable: true, configurable: true, enumerable: false });
 }
 
-if (typeof g.Iterator === "undefined") {
-  const IteratorCtor = function Iterator(this: unknown) {
-    throw new TypeError("Iterator is an abstract class");
-  } as unknown as { prototype: unknown };
-  IteratorCtor.prototype = IteratorPrototype;
-  define(g, "Iterator", IteratorCtor);
+/** Closes an iterator early (spec IteratorClose). */
+function closeIter(it: AnyIter): void {
+  if (typeof it.return === "function") it.return();
 }
 
 const fn = (f: unknown, what: string) => {
@@ -44,46 +43,69 @@ const count = (n: unknown) => {
   return Math.floor(v);
 };
 
-function* mapGen(it: AnyIter, m: (...a: unknown[]) => unknown) {
+/**
+ * Lazy helper: maps each value to zero or more outputs. The underlying iterator is closed if the
+ * consumer stops early (return() on the generator), if a callback throws, or when `limit` values
+ * have been taken.
+ */
+function* lazy(it: AnyIter, body: (v: unknown, i: number) => Iterable<unknown>, limit = Infinity): Generator<unknown> {
   let i = 0;
-  for (let r = it.next(); !r.done; r = it.next()) yield m(r.value, i++);
-}
-function* filterGen(it: AnyIter, p: (...a: unknown[]) => unknown) {
-  let i = 0;
-  for (let r = it.next(); !r.done; r = it.next()) if (p(r.value, i++)) yield r.value;
-}
-function* takeGen(it: AnyIter, limit: number) {
-  for (let i = 0; i < limit; i++) {
-    const r = it.next();
-    if (r.done) return;
-    yield r.value;
+  let exhausted = false;
+  try {
+    while (i < limit) {
+      const r = it.next();
+      if (r.done) {
+        exhausted = true;
+        return;
+      }
+      yield* body(r.value, i++);
+    }
+  } finally {
+    if (!exhausted) closeIter(it);
   }
 }
-function* dropGen(it: AnyIter, skip: number) {
-  for (let i = 0; i < skip; i++) if (it.next().done) return;
-  for (let r = it.next(); !r.done; r = it.next()) yield r.value;
-}
-function* flatMapGen(it: AnyIter, m: (...a: unknown[]) => unknown) {
+
+/** Eager helper: consumes until a result is known, closing the iterator on short-circuit or throw. */
+function eager<T>(it: AnyIter, step: (v: unknown, i: number) => { value: T } | undefined, end: () => T): T {
   let i = 0;
-  for (let r = it.next(); !r.done; r = it.next()) yield* m(r.value, i++) as Iterable<unknown>;
+  for (;;) {
+    const r = it.next();
+    if (r.done) return end();
+    let res: { value: T } | undefined;
+    try {
+      res = step(r.value, i++);
+    } catch (e) {
+      closeIter(it);
+      throw e;
+    }
+    if (res) {
+      closeIter(it);
+      return res.value;
+    }
+  }
 }
 
-/** The iterator-helper implementations (exported for tests; installed only where missing). */
+/** The iterator-helper implementations (exported for tests; installed only on Node < 22 where missing). */
 export const iteratorHelpers: Record<string, (this: AnyIter, ...args: unknown[]) => unknown> = {
   map(f) {
-    return mapGen(this, fn(f, "mapper"));
+    const m = fn(f, "mapper");
+    return lazy(this, (v, i) => [m(v, i)]);
   },
   filter(f) {
-    return filterGen(this, fn(f, "predicate"));
+    const p = fn(f, "predicate");
+    return lazy(this, (v, i) => (p(v, i) ? [v] : []));
   },
   take(n) {
-    return takeGen(this, count(n));
+    const limit = count(n);
+    return lazy(this, (v) => [v], limit);
   },
   drop(n) {
-    return dropGen(this, count(n));
+    const skip = count(n);
+    return lazy(this, (v, i) => (i < skip ? [] : [v]));
   },
   flatMap(f) {
-    return flatMapGen(this, fn(f, "mapper"));
+    const m = fn(f, "mapper");
+    return lazy(this, (v, i) => m(v, i) as Iterable<unknown>);
   },
   toArray() {
     const out: unknown[] = [];
@@ -92,68 +114,87 @@ export const iteratorHelpers: Record<string, (this: AnyIter, ...args: unknown[])
   },
   forEach(f) {
     const m = fn(f, "callback");
-    let i = 0;
-    for (let r = this.next(); !r.done; r = this.next()) m(r.value, i++);
+    eager(this, (v, i) => void m(v, i), () => undefined);
   },
   some(f) {
     const p = fn(f, "predicate");
-    let i = 0;
-    for (let r = this.next(); !r.done; r = this.next()) if (p(r.value, i++)) return true;
-    return false;
+    return eager(this, (v, i) => (p(v, i) ? { value: true } : undefined), () => false);
   },
   every(f) {
     const p = fn(f, "predicate");
-    let i = 0;
-    for (let r = this.next(); !r.done; r = this.next()) if (!p(r.value, i++)) return false;
-    return true;
+    return eager(this, (v, i) => (p(v, i) ? undefined : { value: false }), () => true);
   },
   find(f) {
     const p = fn(f, "predicate");
-    let i = 0;
-    for (let r = this.next(); !r.done; r = this.next()) if (p(r.value, i++)) return r.value;
-    return undefined;
+    return eager<unknown>(this, (v, i) => (p(v, i) ? { value: v } : undefined), () => undefined);
   },
   reduce(f, ...init) {
     const m = fn(f, "reducer");
-    let i = 0;
-    let acc: unknown;
-    if (init.length > 0) acc = init[0];
-    else {
-      const first = this.next();
-      if (first.done) throw new TypeError("Reduce of empty iterator with no initial value");
-      acc = first.value;
-      i = 1;
-    }
-    for (let r = this.next(); !r.done; r = this.next()) acc = m(acc, r.value, i++);
-    return acc;
+    let started = init.length > 0;
+    let acc: unknown = started ? init[0] : undefined;
+    return eager(
+      this,
+      (v, i) => {
+        if (!started) {
+          acc = v;
+          started = true;
+        } else acc = m(acc, v, i);
+        return undefined;
+      },
+      () => {
+        if (!started) throw new TypeError("Reduce of empty iterator with no initial value");
+        return acc;
+      },
+    );
   },
 };
-for (const [name, impl] of Object.entries(iteratorHelpers)) if (typeof IteratorPrototype[name] !== "function") define(IteratorPrototype, name, impl);
 
-// ArrayBuffer.prototype.transfer / transferToFixedLength (Node >= 21). Without them pdf.js throws
-// "o.transferToFixedLength is not a function" part-way through an operator list.
-const ABP = ArrayBuffer.prototype as unknown as Record<string, unknown>;
-/** ArrayBuffer transfer implementation (exported for tests). */
-export function transferImpl(this: ArrayBuffer, newLength?: number): ArrayBuffer {
-  const len = newLength === undefined ? this.byteLength : count(newLength);
-  if (len === this.byteLength) return structuredClone(this, { transfer: [this] });
-  const out = new ArrayBuffer(len);
-  new Uint8Array(out).set(new Uint8Array(this, 0, Math.min(len, this.byteLength)));
-  structuredClone(this, { transfer: [this] }); // detach the source, as the native method does
+/** Iterator.from: returns an iterator inheriting the helper prototype, wrapping if needed. Exported for tests. */
+export function iteratorFrom(obj: unknown): unknown {
+  if (obj === null || obj === undefined) throw new TypeError("Iterator.from requires an object or string");
+  const o = Object(obj) as Record<PropertyKey, unknown>;
+  const getIter = o[Symbol.iterator];
+  const it = (typeof getIter === "function" ? (getIter as () => AnyIter).call(obj) : obj) as AnyIter;
+  if (!it || typeof it.next !== "function") throw new TypeError("not an iterator");
+  if (Object.prototype.isPrototypeOf.call(IteratorPrototype, it)) return it;
+  const wrapper = Object.create(IteratorPrototype) as Record<string, unknown>;
+  define(wrapper, "next", (...a: unknown[]) => (it.next as (...x: unknown[]) => unknown).apply(it, a));
+  define(wrapper, "return", () => (typeof it.return === "function" ? it.return() : { done: true, value: undefined }));
+  return wrapper;
+}
+
+function copyAndDetach(src: ArrayBuffer, newLength: number | undefined, keepResizable: boolean): ArrayBuffer {
+  const len = newLength === undefined ? src.byteLength : count(newLength);
+  const s = src as unknown as { resizable?: boolean; maxByteLength?: number };
+  const out =
+    keepResizable && s.resizable === true
+      ? new (ArrayBuffer as unknown as new (n: number, o: { maxByteLength: number }) => ArrayBuffer)(len, { maxByteLength: Math.max(len, s.maxByteLength ?? len) })
+      : new ArrayBuffer(len);
+  new Uint8Array(out).set(new Uint8Array(src, 0, Math.min(len, src.byteLength)));
+  structuredClone(src, { transfer: [src] }); // detach the source, as the native method does
   return out;
 }
-if (typeof ABP.transfer !== "function") define(ABP, "transfer", transferImpl);
-if (typeof ABP.transferToFixedLength !== "function") define(ABP, "transferToFixedLength", transferImpl);
-
-const U8 = Uint8Array as unknown as Record<string, unknown> & { prototype: Record<string, unknown> };
-if (typeof U8.fromBase64 !== "function") {
-  define(U8, "fromBase64", (s: string, opts?: { alphabet?: string }) => {
-    if (typeof s !== "string") throw new TypeError("expected a string");
-    return new Uint8Array(Buffer.from(s, opts?.alphabet === "base64url" ? "base64url" : "base64"));
-  });
+/** ArrayBuffer.prototype.transfer (exported for tests): keeps resizability, detaches the source. */
+export function transferImpl(this: ArrayBuffer, newLength?: number): ArrayBuffer {
+  return copyAndDetach(this, newLength, true);
 }
-if (typeof U8.prototype.toBase64 !== "function") {
-  define(U8.prototype, "toBase64", function (this: Uint8Array, opts?: { alphabet?: string }) {
-    return Buffer.from(this.buffer, this.byteOffset, this.byteLength).toString(opts?.alphabet === "base64url" ? "base64url" : "base64");
-  });
+/** ArrayBuffer.prototype.transferToFixedLength (exported for tests): always a FIXED-length buffer. */
+export function transferToFixedLengthImpl(this: ArrayBuffer, newLength?: number): ArrayBuffer {
+  return copyAndDetach(this, newLength, false);
+}
+
+if (SHIMS_ALLOWED) {
+  if (typeof g.Iterator === "undefined") {
+    const IteratorCtor = function Iterator() {
+      throw new TypeError("Iterator is an abstract class");
+    } as unknown as Record<string, unknown> & { prototype: unknown };
+    IteratorCtor.prototype = IteratorPrototype;
+    define(IteratorCtor, "from", iteratorFrom);
+    define(g, "Iterator", IteratorCtor);
+  }
+  if (!(Symbol.toStringTag in IteratorPrototype)) define(IteratorPrototype, Symbol.toStringTag, "Iterator");
+  for (const [name, impl] of Object.entries(iteratorHelpers)) if (typeof IteratorPrototype[name] !== "function") define(IteratorPrototype, name, impl);
+  const ABP = ArrayBuffer.prototype as unknown as Record<string, unknown>;
+  if (typeof ABP.transfer !== "function") define(ABP, "transfer", transferImpl);
+  if (typeof ABP.transferToFixedLength !== "function") define(ABP, "transferToFixedLength", transferToFixedLengthImpl);
 }
