@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { buildLines, type TextRun } from "./pdf-text";
 import { collectObjects, structuralFindingsDetailed, hasEncrypt, isContentLike, UnscannableStream, DecompressionLimit, PdfSyntaxError, type DecodeBudget } from "./pdf-objects";
@@ -284,6 +286,17 @@ export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: R
   return n;
 }
 
+/**
+ * pdf.js standard-font data (the 14 standard fonts' outlines and metrics), from the pdfjs-dist
+ * package pinned to the same version as the pdf.js build unpdf bundles. Without it pdf.js warns
+ * "Ensure that the `standardFontDataUrl` API parameter is provided" and falls back to built-in
+ * metrics for non-embedded fonts. Read from local files only; never fetched over the network.
+ */
+export function standardFontDataUrl(): string {
+  const req = createRequire(import.meta.url);
+  return path.join(path.dirname(req.resolve("pdfjs-dist/package.json")), "standard_fonts") + path.sep;
+}
+
 let opCodes: RenderOpCodes | null = null;
 /** The pdf.js operator codes the render analysis needs, resolved at run time. */
 export async function pdfOpCodes(): Promise<RenderOpCodes> {
@@ -401,6 +414,7 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
       doc = (await getDocumentProxy(new Uint8Array(bytes), {
         disableFontFace: true,
         useSystemFonts: false,
+        standardFontDataUrl: standardFontDataUrl(),
         enableXfa: false,
         stopAtErrors: true,
       })) as unknown as PdfJsDoc;
