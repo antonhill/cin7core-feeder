@@ -6,15 +6,20 @@ import type { Cin7SaleQuoteContract } from "./contract";
  * carry, never reaches the snapshot, the hash, the PDF matcher or the signing provider (T17).
  * In particular `AverageCost`, `COGSAmount` and every other internal cost field are never copied.
  *
- * Exception, by reviewer request: the billing/shipping addresses and the quote's prepayments have
- * UNVERIFIED sub-shapes. They are kept as flat objects of their primitive fields only (strings
- * NFC-normalised and trimmed; nested objects dropped), so that any change to them changes the
- * commercial hash. The live contract check must confirm their real shape.
+ * Exception, by reviewer request: the billing/shipping addresses have UNVERIFIED sub-shapes. They
+ * are kept as canonical trees of their primitive values (strings NFC-normalised and trimmed,
+ * nested objects and arrays kept recursively, anything else dropped), so that any change to them
+ * changes the commercial hash. Prepayments keep ONLY the allow-listed commercial fields in
+ * PREPAYMENT_FIELDS (amount, date, reference, method); a GL account or any other field is never
+ * copied. The live contract check must confirm both real shapes.
  *
  * Pure: no I/O, no provider imports.
  */
-export type FlatValue = string | number | boolean | null;
-export type FlatRecord = Record<string, FlatValue>;
+export type CanonicalValue = string | number | boolean | null | CanonicalValue[] | { [k: string]: CanonicalValue };
+export type CanonicalRecord = { [k: string]: CanonicalValue };
+
+/** Prepayment fields that are commercial. Anything else (GL account, IDs, ...) is dropped. Unverified names. */
+export const PREPAYMENT_FIELDS = ["Amount", "DatePaid", "Date", "Reference", "Method", "PaymentMethod"] as const;
 
 export interface QuoteSnapshotLine {
   productId: string | null;
@@ -48,17 +53,20 @@ export interface QuoteSnapshot {
   orderNumber: string | null;
   customer: string;
   customerId: string | null;
+  customerReference: string | null;
+  contact: string | null;
+  email: string | null;
   terms: string | null;
   taxRule: string | null;
   taxCalculation: string | null;
   currency: string | null;
   currencyRate: number | null;
-  billingAddress: FlatRecord | string | null;
-  shippingAddress: FlatRecord | string | null;
+  billingAddress: CanonicalRecord | string | null;
+  shippingAddress: CanonicalRecord | string | null;
   memo: string | null;
   lines: QuoteSnapshotLine[];
   additionalCharges: QuoteSnapshotCharge[];
-  prepayments: FlatRecord[];
+  prepayments: CanonicalRecord[];
   totalBeforeTax: number;
   tax: number;
   total: number;
@@ -71,20 +79,39 @@ export interface QuoteSnapshot {
 
 const s = (v: string | null | undefined): string | null => (v === undefined || v === null ? null : v);
 
-/** Primitive fields only; strings NFC-normalised and trimmed; non-finite numbers and nested values dropped. */
-export function flatRecord(o: Record<string, unknown>): FlatRecord {
-  const out: FlatRecord = {};
-  for (const [k, v] of Object.entries(o)) {
-    if (typeof v === "string") out[k] = v.normalize("NFC").trim();
-    else if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
-    else if (typeof v === "boolean" || v === null) out[k] = v;
+/**
+ * Canonical tree of primitive values: strings NFC-normalised and trimmed, finite numbers,
+ * booleans and null kept; arrays and plain objects recursed (depth-limited); anything else dropped.
+ */
+export function canonicalTree(v: unknown, depth = 0): CanonicalValue | undefined {
+  if (depth > 16) return undefined;
+  if (typeof v === "string") return v.normalize("NFC").trim();
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "boolean" || v === null) return v;
+  if (Array.isArray(v)) return v.map((x) => canonicalTree(x, depth + 1)).filter((x): x is CanonicalValue => x !== undefined);
+  if (typeof v === "object" && v !== null && Object.getPrototypeOf(v) === Object.prototype) {
+    const out: CanonicalRecord = {};
+    for (const [k, x] of Object.entries(v)) {
+      const c = canonicalTree(x, depth + 1);
+      if (c !== undefined) out[k] = c;
+    }
+    return out;
   }
-  return out;
+  return undefined;
 }
 
-function address(a: Record<string, unknown> | string | null | undefined): FlatRecord | string | null {
+function address(a: Record<string, unknown> | string | null | undefined): CanonicalRecord | string | null {
   if (a === undefined || a === null) return null;
-  return typeof a === "string" ? a.normalize("NFC").trim() : flatRecord(a);
+  return typeof a === "string" ? a.normalize("NFC").trim() : (canonicalTree(a) as CanonicalRecord);
+}
+
+function prepayment(p: Record<string, unknown>): CanonicalRecord {
+  const out: CanonicalRecord = {};
+  for (const k of PREPAYMENT_FIELDS) {
+    const c = canonicalTree(p[k]);
+    if (c !== undefined) out[k] = c;
+  }
+  return out;
 }
 
 export function normalizeQuote(sale: Cin7SaleQuoteContract): QuoteSnapshot {
@@ -94,6 +121,9 @@ export function normalizeQuote(sale: Cin7SaleQuoteContract): QuoteSnapshot {
     orderNumber: s(sale.Order?.SaleOrderNumber),
     customer: sale.Customer,
     customerId: s(sale.CustomerID),
+    customerReference: s(sale.CustomerReference),
+    contact: s(sale.Contact),
+    email: s(sale.Email),
     terms: s(sale.Terms),
     taxRule: s(sale.TaxRule),
     taxCalculation: s(sale.TaxCalculation),
@@ -124,7 +154,7 @@ export function normalizeQuote(sale: Cin7SaleQuoteContract): QuoteSnapshot {
       taxRule: s(c.TaxRule),
       total: c.Total,
     })),
-    prepayments: (sale.Quote.Prepayments ?? []).map(flatRecord),
+    prepayments: (sale.Quote.Prepayments ?? []).map(prepayment),
     totalBeforeTax: sale.Quote.TotalBeforeTax,
     tax: sale.Quote.Tax,
     total: sale.Quote.Total,

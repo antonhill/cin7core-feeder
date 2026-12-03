@@ -67,6 +67,11 @@ export const Cin7SaleQuoteContractSchema = z.object({
   Status: text,
   Customer: text.min(1),
   CustomerID: optText,
+  /** The customer's own reference (e.g. their PO number); confirmed on GET /sale in src/cin7/sales.ts. */
+  CustomerReference: optText,
+  /** Contact and email are writable sale fields (SALE_WRITABLE_FIELDS in src/cin7/sales.ts); their presence on a quote is to be confirmed live. */
+  Contact: optText,
+  Email: optText,
   Terms: optText,
   TaxRule: optText,
   /** "Exclusive" | "Inclusive" as observed; only "Exclusive" is verified (validate.ts refuses the rest). */

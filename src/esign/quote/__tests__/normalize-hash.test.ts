@@ -43,7 +43,7 @@ describe("normaliser (T17): allow-listed snapshot, internal cost fields dropped"
   it("the snapshot has exactly the allow-listed shape", () => {
     const s = snap(richSale());
     expect(Object.keys(s).sort()).toEqual(
-      ["schemaVersion", "saleId", "orderNumber", "customer", "customerId", "terms", "taxRule", "taxCalculation", "currency", "currencyRate", "billingAddress", "shippingAddress", "memo", "lines", "additionalCharges", "prepayments", "totalBeforeTax", "tax", "total", "quoteStatus", "saleStatus", "lastModifiedOn"].sort(),
+      ["schemaVersion", "saleId", "orderNumber", "customer", "customerId", "customerReference", "contact", "email", "terms", "taxRule", "taxCalculation", "currency", "currencyRate", "billingAddress", "shippingAddress", "memo", "lines", "additionalCharges", "prepayments", "totalBeforeTax", "tax", "total", "quoteStatus", "saleStatus", "lastModifiedOn"].sort(),
     );
     expect(Object.keys(s.lines[0]).sort()).toEqual(["comment", "discount", "name", "price", "productId", "quantity", "sku", "tax", "taxRule", "total"]);
     expect(Object.keys(s.additionalCharges[0]).sort()).toEqual(["comment", "description", "discount", "price", "quantity", "tax", "taxRule", "total"]);
@@ -149,10 +149,28 @@ describe("original PDF hash", () => {
 });
 
 describe("review SF5: address and prepayment canonicalisation (sub-shapes unverified)", () => {
-  it("address whitespace and Unicode form do not change the hash; nested values are dropped", () => {
+  it("address whitespace, key order and Unicode form do not change the hash", () => {
     const base = hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", City: "Caf\u00e9" })));
     expect(hashOf(mutate((s) => (s.BillingAddress = { City: "Cafe\u0301 ", Line1: "  1 Fictitious Road" })))).toBe(base);
-    expect(hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", City: "Caf\u00e9", Geo: { lat: 1 } })))).toBe(base);
+  });
+  it("review 2 nit 3: NESTED address values are hashed recursively (a nested change supersedes)", () => {
+    const a = hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", Geo: { lat: 1, parts: ["a", "b"] } })));
+    expect(hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", Geo: { lat: 2, parts: ["a", "b"] } })))).not.toBe(a);
+    expect(hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", Geo: { lat: 1, parts: ["a", "c"] } })))).not.toBe(a);
+    expect(hashOf(mutate((s) => (s.BillingAddress = { Geo: { parts: [" a", "b "], lat: 1 }, Line1: "1 Fictitious Road" })))).toBe(a);
+  });
+  it("review 2 nit 3: prepayments keep only amount/date/reference/method; a GL account never enters the hash", () => {
+    const a = hashOf(mutate((s) => (s.Quote.Prepayments = [{ Amount: 100, DatePaid: "2026-12-01", Reference: "PP-1", Method: "EFT", Account: "4000" }])));
+    expect(hashOf(mutate((s) => (s.Quote.Prepayments = [{ Amount: 100, DatePaid: "2026-12-01", Reference: "PP-1", Method: "EFT", Account: "9999" }])))).toBe(a);
+    expect(hashOf(mutate((s) => (s.Quote.Prepayments = [{ Amount: 100, DatePaid: "2026-12-02", Reference: "PP-1", Method: "EFT" }])))).not.toBe(a);
+    expect(snap(mutate((s) => (s.Quote.Prepayments = [{ Amount: 1, Account: "4000", ID: "x" }]))).prepayments).toEqual([{ Amount: 1 }]);
+  });
+  it.each([
+    ["CustomerReference", (s: Raw) => (s.CustomerReference = "PO-777")],
+    ["Contact", (s: Raw) => (s.Contact = "A. Buyer")],
+    ["Email", (s: Raw) => (s.Email = "buyer@example.invalid")],
+  ])("review 2 nit 3: %s is in the commercial hash", (_, f) => {
+    expect(hashOf(mutate(f))).not.toBe(hashOf(richSale()));
   });
   it("an address given as a plain string is accepted and hashed", () => {
     const a = hashOf(mutate((s) => (s.ShippingAddress = "1 Fictitious Road")));
@@ -161,9 +179,9 @@ describe("review SF5: address and prepayment canonicalisation (sub-shapes unveri
   it("an address of an unexpected type is a contract FAIL", () => {
     expect(validateQuote(mutate((s) => (s.BillingAddress = 42))).verdict).toBe("BLOCKED");
   });
-  it("the snapshot keeps addresses and prepayments as flat primitive records", () => {
-    const s = snap(mutate((x) => (x.Quote.Prepayments = [{ Amount: 10, Nested: { a: 1 }, Ref: " PP " }])));
+  it("the snapshot keeps addresses as canonical trees and prepayments as allow-listed records", () => {
+    const s = snap(mutate((x) => (x.Quote.Prepayments = [{ Amount: 10, Nested: { a: 1 }, Reference: " PP " }])));
     expect(s.billingAddress).toEqual({ Line1: "1 Fictitious Road" });
-    expect(s.prepayments).toEqual([{ Amount: 10, Ref: "PP" }]);
+    expect(s.prepayments).toEqual([{ Amount: 10, Reference: "PP" }]);
   });
 });

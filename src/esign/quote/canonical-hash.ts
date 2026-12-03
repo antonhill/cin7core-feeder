@@ -4,7 +4,8 @@ import type { QuoteSnapshot } from "./normalize";
 /**
  * Commercial SHA-256 of a quote snapshot (decision 7) and the original-PDF SHA-256.
  *
- * The commercial hash binds what the customer is agreeing to: identity, customer, addresses,
+ * The commercial hash binds what the customer is agreeing to: identity, customer (with their
+ * reference, contact and email), addresses,
  * terms, tax treatment, currency, memo, every line (including ProductID and comment) and charge,
  * the prepayments, and the totals. It deliberately EXCLUDES:
  *   - `lastModifiedOn`: Cin7 bumps it on non-commercial events, so it is not a revision;
@@ -30,6 +31,9 @@ export function commercialView(s: QuoteSnapshot): CommercialView {
     orderNumber: s.orderNumber,
     customer: s.customer,
     customerId: s.customerId,
+    customerReference: s.customerReference,
+    contact: s.contact,
+    email: s.email,
     terms: s.terms,
     taxRule: s.taxRule,
     taxCalculation: s.taxCalculation,
