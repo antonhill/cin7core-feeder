@@ -18,6 +18,8 @@ function byteRange(pdf: Buffer) {
   return m.slice(1, 5).map(Number);
 }
 
+const lastStartxref = (pdf: Buffer) => [...pdf.toString("latin1").matchAll(/startxref\s+(\d+)/g)].pop()![1];
+
 type UpdateOpts = {
   /** Extra xref subsection lines appended verbatim, e.g. a free entry. */
   extraXref?: string;
@@ -25,6 +27,10 @@ type UpdateOpts = {
   extraTrailer?: string;
   /** Override where an object's xref entry points (object number -> absolute offset). */
   offsetOverride?: Record<number, number>;
+  /** Override the /Prev value (default: the input's own last startxref). */
+  prev?: string;
+  /** Replace the whole trailer dictionary body. */
+  trailerBody?: string;
   /** Raw bytes inserted between objects. */
   between?: string;
   /** Objects present in the body but left out of the xref. */
@@ -48,7 +54,8 @@ function appendUpdate(pdf: Buffer, objs: [number, string][], opts: UpdateOpts = 
     s += `${n} 1\n${String(off).padStart(10, "0")} 00000 n \n`;
   }
   s += opts.extraXref ?? "";
-  s += `trailer\n<< /Size 40 /Root 1 0 R /Prev 0 /ID [<00><00>]${opts.extraTrailer ?? ""} >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  const prev = opts.prev ?? lastStartxref(pdf);
+  s += `trailer\n<< ${opts.trailerBody ?? `/Size 40 /Root 1 0 R /Prev ${prev} /ID [<00><00>]${opts.extraTrailer ?? ""}`} >>\nstartxref\n${xrefAt}\n%%EOF\n`;
   return Buffer.concat([pdf, Buffer.from(s, "latin1")]);
 }
 
@@ -111,7 +118,7 @@ describe("checkPdfSignature", () => {
 
   // Independent review B1 (a): an xref section that frees a signed object (blanks the page).
   it("B1a: rejects an update whose xref frees a signed object", () => {
-    const tail = "\nxref\n0 1\n0000000000 65535 f \n5 1\n0000000000 00001 f \ntrailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n" + (FIXTURE.length + 1) + "\n%%EOF\n";
+    const tail = `\nxref\n0 1\n0000000000 65535 f \n5 1\n0000000000 00001 f \ntrailer\n<< /Size 7 /Root 1 0 R /Prev ${lastStartxref(FIXTURE)} >>\nstartxref\n${FIXTURE.length + 1}\n%%EOF\n`;
     expect(checkPdfSignature(Buffer.concat([FIXTURE, Buffer.from(tail, "latin1")]))).toMatchObject({ valid: false, reason: "post_signature_object_freed" });
     expect(checkPdfSignature(appendUpdate(FIXTURE, DSS, { extraXref: "5 1\n0000000000 00001 f \n" })).valid).toBe(false);
   });
@@ -138,6 +145,42 @@ describe("checkPdfSignature", () => {
   // B1 (c): extra trailer keys such as /XRefStm.
   it.each([" /XRefStm 9000", " /Encrypt 30 0 R", " /Root 3 0 R"])("B1c: rejects trailer extra %j", (extra) => {
     expect(checkPdfSignature(appendUpdate(FIXTURE, DSS, { extraTrailer: extra })).valid).toBe(false);
+  });
+
+  // Re-review item 1: /Prev must chain back to the signed revision.
+  it.each([
+    ["/Prev 0", "0"],
+    ["/Prev pointing inside a signed object", "300"],
+  ])("rejects %s", (_n, prev) => {
+    expect(checkPdfSignature(appendUpdate(FIXTURE, DSS, { prev })).reason).toBe("post_signature_prev_mismatch");
+  });
+
+  it("rejects a second appended section whose /Prev is not the first section's xref", () => {
+    const once = appendUpdate(FIXTURE, DSS);
+    expect(checkPdfSignature(appendUpdate(once, [[20, "[]"]], { prev: lastStartxref(FIXTURE) })).reason).toBe("post_signature_prev_mismatch");
+    expect(checkPdfSignature(appendUpdate(once, [[20, "[]"]])).valid).toBe(true);
+  });
+
+  it("rejects a missing /Prev", () => {
+    expect(checkPdfSignature(appendUpdate(FIXTURE, DSS, { trailerBody: "/Size 40 /Root 1 0 R" })).valid).toBe(false);
+  });
+
+  // Re-review item 2: trailer and stream keys are read from the parsed top level, not by regex.
+  it("rejects a trailer that hides /Root 1 0 R in a string and sets /Root 3 0 R", () => {
+    const body = `/Size 40 /ID [(/Root 1 0 R)(x)] /Root 3 0 R /Prev ${lastStartxref(FIXTURE)}`;
+    expect(checkPdfSignature(appendUpdate(FIXTURE, DSS, { trailerBody: body })).reason).toBe("post_signature_root_changed");
+  });
+
+  it("reads a stream's top-level /Length, not a nested one", () => {
+    const sneaky = "<< /Filter << /Length 3 >> /Length 10 >>\nstream\nABCDEFGHIJ\nendstream";
+    expect(checkPdfSignature(appendUpdate(FIXTURE, [[20, sneaky]])).valid).toBe(false);
+    // the same bytes with a plain top-level /Length are fine structurally (and pass)
+    expect(checkPdfSignature(appendUpdate(FIXTURE, [[20, "<< /Length 10 >>\nstream\nABCDEFGHIJ\nendstream"]])).valid).toBe(true);
+  });
+
+  it("re-review (b): DSS structures may only reference objects added by the update", () => {
+    expect(checkPdfSignature(appendUpdate(FIXTURE, [[1, "<< /Type /Catalog /Pages 2 0 R /DSS 10 0 R >>"], [10, "<< /Certs 5 0 R >>"]])).reason).toBe("post_signature_dss_references_signed_object");
+    expect(checkPdfSignature(appendUpdate(FIXTURE, [[1, "<< /Type /Catalog /Pages 2 0 R /DSS 3 0 R >>"]])).reason).toBe("post_signature_catalog_changed");
   });
 
   it("rejects xref offsets that do not land on the named object, unreferenced objects and junk between objects", () => {

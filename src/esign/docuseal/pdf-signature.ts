@@ -217,26 +217,46 @@ function skipValue(s: string, i: number): number {
   return i + tok[0].length;
 }
 
-/** Top-level keys of the dictionary starting at `i` (`<<`). */
-function dictKeysAt(s: string, i: number): { keys: string[]; end: number } {
+/** Top-level entries (key, raw value text) of the dictionary starting at `i` (`<<`), parsed, never regex-matched. */
+function dictEntriesAt(s: string, i: number): { entries: [string, string][]; end: number } {
   i = skipWs(s, i);
   if (s.slice(i, i + 2) !== "<<") throw new Error("pdf: expected dictionary");
   i += 2;
-  const keys: string[] = [];
+  const entries: [string, string][] = [];
   for (;;) {
     i = skipWs(s, i);
-    if (s[i] === ">" && s[i + 1] === ">") return { keys, end: i + 2 };
+    if (s[i] === ">" && s[i + 1] === ">") return { entries, end: i + 2 };
     if (s[i] !== "/") throw new Error("pdf: expected key");
     const kEnd = skipValue(s, i);
-    keys.push(s.slice(i + 1, kEnd));
-    i = skipValue(s, kEnd);
+    const vStart = skipWs(s, kEnd);
+    const vEnd = skipValue(s, vStart);
+    entries.push([s.slice(i + 1, kEnd), s.slice(vStart, vEnd)]);
+    i = vEnd;
   }
 }
 
-/** Every name token in a value, outside strings (keys and name values alike). */
-function namesIn(v: string): string[] {
-  const out: string[] = [];
-  let i = 0;
+/** A top-level dictionary as a map; throws on duplicate keys (ambiguous meaning). */
+function dictMap(s: string): Map<string, string> {
+  const { entries, end } = dictEntriesAt(s, 0);
+  if (skipWs(s, end) !== s.length) throw new Error("pdf: trailing data after dictionary");
+  const m = new Map<string, string>();
+  for (const [k, v] of entries) {
+    if (m.has(k)) throw new Error("pdf: duplicate key");
+    m.set(k, v);
+  }
+  return m;
+}
+
+const refNum = (v: string | undefined): number | null => {
+  const m = v === undefined ? null : /^(\d+)\s+(\d+)\s+R$/.exec(v.trim());
+  return m ? Number(m[1]) : null;
+};
+const intVal = (v: string | undefined): number | null => (v !== undefined && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null);
+
+/** Every name token and every indirect reference in a value, outside strings. */
+function scanValue(v: string): { names: string[]; refs: number[] } {
+  const names: string[] = [];
+  const refs: number[] = [];
   const walk = (j: number): number => {
     j = skipWs(v, j);
     const c = v[j];
@@ -249,13 +269,16 @@ function namesIn(v: string): string[] {
       for (;;) { j = skipWs(v, j); if (v[j] === "]") return j + 1; j = walk(j); }
     }
     const end = skipValue(v, j);
-    if (c === "/") out.push(v.slice(j + 1, end));
+    if (c === "/") names.push(v.slice(j + 1, end));
+    const r = refNum(v.slice(j, end));
+    if (r !== null) refs.push(r);
     return end;
   };
-  i = walk(i);
+  const i = walk(0);
   if (skipWs(v, i) !== v.length) throw new Error("pdf: trailing data in value");
-  return out;
+  return { names, refs };
 }
+const namesIn = (v: string) => scanValue(v).names;
 
 function normaliseDict(s: string): string {
   return s.replace(/\s+/g, " ").replace(/\s*([<>[\]/])\s*/g, "$1").trim();
@@ -287,15 +310,16 @@ export function checkPostSignatureUpdate(signedPart: string, tail: string): stri
     signedDefs.set(Number(m[1]), m[3]);
     maxSignedNum = Math.max(maxSignedNum, Number(m[1]));
   }
-  const signedTrailers = [...signedPart.matchAll(/trailer\s*(<<[\s\S]*?>>)\s*startxref/g)];
-  const lastSignedTrailer = signedTrailers.length ? signedTrailers[signedTrailers.length - 1][1] : "";
-  const sizeM = /\/Size\s+(\d+)/.exec(lastSignedTrailer);
-  const signedSize = Math.max(sizeM ? Number(sizeM[1]) : 0, maxSignedNum + 1);
-  const signedRoot = /\/Root\s+(\d+)\s+\d+\s+R/.exec(lastSignedTrailer)?.[1];
-  const signedInfo = /\/Info\s+(\d+)\s+\d+\s+R/.exec(lastSignedTrailer)?.[1];
-  if (!signedRoot) return "post_signature_update_unrecognised";
-  const rootNum = Number(signedRoot);
-  const infoNum = signedInfo !== undefined ? Number(signedInfo) : -1;
+  const trailerAt = signedPart.lastIndexOf("trailer");
+  const signedStartxref = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(signedPart);
+  if (trailerAt < 0 || !signedStartxref) return "post_signature_update_unrecognised";
+  const signedTrailer = new Map(dictEntriesAt(signedPart, trailerAt + 7).entries);
+  const signedSize = Math.max(intVal(signedTrailer.get("Size")) ?? 0, maxSignedNum + 1);
+  const rootNum = refNum(signedTrailer.get("Root"));
+  const infoNum = refNum(signedTrailer.get("Info"));
+  if (rootNum === null) return "post_signature_update_unrecognised";
+  // /Prev of the first appended section must be the signed revision's startxref.
+  let expectedPrev = Number(signedStartxref[1]);
 
   let i = 0;
   let sections = 0;
@@ -319,9 +343,9 @@ export function checkPostSignatureUpdate(signedPart: string, tail: string): stri
         if (tail.startsWith("\r\n", j)) j += 2;
         else if (tail[j] === "\n") j += 1;
         else return "post_signature_update_unrecognised";
-        const len = dictKeysAt(value, 0).keys.includes("Length") ? /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(value) : null;
-        if (!len) return "post_signature_stream_without_direct_length";
-        j += Number(len[1]);
+        const len = intVal(dictMap(value).get("Length"));
+        if (len === null) return "post_signature_stream_without_direct_length";
+        j += len;
         j = skipWs(tail, j);
         if (!tail.startsWith("endstream", j)) return "post_signature_stream_length_mismatch";
         j = skipWs(tail, j + 9);
@@ -353,12 +377,14 @@ export function checkPostSignatureUpdate(signedPart: string, tail: string): stri
     // ---- trailer
     if (!tail.startsWith("trailer", i)) return "post_signature_update_unrecognised";
     const tStart = skipWs(tail, i + 7);
-    const { keys, end: tEnd } = dictKeysAt(tail, tStart);
+    const { entries: tEntries, end: tEnd } = dictEntriesAt(tail, tStart);
+    const keys = tEntries.map(([k]) => k);
     if (keys.some((k) => !TRAILER_KEYS.has(k)) || new Set(keys).size !== keys.length) return "post_signature_trailer_key_not_allowed";
-    const trailer = tail.slice(tStart, tEnd);
-    if (/\/Root\s+(\d+)\s+\d+\s+R/.exec(trailer)?.[1] !== signedRoot) return "post_signature_root_changed";
-    const tInfo = /\/Info\s+(\d+)\s+\d+\s+R/.exec(trailer)?.[1];
-    if (tInfo !== signedInfo) return "post_signature_info_changed";
+    const trailer = new Map(tEntries);
+    if (refNum(trailer.get("Root")) !== rootNum) return "post_signature_root_changed";
+    if (refNum(trailer.get("Info")) !== infoNum || (infoNum === null && trailer.has("Info"))) return "post_signature_info_changed";
+    if (intVal(trailer.get("Prev")) !== expectedPrev) return "post_signature_prev_mismatch";
+    expectedPrev = base + xrefAt;
     const sx = /^\s*startxref\s+(\d+)\s+%%EOF[ \t]*(\r\n|\r|\n|$)/.exec(tail.slice(tEnd, tEnd + 64));
     if (!sx || Number(sx[1]) !== base + xrefAt) return "post_signature_startxref_mismatch";
     i = tEnd + sx[0].length;
@@ -382,17 +408,32 @@ export function checkPostSignatureUpdate(signedPart: string, tail: string): stri
     // ---- object contents
     for (const o of objs) {
       if (o.num === rootNum) {
+        // Catalog: same top-level entries as the signed catalog, plus only /DSS pointing at a NEW object.
         const before = signedDefs.get(rootNum);
         if (!before || o.isStream) return "post_signature_catalog_changed";
-        if (normaliseDict(o.value.replace(/\/DSS\s+\d+\s+\d+\s+R/, "")) !== normaliseDict(before)) return "post_signature_catalog_changed";
+        const now = dictMap(o.value);
+        const was = dictMap(before.trim());
+        const dss = refNum(now.get("DSS"));
+        if (was.has("DSS") || (now.has("DSS") && (dss === null || dss < signedSize))) return "post_signature_catalog_changed";
+        now.delete("DSS");
+        if (now.size !== was.size || [...now].some(([k, v]) => !was.has(k) || normaliseDict(was.get(k)!) !== normaliseDict(v))) return "post_signature_catalog_changed";
       } else if (o.num === infoNum) {
-        if (o.isStream || namesIn(o.value).some((k) => !INFO_KEYS.has(k))) return "post_signature_info_changed";
+        const sc = scanValue(o.value);
+        if (o.isStream || sc.refs.length > 0 || sc.names.some((k) => !INFO_KEYS.has(k))) return "post_signature_info_changed";
       } else if (o.num < signedSize) {
         return "post_signature_object_redefined";
-      } else if (o.isStream) {
-        if (namesIn(o.value).some((k) => !DSS_STREAM_KEYS.has(k))) return "post_signature_non_dss_object";
-      } else if (namesIn(o.value).some((k) => !DSS_NAMES.has(k) && !/^[0-9A-F]{40}$/.test(k))) {
-        return "post_signature_non_dss_object";
+      } else {
+        const sc = scanValue(o.value);
+        if (o.isStream ? sc.names.some((k) => !DSS_STREAM_KEYS.has(k)) : sc.names.some((k) => !DSS_NAMES.has(k) && !/^[0-9A-F]{40}$/.test(k))) return "post_signature_non_dss_object";
+        if (o.isStream) {
+          // A DSS stream dictionary is exactly /Length <int> and optionally /Filter /FlateDecode.
+          const d = dictMap(o.value);
+          const filter = d.get("Filter");
+          if ([...d.keys()].some((k) => k !== "Length" && k !== "Filter")) return "post_signature_non_dss_object";
+          if (filter !== undefined && !/^(\/FlateDecode|\[\s*\/FlateDecode\s*\])$/.test(filter.trim())) return "post_signature_non_dss_object";
+        }
+        // DSS / Certs / OCSPs / CRLs / VRI may only reference objects added by the update.
+        if (sc.refs.some((r) => r < signedSize)) return "post_signature_dss_references_signed_object";
       }
     }
   }
