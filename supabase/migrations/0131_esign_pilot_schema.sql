@@ -267,6 +267,9 @@ begin
       raise exception 'esign_requests: lifecycle columns must be empty at claim';
     end if;
     if new.expires_at <= now() then raise exception 'esign_requests: expires_at must be in the future'; end if;
+    if not exists (select 1 from cin7_instances where id = new.cin7_instance_id and org_id = new.org_id) then
+      raise exception 'esign_requests: the Cin7 instance does not belong to this organisation';
+    end if;
     new.created_at := now();
     new.updated_at := now();
     return new;
@@ -284,17 +287,18 @@ begin
     raise exception 'esign_requests: immutable column changed (state %)', old.state;
   end if;
 
+  -- lifecycle timestamps are stamped only by this trigger
+  if new.sent_at is distinct from old.sent_at or new.completed_at is distinct from old.completed_at
+     or new.terminal_at is distinct from old.terminal_at then
+    raise exception 'esign_requests: lifecycle timestamps are set by the database';
+  end if;
+
   -- set-once columns
   if old.provider_envelope_id is not null and new.provider_envelope_id is distinct from old.provider_envelope_id then
     raise exception 'esign_requests: provider_envelope_id is set once';
   end if;
   if old.provider_signer_id is not null and new.provider_signer_id is distinct from old.provider_signer_id then
     raise exception 'esign_requests: provider_signer_id is set once';
-  end if;
-  if (old.sent_at is not null and new.sent_at is distinct from old.sent_at)
-     or (old.completed_at is not null and new.completed_at is distinct from old.completed_at)
-     or (old.terminal_at is not null and new.terminal_at is distinct from old.terminal_at) then
-    raise exception 'esign_requests: lifecycle timestamps are set once';
   end if;
   if old.late_completion_flag and not new.late_completion_flag then
     raise exception 'esign_requests: late_completion_flag cannot be cleared';
@@ -312,6 +316,9 @@ begin
       raise exception 'esign_requests: transition % -> % is not allowed', old.state, new.state;
     end if;
     if old.state = 'create_unconfirmed' and new.state = 'send_failed' then
+      if exists (select 1 from esign_create_lookups where request_id = old.id and outcome in ('one','many')) then
+        raise exception 'esign_requests: an envelope was found for this request, so it cannot become send_failed';
+      end if;
       select count(*), max(looked_up_at) - min(looked_up_at) into n_none, span
         from esign_create_lookups where request_id = old.id and outcome = 'none';
       if n_none < 3 or span < interval '30 minutes' then
@@ -404,6 +411,8 @@ begin
     raise exception 'esign_review_notes: only needs_review requests take review notes';
   elsif tg_table_name = 'esign_create_lookups' and st not in ('create_unconfirmed','send_failed') then
     raise exception 'esign_create_lookups: only create_unconfirmed or send_failed requests are looked up';
+  elsif tg_table_name = 'esign_create_lookups' then
+    new.looked_up_at := now();   -- the reconciliation window is measured by the database clock only
   elsif tg_table_name = 'esign_signing_tokens' and (st not in ('sent','viewed') or env is null) then
     raise exception 'esign_signing_tokens: tokens are issued only for adopted envelopes (sent/viewed)';
   end if;
@@ -442,12 +451,16 @@ declare mode text; days integer; until timestamptz;
 begin
   if new.kind not in ('signed_pdf','audit_log') then return new; end if;
   select provider_mode into mode from esign_requests where id = new.request_id;
+  if not exists (select 1 from esign_retention_policy where id) then
+    raise exception 'esign_documents: the retention policy row is missing';
+  end if;
   if mode = 'test' then
     select now() + make_interval(days => test_mode_days) into until from esign_retention_policy where id;
   else
     select live_mode_days into days from esign_retention_policy where id;
     until := case when days is null then 'infinity'::timestamptz else now() + make_interval(days => days) end;
   end if;
+  -- A later evidence object restarts a released hold on purpose: new evidence is retained again.
   update esign_requests
      set evidence_retain_until = greatest(coalesce(evidence_retain_until, '-infinity'::timestamptz), until)
    where id = new.request_id;
@@ -535,6 +548,7 @@ returns boolean language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
   if p_ttl_seconds < 1 or p_ttl_seconds > 900 then raise exception 'esign_take_reconcile_lease: ttl out of range'; end if;
+  if p_holder is null or length(btrim(p_holder)) = 0 then raise exception 'esign_take_reconcile_lease: a holder is required'; end if;
   update esign_reconcile_lease
      set holder = p_holder, expires_at = now() + make_interval(secs => p_ttl_seconds)
    where id and (holder is null or expires_at is null or expires_at <= now() or holder = p_holder);
@@ -610,10 +624,15 @@ begin
                            'esign_reconcile_lease'] loop
     execute format('revoke all on table %I from public, anon, authenticated', t);
     execute format('grant select, insert, update, delete on table %I to service_role', t);
+    -- TRUNCATE would skip the row triggers that enforce holds and insert-only rules.
+    execute format('revoke truncate, trigger, references on table %I from service_role', t);
   end loop;
+  -- The policy row is a singleton: it may be updated, never removed or duplicated.
+  revoke insert, delete on table esign_retention_policy from service_role;
+  -- Hold audit rows are written only by esign_release_hold / esign_set_legal_hold (security definer).
+  revoke insert, update, delete on table esign_hold_events from service_role;
   -- Org members may read their own org's request-level rows (no infrastructure, token or event tables).
-  foreach t in array array['esign_org_settings','esign_requests','esign_documents','esign_review_notes',
-                           'esign_create_lookups'] loop
+  foreach t in array array['esign_org_settings','esign_requests','esign_documents','esign_review_notes'] loop
     execute format('grant select on table %I to authenticated', t);
     execute format('create policy %I on %I for select to authenticated using (is_org_member(org_id))',
                    t || '_member_read', t);

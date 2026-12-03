@@ -10,6 +10,9 @@ export interface DeleteOrgResult {
 /** PostgREST "function not found": the e-sign migration is not applied, so no e-sign rows can exist. */
 const FUNCTION_NOT_FOUND = "PGRST202";
 const ESIGN_BUCKET = "esign-documents";
+/** HINT raised by the 0131 delete guards when a retention hold blocks a delete. */
+const RETENTION_HINT = "esign_retention_hold";
+const PAGE = 100;
 
 type RetentionBlocker = { request_id: string; evidence_retain_until: string | null; legal_hold: boolean };
 
@@ -39,12 +42,21 @@ async function esignRetentionRefusal(db: SupabaseClient, orgId: string): Promise
  *  found later by esign_orphan_storage_objects(); an unknown bucket (migration not applied) is ignored. */
 async function removeEsignObjects(db: SupabaseClient, orgId: string): Promise<void> {
   const bucket = db.storage.from(ESIGN_BUCKET);
-  const { data: folders } = await bucket.list(orgId, { limit: 1000 });
-  for (const folder of folders ?? []) {
-    const prefix = `${orgId}/${folder.name}`;
-    const { data: files } = await bucket.list(prefix, { limit: 100 });
-    if (files && files.length > 0) await bucket.remove(files.map((f) => `${prefix}/${f.name}`));
+  let failed = 0;
+  for (let offset = 0; ; offset += PAGE) {
+    const { data: folders, error } = await bucket.list(orgId, { limit: PAGE, offset });
+    if (error || !folders || folders.length === 0) break;
+    for (const folder of folders) {
+      const prefix = `${orgId}/${folder.name}`;
+      const { data: files } = await bucket.list(prefix, { limit: PAGE });
+      if (!files || files.length === 0) continue;
+      const { error: rmError } = await bucket.remove(files.map((f) => `${prefix}/${f.name}`));
+      if (rmError) failed += files.length;
+    }
+    if (folders.length < PAGE) break;
   }
+  // Count only: no paths, names or ids in logs. Leftovers are listed by esign_orphan_storage_objects().
+  if (failed > 0) console.warn(`[delete-organization] ${failed} e-sign object(s) not removed; left for the orphan sweep`);
 }
 
 /**
@@ -79,7 +91,11 @@ export async function deleteOrganizationById(db: SupabaseClient, orgId: string):
     }
 
     const { error } = await db.from("organizations").delete().eq("id", orgId);
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      // Database backstop: evidence stored after the pre-check still blocks the delete (0131).
+      if (error.hint === RETENTION_HINT) return { ok: false, retained: true, error: "Signed e-sign evidence is retained, so nothing was deleted." };
+      return { ok: false, error: error.message };
+    }
 
     try {
       await removeEsignObjects(db, orgId);

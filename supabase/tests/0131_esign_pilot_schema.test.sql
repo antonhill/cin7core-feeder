@@ -97,7 +97,8 @@ begin
   perform pg_temp.expect_error(format($q$insert into esign_requests (org_id, cin7_instance_id, sale_id, order_number, provider, provider_mode, recipient_email, recipient_source, pdf_source, snapshot, commercial_sha256, original_pdf_sha256, matcher_report, expires_at, created_by, legal_hold) values (%L,%L,'x','SO-x','docuseal','test','a@b.cd','manual','cin7_attachment','{}',repeat('a',64),repeat('b',64),'{}',now()+interval '1 day',%L,true)$q$, oA, iA, oA), 'insert with legal hold', 'lifecycle columns');
   perform pg_temp.expect_error(format($q$insert into esign_requests (org_id, cin7_instance_id, sale_id, order_number, provider, provider_mode, recipient_email, recipient_source, pdf_source, snapshot, commercial_sha256, original_pdf_sha256, matcher_report, expires_at, created_by) values (%L,%L,'x','SO-x','docuseal','test','a@b.cd','manual','upload','{}',repeat('a',64),repeat('b',64),'{}',now()+interval '1 day',%L)$q$, oA, iA, oA), 'upload without reason');
   perform pg_temp.expect_error(format($q$insert into esign_requests (org_id, cin7_instance_id, sale_id, order_number, provider, provider_mode, recipient_email, recipient_source, pdf_source, snapshot, commercial_sha256, original_pdf_sha256, matcher_report, expires_at, created_by) values (%L,%L,'x','SO-x','docuseal','test','a@b.cd','manual','cin7_attachment','{}',repeat('A',64),repeat('b',64),'{}',now()+interval '1 day',%L)$q$, oA, iA, oA), 'uppercase hash');
-  -- instance of org B under org A: allowed by FK but must never be readable cross-org (checked in 3)
+  -- org B's Cin7 instance under an org A request is refused (it would block org B's deletion)
+  perform pg_temp.expect_error(format('select pg_temp.req(%L::uuid, %L::uuid, %L)', oA, iB, 'sale-x'), 'cross-org instance', 'does not belong');
 
   -- one active request per (org, instance, sale)
   perform pg_temp.expect_error(format('select pg_temp.req(%L::uuid, %L::uuid, %L)', oA, iA, 'sale-1'), 'second active request for same sale', 'esign_requests_one_active_per_sale');
@@ -145,17 +146,20 @@ begin
   insert into ids values ('r4', r4);
   update esign_requests set state = 'create_unconfirmed' where id = r4;
   perform pg_temp.expect_error(format('update esign_requests set state = %L where id = %L', 'send_failed', r4), 'send_failed with no lookups', 'at least 3');
+  -- caller-supplied times are ignored: the database clock stamps every lookup
   insert into esign_create_lookups (org_id, request_id, looked_up_at, match_count, outcome) values
-    (oA, r4, now() - interval '20 minutes', 0, 'none'), (oA, r4, now() - interval '10 minutes', 0, 'none'), (oA, r4, now(), 0, 'none');
-  perform pg_temp.expect_error(format('update esign_requests set state = %L where id = %L', 'send_failed', r4), 'send_failed spanning 20 minutes', 'at least 3');
-  insert into esign_create_lookups (org_id, request_id, looked_up_at, match_count, outcome) values (oA, r4, now() - interval '5 minutes', 0, 'error');
+    (oA, r4, now() - interval '2 hours', 0, 'none'), (oA, r4, now() - interval '1 hour', 0, 'none'), (oA, r4, now(), 0, 'none');
+  if exists (select 1 from esign_create_lookups where request_id = r4 and looked_up_at <> now()) then
+    raise exception 'backdated looked_up_at was accepted';
+  end if;
+  perform pg_temp.expect_error(format('update esign_requests set state = %L where id = %L', 'send_failed', r4), 'send_failed with backdated lookups', 'at least 3');
+  insert into esign_create_lookups (org_id, request_id, match_count, outcome) values (oA, r4, 0, 'error');
   perform pg_temp.expect_error(format('update esign_requests set state = %L where id = %L', 'send_failed', r4), 'errors do not count', 'at least 3');
-  insert into esign_create_lookups (org_id, request_id, looked_up_at, match_count, outcome) values (oA, r4, now() - interval '31 minutes', 0, 'none');
-  update esign_requests set state = 'send_failed' where id = r4;
-  perform pg_temp.expect_error(format('insert into esign_create_lookups (org_id, request_id, match_count, outcome) values (%L, %L, 1, %L)', oA, r1, 'one'), 'lookup on accepted request', 'only create_unconfirmed');
+  perform pg_temp.expect_error(format('update esign_requests set sent_at = now() - interval %L where id = %L', '1 day', r4), 'caller-set timestamp', 'set by the database');
   perform pg_temp.expect_error(format('insert into esign_create_lookups (org_id, request_id, match_count, outcome) values (%L, %L, 0, %L)', oA, r4, 'one'), 'lookup outcome/count mismatch');
   perform pg_temp.expect_error(format('update esign_create_lookups set match_count = 5 where request_id = %L', r4), 'lookup update', 'insert-only');
   perform pg_temp.expect_error(format('delete from esign_create_lookups where request_id = %L', r4), 'lookup delete', 'deleted only with');
+  perform pg_temp.expect_error(format('insert into esign_create_lookups (org_id, request_id, match_count, outcome) values (%L, %L, 1, %L)', oA, r1, 'one'), 'lookup on accepted request', 'only create_unconfirmed');
 
   -- review notes only for needs_review
   insert into esign_review_notes (org_id, request_id, author_id, note) values (oA, r3, '00000000-0000-0000-0000-0000000131b1', 'Checked with customer');
@@ -167,6 +171,49 @@ begin
   update esign_requests set state = 'sent', provider_envelope_id = 'env-B' where id = rB;
 end $$;
 reset role;
+
+-- Simulate the passage of 30 minutes (test owner only): one lookup stamped 31 minutes ago.
+alter table esign_create_lookups disable trigger esign_create_lookups_insert_trg;
+insert into esign_create_lookups (org_id, request_id, looked_up_at, match_count, outcome)
+  select org_id, id, now() - interval '31 minutes', 0, 'none' from esign_requests where id = (select v from ids where k = 'r4');
+alter table esign_create_lookups enable trigger esign_create_lookups_insert_trg;
+
+do $$
+declare oA uuid := '00000000-0000-0000-0000-0000000131a1'; iA uuid := '00000000-0000-0000-0000-0000000131c1';
+  r4 uuid := (select v from ids where k = 'r4'); r7 uuid;
+begin
+  perform pg_temp.act_as_service();
+  update esign_requests set state = 'send_failed' where id = r4;
+  if (select state from esign_requests where id = r4) <> 'send_failed' then raise exception 'send_failed after the full window failed'; end if;
+  -- a lookup that found an envelope forbids send_failed, whatever the window
+  r7 := pg_temp.req(oA, iA, 'sale-7');
+  update esign_requests set state = 'create_unconfirmed' where id = r7;
+  insert into esign_create_lookups (org_id, request_id, match_count, outcome) values (oA, r7, 1, 'one');
+  perform pg_temp.expect_error(format('update esign_requests set state = %L where id = %L', 'send_failed', r7), 'send_failed after a match', 'envelope was found');
+  -- service role cannot bypass row triggers, forge hold audit, or remove the policy row
+  perform pg_temp.expect_error('truncate esign_documents', 'service truncate', 'permission denied');
+  perform pg_temp.expect_error(format('insert into esign_hold_events (org_id, request_id, action, reason, actor_id) values (%L, %L, %L, %L, %L)', oA, r7, 'release', 'forged', oA), 'service forges hold audit', 'permission denied');
+  perform pg_temp.expect_error('delete from esign_retention_policy', 'service deletes policy', 'permission denied');
+  perform pg_temp.expect_error('insert into esign_retention_policy (id, test_mode_days) values (true, 0)', 'service inserts policy', 'permission denied');
+  perform pg_temp.expect_error('select esign_take_reconcile_lease(null, 60)', 'null lease holder', 'holder is required');
+  insert into esign_org_settings (org_id, enabled) values (oA, true);
+end $$;
+reset role;
+
+-- A missing policy row refuses evidence instead of silently skipping the hold (owner, rolled back).
+do $$
+declare msg text; r3 uuid := (select v from ids where k = 'r3');
+begin
+  begin
+    delete from esign_retention_policy;
+    perform pg_temp.doc('00000000-0000-0000-0000-0000000131a1', r3, 'audit_log');
+    raise exception 'EXPECTED missing policy to refuse evidence';
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    if position('retention policy row is missing' in msg) = 0 then raise exception 'missing policy: %', msg; end if;
+  end;
+  if not exists (select 1 from esign_retention_policy) then raise exception 'policy row not restored'; end if;
+end $$;
 
 -- ── 2. Tokens, documents, composite org FK, holds ─────────────────────────────────────────────
 do $$
@@ -234,7 +281,10 @@ begin
   if (select evidence_retain_until from esign_requests where id = r6) is not null then raise exception 'release did not clear the hold'; end if;
   select count(*) into n from esign_hold_events where request_id = r6 and action = 'release' and previous_retain_until = 'infinity';
   if n <> 1 then raise exception 'release must be audited'; end if;
-  perform pg_temp.expect_error(format('update esign_hold_events set reason = %L where request_id = %L', 'edited', r6), 'hold event edit', 'insert-only');
+  perform pg_temp.expect_error(format('update esign_hold_events set reason = %L where request_id = %L', 'edited', r6), 'hold event edit', 'permission denied');
+  -- new evidence after a release restarts the hold (documented behaviour)
+  perform pg_temp.doc(oA, r6, 'signed_pdf');
+  if (select evidence_retain_until from esign_requests where id = r6) <> 'infinity'::timestamptz then raise exception 'new evidence must restart the hold'; end if;
 
   perform esign_set_legal_hold(r6, true, 'Dispute raised by customer', '00000000-0000-0000-0000-0000000131b1');
   if not (select legal_hold from esign_requests where id = r6) then raise exception 'legal hold not set'; end if;
@@ -258,7 +308,8 @@ begin
   select count(*) into n from esign_documents where org_id = oA;
   if n < 3 then raise exception 'member A should see its own document rows, got %', n; end if;
   select count(*) into n from esign_review_notes; if n <> 1 then raise exception 'member A review notes %', n; end if;
-  select count(*) into n from esign_create_lookups where org_id <> oA; if n <> 0 then raise exception 'foreign lookups visible'; end if;
+  perform pg_temp.expect_error('select 1 from esign_create_lookups', 'member reads lookups', 'permission denied');
+  select count(*) into n from esign_org_settings; if n <> 1 then raise exception 'member A should see its own settings row, got %', n; end if;
 
   -- no member writes anywhere
   perform pg_temp.expect_error(format('update esign_requests set late_completion_flag = true where id = %L', r1), 'member update', 'permission denied');
@@ -293,19 +344,45 @@ begin
   select count(*) into n from esign_requests where org_id <> oB; if n <> 0 then raise exception 'member B sees foreign rows'; end if;
   select count(*) into n from esign_documents; if n <> 0 then raise exception 'member B sees A documents'; end if;
   select count(*) into n from esign_review_notes; if n <> 0 then raise exception 'member B sees A review notes'; end if;
+  select count(*) into n from esign_org_settings; if n <> 0 then raise exception 'member B sees A settings'; end if;
+  perform pg_temp.expect_error('select 1 from esign_create_lookups', 'member B reads lookups', 'permission denied');
 end $$;
 reset role;
 
 do $$
+declare t text;
 begin
   perform pg_temp.act_as_anon();
-  perform pg_temp.expect_error('select 1 from esign_requests', 'anon reads requests', 'permission denied');
-  perform pg_temp.expect_error('select 1 from esign_documents', 'anon reads documents', 'permission denied');
-  perform pg_temp.expect_error('select 1 from esign_org_settings', 'anon reads settings', 'permission denied');
-  perform pg_temp.expect_error('select 1 from esign_signing_tokens', 'anon reads tokens', 'permission denied');
+  for t in select tablename from pg_tables where schemaname = 'public' and tablename like 'esign\_%' loop
+    perform pg_temp.expect_error(format('select 1 from %I', t), 'anon reads ' || t, 'permission denied');
+  end loop;
   perform pg_temp.expect_error('select * from esign_org_retention_blockers(''00000000-0000-0000-0000-0000000131a1'')', 'anon blockers()', 'permission denied');
 end $$;
 reset role;
+
+-- Catalog: no esign function or table is reachable by anon/authenticated beyond the 4 member-read tables.
+do $$
+declare n integer; bad text;
+begin
+  select string_agg(p.proname, ',') into bad from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+   where ns.nspname = 'public' and p.proname like 'esign\_%'
+     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
+  if bad is not null then raise exception 'esign functions executable by anon/authenticated: %', bad; end if;
+  select count(*) into n from pg_tables where schemaname = 'public' and tablename like 'esign\_%';
+  if n <> 13 then raise exception 'expected 13 esign tables, found %', n; end if;
+  select count(*) into n from pg_tables where schemaname = 'public' and tablename like 'esign\_%' and not rowsecurity;
+  if n <> 0 then raise exception '% esign tables without RLS', n; end if;
+  select string_agg(tablename, ',' order by tablename) into bad from pg_tables where schemaname = 'public' and tablename like 'esign\_%'
+     and (has_table_privilege('anon', 'public.' || tablename, 'select,insert,update,delete,truncate')
+       or has_table_privilege('authenticated', 'public.' || tablename, 'insert,update,delete,truncate'));
+  if bad is not null then raise exception 'browser roles can write esign tables: %', bad; end if;
+  select string_agg(tablename, ',' order by tablename) into bad from pg_tables where schemaname = 'public' and tablename like 'esign\_%'
+     and has_table_privilege('authenticated', 'public.' || tablename, 'select');
+  if bad <> 'esign_documents,esign_org_settings,esign_requests,esign_review_notes' then raise exception 'member-readable esign tables: %', bad; end if;
+  select string_agg(tablename, ',' order by tablename) into bad from pg_tables where schemaname = 'public' and tablename like 'esign\_%'
+     and has_table_privilege('service_role', 'public.' || tablename, 'truncate');
+  if bad is not null then raise exception 'service_role can truncate: %', bad; end if;
+end $$;
 
 -- An authenticated user with no membership sees nothing.
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000131b9');

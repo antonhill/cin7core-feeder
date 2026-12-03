@@ -9,6 +9,7 @@ function fakeDb(opts: {
   rpc?: RpcResult;
   logos?: string[];
   deleteError?: string;
+  deleteHint?: string;
   esign?: Record<string, string[]>; // request folder -> file names
   esignListThrows?: boolean;
 }) {
@@ -20,7 +21,8 @@ function fakeDb(opts: {
     },
     storage: {
       from: (bucket: string) => ({
-        list: async (prefix: string) => {
+        list: async (prefix: string, o?: { offset?: number }) => {
+          if ((o?.offset ?? 0) > 0) return { data: [], error: null };
           calls.push(`list:${bucket}:${prefix}`);
           if (bucket === "org-logos") return { data: (opts.logos ?? []).map((name) => ({ name })), error: null };
           if (opts.esignListThrows) throw new Error("bucket not found");
@@ -38,7 +40,7 @@ function fakeDb(opts: {
       delete: () => ({
         eq: async (col: string, val: string) => {
           calls.push(`delete:${table}:${col}=${val}`);
-          return { error: opts.deleteError ? { message: opts.deleteError } : null };
+          return { error: opts.deleteError ? { message: opts.deleteError, hint: opts.deleteHint } : null };
         },
       }),
     }),
@@ -106,5 +108,10 @@ describe("deleteOrganizationById — e-sign retention", () => {
   it("still reports success when e-sign object removal fails (orphans are swept later)", async () => {
     const { db } = fakeDb({ esignListThrows: true });
     await expect(deleteOrganizationById(db, ORG)).resolves.toEqual({ ok: true });
+  });
+
+  it("reports the database backstop's retention refusal as retained (hold started after the pre-check)", async () => {
+    const { db } = fakeDb({ deleteError: "esign_requests: signed e-sign evidence is retained until 2027-01-02", deleteHint: "esign_retention_hold" });
+    await expect(deleteOrganizationById(db, ORG)).resolves.toEqual({ ok: false, retained: true, error: "Signed e-sign evidence is retained, so nothing was deleted." });
   });
 });
