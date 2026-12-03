@@ -67,7 +67,7 @@ Owner-approved on 2026-12-03 ("Sandbox pilot authorisation"). Numbering matches 
 | Framework version | `next` pinned at 16.4.3 (`package.json`); the main checkout's `node_modules` is stale at 16.3.0 | Framework claims in this record are re-verified against the 16.4.3 docs in the PR that relies on them |
 | Email sending | `sendEmail` in `src/lib/email/resend.ts:26` | PR4 reuses it; production email stays OFF |
 | Only storage bucket is the public `org-logos` | — | PR3 adds a new **private** bucket |
-| Migrations on `main` end at `0125`; `0126`–`0129` are in use on in-flight branches | `supabase/migrations/` across `origin/*` | PR3's number must be **reserved by the migration-stream owner** (CLAUDE.md principle 11) |
+| Migrations on `main` end at `0125`; `0126`–`0130` are in use on NewQuip branches and applied to the hosted project | `supabase/migrations/` across `origin/*` | PR3's number must be **reserved by the migration-stream owner** (CLAUDE.md principle 11) |
 
 ### 3.2 DocuSeal behaviour observed in Phase 0 (test mode, 2–3 Dec 2026)
 
@@ -559,12 +559,51 @@ therefore follows the existing precedent of `SOLUTION_BUILDER_MODULE` and `DIAGN
   cannot; an org with `enabled = false` cannot; changing `disabled_modules` does not reveal it;
   home tiles, tour, member picker and admin toggles never list it.
 
-**Retention and deletion.** Evidence must not be destroyed silently. Proposed: evidence rows
-use `ON DELETE RESTRICT` against the org, so organisation deletion
-(`src/lib/delete-organization.ts`) and the `delete-expired-trials` cron fail for an org that
-has e-sign evidence. This changes the behaviour of a shared deletion path, so it is an **owner
-decision (O10)** before PR3; the retention period itself is a production-gate item. Sandbox data is removed with the
-reviewed rollback script.
+**Retention and deletion (O10, owner decision 2026-12-03: retention-aware).** Signed evidence
+is protected by a time-bound **retention hold**, not by blocking organisation deletion
+outright, so normal organisation deletion and expired-trial cleanup keep working.
+
+- **Hold columns** on `esign_requests`: `evidence_retain_until` (timestamptz, null = no hold)
+  and `legal_hold` (boolean, default false). The trigger allows `evidence_retain_until` to go
+  from null to a value, or later, but never earlier; only the release function (below) shortens it.
+- **When a hold starts.** The first time a signed PDF or audit log is stored for a request, the
+  hold is set from the singleton `esign_retention_policy` row (written only by migration or the
+  service role): **test-mode** evidence (every pilot row) → stored time + **30 days**;
+  **live-mode** evidence → `'infinity'` until the owner sets the production retention period
+  (production gate). Requests that never produced provider evidence (`send_failed`, `expired`,
+  `archived` before signing, and so on) carry no hold, so their rows and original PDFs go with the org as
+  normal.
+- **Database backstop.** `esign_requests` and `esign_documents` delete triggers refuse a delete
+  while `legal_hold` is true or `evidence_retain_until > now()`. Organisation deletion
+  cascades through `esign_requests`, so a held row makes the whole `DELETE FROM organizations`
+  statement fail and roll back: the database is never left half-deleted. `esign_documents`
+  remains insert-only for direct statements: following the existing append-only precedent
+  (`0107` `project_append_only_guard`, `0129` `org_member_module_audit_append_only`), a delete is
+  accepted only when the parent `organizations` row no longer exists (that is, inside the
+  organisation-deletion cascade) **and** the parent request holds no hold.
+- **Pre-check before any side effect.** `deleteOrganizationById` first calls a read-only,
+  service-role-only `esign_org_retention_blockers(org_id)` and, if anything is held, returns
+  `{ ok: false, retained: true, error: "Signed e-sign evidence is retained until <date>" }`
+  **before** it touches `org-logos`. Every org without e-sign rows (every org today) takes
+  exactly the current path.
+- **Expired-trial cron** already records a result per org and carries on. A held org is
+  reported as `skipped_retention`, other orgs are deleted as before, and the held org is deleted
+  on the first daily run after its hold lapses (at most 30 days for pilot data, versus the
+  14-day trial grace).
+- **Storage.** After the database delete succeeds, `deleteOrganizationById` removes
+  `esign-documents/{org_id}/…` (best effort, like logos) and logs only a count of failures. A
+  service-role orphan sweep (PR3 function, run from the reconciliation path) removes objects
+  whose request row no longer exists. No anon or authenticated delete policy exists on the
+  bucket.
+- **Releasing a hold early** (a legal request, or data stored in error) is a Spark super-admin
+  action with AAL2, a recorded reason and an audit row (PR8). It only shortens or clears the
+  hold; deletion then follows the normal path. Org admins cannot change holds, and
+  `legal_hold` can only be set or cleared by the same super-admin action.
+- **Tests (PR3):** an org with no e-sign rows deletes exactly as before; a held org is refused
+  by the pre-check before any logo is removed; a held org deleted with direct SQL rolls back
+  completely; a lapsed hold cascades and removes storage; the cron skips a held org and still
+  deletes the others; `legal_hold` blocks regardless of date; the hold cannot be shortened by an
+  ordinary update; direct deletes of `esign_documents` are refused.
 
 PR3 is applied **only to an isolated Supabase branch database** until the owner approves
 anything further.
@@ -805,7 +844,7 @@ a provider.
 | # | Item | Blocks | Owner |
 |---|---|---|---|
 | O1 | **How to detect a DocuSeal test-mode key.** Phase 0 did not establish a mechanism. PR1 must find a verifiable signal (for example a documented account or mode field). If none exists, the guard falls back to Preview-only secret scoping plus a recorded owner attestation, and the design is amended to say so. Not claimed until verified | PR4 sandbox guard | PR1 (engineering) |
-| O2 | Migration number for PR3 | PR3 | Migration-stream owner |
+| O2 | Migration number for PR3. `origin/main` ends at `0125`; `0126`–`0129` are used on NewQuip branches (PR #302). `0130` is taken (NewQuip `0130_newquip_approved_quote_billing_address_refresh`, already applied to the hosted project). The NewQuip stream plans nothing beyond `0130` and proposed **`0131`, provisional**: the NewQuip session cannot reserve numbers, so `0131` is used for PR3 unless the owner names another | PR3 | Migration-stream owner |
 | O3 | Spark-owned sandbox quote template (fictitious letterhead) in Spark Demo | PR4 (anything uploaded to DocuSeal) | Owner |
 | O4 | Sandbox recipient allowlist | PR4 | Owner |
 | O5 | Wrong 2FA code rejection not evidenced by the API | G3 | PR5 re-test |
@@ -813,12 +852,12 @@ a provider.
 | O7 | Exact DocuSeal origins for the signing app's CSP | PR5 | PR5 (observed, not assumed) |
 | O8 | Signer-verification policy for production (email OTP, SMS OTP with South Africa delivery unconfirmed, or other) | Production gate | Owner |
 | O9 | POPIA operator agreement, cross-border transfer basis, DocuSeal Pro terms, licensing | Production gate | Owner |
-| O10 | Evidence vs organisation deletion: `ON DELETE RESTRICT` (blocks org deletion and trial cleanup for orgs with evidence) or another rule; retention period. If RESTRICT: the evidence check must run **before** any side effect in `src/lib/delete-organization.ts` (it deletes `org-logos` objects first), or deletion leaves a half-deleted org | PR3 (rule); production (period) | Owner |
+| O10 | **Rule decided (owner, 2026-12-03): retention-aware hold (§7)** — time-bound hold on requests with provider evidence (test mode 30 days; live mode indefinite until set), database backstop, pre-check before any deletion side effect, cron skips held orgs. **Still open:** the production retention period | Production (period) | Owner |
 | O11 | Option A **approved** as direction. Still open: approval to create the signing app's Vercel project and its domain (a different registrable domain from Toolbox, SA-1) | PR5 deployment | Owner (infrastructure) |
 | O12 | How sandbox signers reach the signing app's own (possibly protected) Preview, and how two callers reach the protected Toolbox Preview: DocuSeal webhooks and the **signing app's server calling the internal API**. Options: protection off for the pilot branch, or bypass tokens handled as secrets (§9.4, SA-1) | PR5, PR6 live runs | Owner |
 | O13 | DocuSeal account-level settings that apply to every tenant (signer completion/copy emails, retention, decline) reviewed and recorded | PR1 | PR1 (engineering), owner confirms |
 | O14 | Whether DocuSeal's **automatic** webhook retries carry a fresh timestamp (the manual Resend does) | PR6 | PR6 (engineering) |
-| O15 | The API reliably exposes a 2FA-passed event with a timestamp on every signer completion. If not, acceptance condition 2 cannot be met and the design is amended, not relaxed | G1 | PR1 (engineering) |
+| O15 | **Resolved 2026-12-03 (§16.1).** The API exposes a 2FA-passed event with a timestamp on a browser-signed completion | — | — |
 | O16 | The Spark Demo org is on a write-allowed plan (`requireModuleWrite` also checks `writeAllowedFor`, `src/lib/authorization.ts:108-119`) | PR4 live run | PR4 (engineering) |
 | O17 | Scheduler for the signed reconcile route at the production gate (Vercel cron cannot sign; e.g. Supabase `pg_cron` + `pg_net` with Vault, or a scheduled GitHub Actions workflow) | Production gate | Owner |
 | O18 | Whether PDFs with letterhead hyperlinks may be accepted (currently refused as annotations with URI actions) | Real client templates | Owner |
@@ -839,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r8 | O15 resolved with browser-signed evidence (§16.1). O10 decided by the owner as a retention-aware hold (§7): no blanket `RESTRICT`, database backstop, pre-check before side effects, cron skips held orgs. O2: `0131` provisional (`0130` taken by NewQuip); delete guard mirrors the `0107`/`0129` append-only cascade precedent. |
 | r7 | §16.2 records PR2 implementation amendments and the complete T1/T1a residual list (accepted for the sandbox only, with conditions); O18 hyperlinks; production-gate re-assessment of residuals. |
 
 ## 16. Amendments from implementation
@@ -875,9 +915,14 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
   live-mode webhooks, and leaving the test-mode profile name unchanged).
 - **O14.** DocuSeal documents automatic webhook retries for production accounts only; whether
   test mode retries, and whether retries are re-signed, remains a PR6 item.
-- **O15 partly proven.** The API exposes `email_verified` with a timestamp. A signer-completed
-  submission with email 2FA (test submission 14419709) still needs a human browser signing
-  before gate G1.
+- **O15 resolved (2026-12-03).** Test submission 14419709 (email 2FA required) was signed by a
+  person in the browser and read back with GET only through the PR1 adapter: status
+  `completed`; events `otp_sent, otp_verified, viewed, started, completed_by_signer`; no
+  `api_complete_form`; evidence completion source `signer` with the full session chain, IP and
+  user agent; verification `email_otp` with `passedAt` from the provider event; strict signed-PDF
+  check passed; the audit log's result SHA-256 equals the downloaded signed PDF and its original
+  SHA-256 is present. 16 of 16 checks passed (evidence on PR #306). The DocuSeal side of G1 is
+  met; the live Cin7 check remains.
 - **Embed.** The signer form URL is built from the submitter slug and was verified equal to
   DocuSeal's own `embed_src`; a single shared rule decides both what may be embedded and what is
   redacted. One signer per envelope in the pilot.
