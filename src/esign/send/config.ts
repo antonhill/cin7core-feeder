@@ -31,6 +31,12 @@ function httpsOrigin(raw: string | undefined): string | null {
   }
 }
 
+/** A reference to the owner's recorded attestation: at least 12 characters including a YYYY-MM-DD date. */
+function attestation(raw: string | undefined): string | null {
+  const t = raw?.trim() ?? "";
+  return t.length >= 12 && t.length <= 200 && /\b\d{4}-\d{2}-\d{2}\b/.test(t) ? t : null;
+}
+
 export function readEsignConfig(env: Env = process.env): EsignConfig {
   const v = env.VERCEL_ENV;
   const deployEnv = v === "production" || v === "preview" || v === "development" ? v : "unknown";
@@ -45,7 +51,7 @@ export function readEsignConfig(env: Env = process.env): EsignConfig {
         .map((s) => s.trim().toLowerCase())
         .filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)),
     ),
-    sandboxAttestation: env.ESIGN_SANDBOX_ATTESTATION?.trim() || null,
+    sandboxAttestation: attestation(env.ESIGN_SANDBOX_ATTESTATION),
     signingAppOrigin: httpsOrigin(env.ESIGN_SIGNING_APP_ORIGIN),
     requestTtlDays: Number.isInteger(ttl) && ttl >= 1 && ttl <= 30 ? ttl : 7,
   };

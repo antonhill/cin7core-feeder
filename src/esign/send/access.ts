@@ -16,12 +16,20 @@ export const ESIGN_UNAVAILABLE = "E-signing is not available for this organisati
  */
 export async function requireEsignAccess(mode: "read" | "write", env: Record<string, string | undefined> = process.env): Promise<CurrentOrg> {
   if (!readEsignConfig(env).enabled) throw new Error(ESIGN_UNAVAILABLE);
-  const current = mode === "write" ? await requireOrgAdmin("send quotes for e-signature") : await requireCurrentOrg();
-
-  const db = createServiceRoleClient();
-  const { data, error } = await db.from("esign_org_settings").select("enabled").eq("org_id", current.orgId).maybeSingle();
-  if (error || !data || data.enabled !== true) throw new Error(ESIGN_UNAVAILABLE);
-
-  if (mode === "write") await requireWriteAllowed(current.orgId);
-  return current;
+  // Order: session -> opt-in row -> role -> plan. Every refusal (including sign-in, role and plan
+  // errors) becomes the same message, so a caller cannot learn which gate failed or that e-sign
+  // exists for an org that has not opted in.
+  try {
+    const current = await requireCurrentOrg();
+    const db = createServiceRoleClient();
+    const { data, error } = await db.from("esign_org_settings").select("enabled").eq("org_id", current.orgId).maybeSingle();
+    if (error || !data || data.enabled !== true) throw new Error("not opted in");
+    if (mode === "read") return current;
+    const admin = await requireOrgAdmin("send quotes for e-signature");
+    if (admin.orgId !== current.orgId || admin.userId !== current.userId) throw new Error("session changed");
+    await requireWriteAllowed(current.orgId);
+    return current;
+  } catch {
+    throw new Error(ESIGN_UNAVAILABLE);
+  }
 }

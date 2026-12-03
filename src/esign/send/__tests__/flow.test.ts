@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ProviderError, type EnvelopeSnapshot, type SigningProvider } from "@/esign/provider";
+import { ProviderError, REQUIRED_CAPABILITIES, type EnvelopeSnapshot, type SigningProvider } from "@/esign/provider";
 import { readEsignConfig } from "@/esign/send/config";
-import { sendQuoteForSignature, reconcileUnconfirmed, type SendDeps, type SendInput, type EsignSendRepo } from "@/esign/send/flow";
+import { sendQuoteForSignature, reconcileUnconfirmed, safeOrderNumber, type SendDeps, type SendInput, type EsignSendRepo } from "@/esign/send/flow";
 import { hashSigningToken } from "@/esign/send/tokens";
 import type { QuoteSnapshot } from "@/esign/quote/normalize";
 
@@ -37,7 +37,7 @@ function snap(id: string, createdAt: string, org = ORG, req = REQ): EnvelopeSnap
   };
 }
 
-function harness(over: { env?: Record<string, string | undefined>; create?: () => Promise<unknown>; find?: () => Promise<EnvelopeSnapshot[]>; markers?: "test_markers_present" | "not_proven"; claimConflict?: boolean; storeFails?: boolean; casLoses?: boolean; emailOk?: boolean; validateVerdict?: "PASS" | "BLOCKED"; hygiene?: "PASS" | "FAIL"; matchVerdict?: "PASS" | "BLOCKED"; quoteEmail?: string } = {}) {
+function harness(over: { capabilityMissing?: boolean; providerMode?: "test" | "live"; markersThrow?: boolean; transitionThrowsTo?: string; emailThrows?: boolean; tokenThrows?: boolean; createKind?: never; env?: Record<string, string | undefined>; create?: () => Promise<unknown>; find?: () => Promise<EnvelopeSnapshot[]>; markers?: "test_markers_present" | "not_proven"; claimConflict?: boolean; storeFails?: boolean; casLoses?: boolean; emailOk?: boolean; validateVerdict?: "PASS" | "BLOCKED"; hygiene?: "PASS" | "FAIL"; matchVerdict?: "PASS" | "BLOCKED"; quoteEmail?: string } = {}) {
   const log: string[] = [];
   const states = new Map<string, string>();
   const repo: EsignSendRepo = {
@@ -53,17 +53,29 @@ function harness(over: { env?: Record<string, string | undefined>; create?: () =
     },
     transition: async (id, from, to, env) => {
       log.push(`cas:${from}->${to}${env ? `:${env.envelopeId}` : ""}`);
+      if (over.transitionThrowsTo === to) throw new Error("db down");
       if (over.casLoses && to === "sent") return false;
       if (states.get(id) !== from) return false;
       states.set(id, to);
       return true;
     },
     recordLookup: async (_o, _r, n, outcome) => void log.push(`lookup:${n}:${outcome}`),
-    insertToken: async (_o, _r, sha) => void log.push(`token:${sha.length}`),
+    insertToken: async (_o, _r, sha) => {
+      if (over.tokenThrows) throw new Error("db down");
+      log.push(`token:${sha.length}`);
+    },
+    loadRequest: async (org, id) =>
+      org === ORG && states.has(id)
+        ? { state: states.get(id) as string, instanceId: INST, recipientEmail: RECIPIENT, expiresAt: new Date("2026-12-10T10:00:00Z"), orderNumber: "SO-00785" }
+        : null,
   };
   const provider = {
     id: "docuseal",
-    detectTestModeMarkers: async () => ({ result: over.markers ?? "test_markers_present", heuristic: true, signals: [] }),
+    capabilities: Object.fromEntries(REQUIRED_CAPABILITIES.map((k, i) => [k, !(over.capabilityMissing && i === 0)])),
+    detectTestModeMarkers: async () => {
+      if (over.markersThrow) throw new Error("network");
+      return { result: over.markers ?? "test_markers_present", heuristic: true, signals: [] };
+    },
     createEnvelope: async () => {
       log.push("create");
       if (over.create) return over.create();
@@ -79,7 +91,7 @@ function harness(over: { env?: Record<string, string | undefined>; create?: () =
   const deps: SendDeps = {
     config: readEsignConfig({ ...ENV, ...over.env }),
     provider,
-    providerMode: "test",
+    providerMode: over.providerMode ?? "test",
     cin7: {
       getSale: async () => ({ raw: true }),
       listAttachments: async () => [
@@ -96,7 +108,7 @@ function harness(over: { env?: Record<string, string | undefined>; create?: () =
     match: () => ({ verdict: over.matchVerdict ?? "PASS", checks: over.matchVerdict === "BLOCKED" ? [{ name: "grand_total", status: "FAIL", reason: "MISMATCH" }] : [], stats: { lines: 1, grandTotalLabels: 1, grandTotalAmounts: 1, placeholders: 0 } }),
     hashes: { commercial: () => "a".repeat(64), pdf: () => "b".repeat(64) },
     repo,
-    email: { send: async (m) => { sent.push(m); log.push("email"); return { ok: over.emailOk ?? true }; } },
+    email: { send: async (m) => { if (over.emailThrows) throw new Error("smtp"); sent.push(m); log.push("email"); return { ok: over.emailOk ?? true }; } },
     newToken: () => ({ token: "tok_SECRET", sha256: hashSigningToken("tok_SECRET") }),
     now: () => new Date("2026-12-03T10:00:00Z"),
   };
@@ -237,27 +249,116 @@ describe("send flow: create outcomes", () => {
 });
 
 describe("reconcileUnconfirmed (§5.1a)", () => {
-  const req = { orgId: ORG, requestId: REQ, recipientEmail: RECIPIENT, expiresAt: new Date("2026-12-10T10:00:00Z") };
+  const ids = { orgId: ORG, requestId: REQ };
 
-  it("adopts the earliest of several matches and archives the rest", async () => {
+  it("adopts the earliest of several matches, then (as the winner) archives the rest", async () => {
     const h = harness({ find: async () => [snap("env-late", "2026-12-03T10:00:05Z"), snap("env-early", "2026-12-03T10:00:01Z")] });
     h.states.set(REQ, "create_unconfirmed");
-    expect(await reconcileUnconfirmed(h.deps, req)).toMatchObject({ status: "sent" });
-    expect(h.log).toEqual(expect.arrayContaining(["lookup:2:many", "archive:env-late", "cas:create_unconfirmed->sent:env-early"]));
+    expect(await reconcileUnconfirmed(h.deps, ids)).toMatchObject({ status: "sent" });
+    const cas = h.log.indexOf("cas:create_unconfirmed->sent:env-early");
+    expect(cas).toBeGreaterThan(-1);
+    expect(h.log.indexOf("archive:env-late")).toBeGreaterThan(cas);
     expect(h.log).not.toContain("archive:env-early");
+    expect(h.sent[0].text).toContain("/s/tok_SECRET");
+  });
+
+  it("a reconciler that loses the compare-and-set archives nothing and issues nothing", async () => {
+    const h = harness({ casLoses: true, find: async () => [snap("env-a", "2026-12-03T10:00:01Z"), snap("env-b", "2026-12-03T10:00:02Z")] });
+    h.states.set(REQ, "create_unconfirmed");
+    expect(await reconcileUnconfirmed(h.deps, ids)).toEqual({ status: "create_unconfirmed", requestId: REQ });
+    expect(h.log.some((l) => l.startsWith("archive") || l.startsWith("token") || l === "email")).toBe(false);
+  });
+
+  it("does nothing when the kill switch is off or the recipient is no longer allow-listed", async () => {
+    for (const env of [{ ESIGN_ENABLED: "false" }, { ESIGN_RECIPIENT_ALLOWLIST: "someone@else.test" }]) {
+      const h = harness({ env, find: async () => [snap("env-1", "2026-12-03T10:00:01Z")] });
+      h.states.set(REQ, "create_unconfirmed");
+      expect(await reconcileUnconfirmed(h.deps, ids)).toMatchObject({ status: "refused", stage: "guard" });
+      expect(h.log).toEqual([]);
+    }
+  });
+
+  it("only acts on a create_unconfirmed row of the given org (never send_failed, never another org)", async () => {
+    const h = harness({ find: async () => [snap("env-1", "2026-12-03T10:00:01Z")] });
+    h.states.set(REQ, "send_failed");
+    expect(await reconcileUnconfirmed(h.deps, ids)).toEqual({ status: "refused", stage: "state", codes: ["NOT_UNCONFIRMED"] });
+    h.states.set(REQ, "create_unconfirmed");
+    expect(await reconcileUnconfirmed(h.deps, { orgId: "99999999-9999-4999-8999-999999999999", requestId: REQ })).toMatchObject({ status: "refused", stage: "state" });
+    expect(h.log).toEqual([]);
   });
 
   it("ignores envelopes whose echoed metadata names another org or request", async () => {
     const h = harness({ find: async () => [snap("env-x", "2026-12-03T10:00:01Z", "99999999-9999-4999-8999-999999999999")] });
     h.states.set(REQ, "create_unconfirmed");
-    expect(await reconcileUnconfirmed(h.deps, req)).toEqual({ status: "create_unconfirmed", requestId: REQ });
+    expect(await reconcileUnconfirmed(h.deps, ids)).toEqual({ status: "create_unconfirmed", requestId: REQ });
     expect(h.log).toContain("lookup:0:none");
   });
 
   it("records a failed lookup as 'error' and stays unconfirmed", async () => {
     const h = harness({ find: async () => { throw new ProviderError("ambiguous", "503", 503); } });
     h.states.set(REQ, "create_unconfirmed");
-    expect(await reconcileUnconfirmed(h.deps, req)).toEqual({ status: "create_unconfirmed", requestId: REQ });
+    expect(await reconcileUnconfirmed(h.deps, ids)).toEqual({ status: "create_unconfirmed", requestId: REQ });
     expect(h.log).toEqual(["find", "lookup:0:error"]);
+  });
+
+  it("never prefers an envelope with an unparseable creation date as the earliest", async () => {
+    const h = harness({ find: async () => [snap("env-bad", "not a date"), snap("env-good", "2026-12-03T10:00:09Z")] });
+    h.states.set(REQ, "create_unconfirmed");
+    await reconcileUnconfirmed(h.deps, ids);
+    expect(h.log).toContain("cas:create_unconfirmed->sent:env-good");
+  });
+});
+
+describe("review follow-ups", () => {
+  it("refuses a provider missing a required capability, a non-test provider mode, and a failing mode check", async () => {
+    expect(await sendQuoteForSignature(harness({ capabilityMissing: true }).deps, input())).toMatchObject({ codes: ["PROVIDER_CAPABILITY_MISSING"] });
+    expect(await sendQuoteForSignature(harness({ providerMode: "live" }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_NOT_TEST"] });
+    expect(await sendQuoteForSignature(harness({ markersThrow: true }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_CHECK_FAILED"] });
+  });
+
+  it("refuses a development deployment (Preview only)", async () => {
+    const out = await sendQuoteForSignature(harness({ env: { VERCEL_ENV: "development" } }).deps, input());
+    expect((out as { codes: string[] }).codes).toContain("NOT_PREVIEW_DEPLOYMENT");
+  });
+
+  it("a local (configuration) refusal from create is send_failed, not create_unconfirmed", async () => {
+    const h = harness({ create: async () => { throw new ProviderError("refused_locally", "not configured"); } });
+    expect(await sendQuoteForSignature(h.deps, input())).toEqual({ status: "send_failed", requestId: REQ, code: "PROVIDER_NOT_CONFIGURED" });
+    expect(h.log).not.toContain("find");
+  });
+
+  it("if recording the envelope fails after a successful create, the request falls back to create_unconfirmed", async () => {
+    const h = harness({ transitionThrowsTo: "sent" });
+    expect(await sendQuoteForSignature(h.deps, input())).toEqual({ status: "create_unconfirmed", requestId: REQ });
+    expect(h.states.get(REQ)).toBe("create_unconfirmed");
+    expect(h.log.some((l) => l.startsWith("token") || l === "email")).toBe(false);
+  });
+
+  it("an email transport exception or a token insert failure leaves the request sent with emailSent=false", async () => {
+    expect(await sendQuoteForSignature(harness({ emailThrows: true }).deps, input())).toEqual({ status: "sent", requestId: REQ, emailSent: false });
+    const t = harness({ tokenThrows: true });
+    expect(await sendQuoteForSignature(t.deps, input())).toEqual({ status: "sent", requestId: REQ, emailSent: false });
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it("a recipient with padding and mixed case is matched and used lower-cased", async () => {
+    const h = harness();
+    await sendQuoteForSignature(h.deps, input({ recipient: { email: "  Signer@SparkConsulting.co.za ", name: null, source: "cin7_contact" } }));
+    expect(h.sent[0].to).toEqual([RECIPIENT]);
+  });
+
+  it("the email carries no URL other than the signing-app link", async () => {
+    const h = harness();
+    await sendQuoteForSignature(h.deps, input());
+    const urls = h.sent[0].text.match(/https?:\/\/\S+/g) ?? [];
+    expect(urls).toEqual(["https://sign.example.test/s/tok_SECRET"]);
+  });
+
+  it("only a quote-number-shaped order number reaches the subject", () => {
+    expect(safeOrderNumber("SO-00785")).toBe("SO-00785");
+    expect(safeOrderNumber("Visit evil.example/login")).toBeNull();
+    expect(safeOrderNumber("http://x")).toBeNull();
+    expect(safeOrderNumber("a\nb")).toBeNull();
+    expect(safeOrderNumber(null)).toBeNull();
   });
 });

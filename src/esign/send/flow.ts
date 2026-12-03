@@ -11,7 +11,7 @@ import "server-only";
 //   * A signing token and email exist only for an adopted envelope, and only from the process
 //     whose compare-and-set moved the request to `sent`.
 import type { CreateEnvelopeInput, EnvelopeField, EnvelopeRef, EnvelopeSnapshot, SigningProvider } from "@/esign/provider";
-import { ProviderError } from "@/esign/provider";
+import { ProviderError, missingCapabilities } from "@/esign/provider";
 import type { EsignConfig } from "@/esign/send/config";
 import { providerModeRefusals, staticSandboxRefusals } from "@/esign/send/guards";
 import { signingLink, type SigningToken } from "@/esign/send/tokens";
@@ -32,7 +32,7 @@ export interface SendInput {
   pdf: { source: "cin7_attachment"; attachmentId: string } | { source: "upload"; bytes: Uint8Array; reason: string };
 }
 
-export type RefusalStage = "guard" | "quote" | "pdf" | "hygiene" | "match" | "recipient" | "conflict";
+export type RefusalStage = "guard" | "quote" | "pdf" | "hygiene" | "match" | "recipient" | "conflict" | "claim" | "state";
 
 export type SendOutcome =
   | { status: "refused"; stage: RefusalStage; codes: string[] }
@@ -78,6 +78,16 @@ export interface EsignSendRepo {
   transition(requestId: string, from: string, to: string, envelope?: { envelopeId: string; signerId: string }): Promise<boolean>;
   recordLookup(orgId: string, requestId: string, matchCount: number, outcome: LookupOutcome): Promise<void>;
   insertToken(orgId: string, requestId: string, tokenSha256: string, expiresAt: Date): Promise<void>;
+  /** The stored request, scoped to its org; null when absent or in another org. */
+  loadRequest(orgId: string, requestId: string): Promise<StoredRequest | null>;
+}
+
+export interface StoredRequest {
+  state: string;
+  instanceId: string;
+  recipientEmail: string;
+  expiresAt: Date;
+  orderNumber: string;
 }
 
 export interface SendDeps {
@@ -108,6 +118,12 @@ export function defaultFields(pageCount: number): EnvelopeField[] {
   ];
 }
 
+/** Cin7 text placed in an email subject: a quote number shape only, never free text or URLs. */
+export function safeOrderNumber(v: string | null | undefined): string | null {
+  const t = (v ?? "").trim();
+  return /^[A-Za-z0-9 _./-]{1,40}$/.test(t) && !/\/\/|\.\w+\//.test(t) ? t : null;
+}
+
 const failedCodes = (checks: { name: string; status: string; reason?: string }[]) =>
   checks.filter((c) => c.status !== "PASS").map((c) => (c.reason ? `${c.name}:${c.reason}` : `${c.name}:${c.status}`));
 
@@ -117,7 +133,16 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
   // 1. Sandbox guards: static first, then the provider heuristic (O1).
   const staticRefusals = staticSandboxRefusals(deps.config, input.instanceId, recipientEmail);
   if (staticRefusals.length) return { status: "refused", stage: "guard", codes: staticRefusals };
-  const modeRefusals = providerModeRefusals(await deps.provider.detectTestModeMarkers());
+  if (missingCapabilities(deps.provider.capabilities).length) return { status: "refused", stage: "guard", codes: ["PROVIDER_CAPABILITY_MISSING"] };
+  // The sandbox pilot only ever runs on a test-mode provider configuration (retention depends on it).
+  if (deps.providerMode !== "test") return { status: "refused", stage: "guard", codes: ["PROVIDER_MODE_NOT_TEST"] };
+  let markers;
+  try {
+    markers = await deps.provider.detectTestModeMarkers();
+  } catch {
+    return { status: "refused", stage: "guard", codes: ["PROVIDER_MODE_CHECK_FAILED"] };
+  }
+  const modeRefusals = providerModeRefusals(markers);
   if (modeRefusals.length) return { status: "refused", stage: "guard", codes: modeRefusals };
 
   // 2. Fresh Cin7 read + quote contract and status policy (PR2).
@@ -141,7 +166,7 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
   let bytes: Uint8Array;
   let uploadReason: string | null = null;
   if (input.pdf.source === "upload") {
-    uploadReason = input.pdf.reason.trim();
+    uploadReason = (input.pdf.reason ?? "").trim();
     if (uploadReason.length < 3) return { status: "refused", stage: "pdf", codes: ["UPLOAD_REASON_REQUIRED"] };
     bytes = input.pdf.bytes;
   } else {
@@ -177,7 +202,9 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
   const expiresAt = new Date(now.getTime() + deps.config.requestTtlDays * 24 * 3600 * 1000);
 
   // 7. Claim (the partial unique index refuses a second active request for this sale).
-  const claim = await deps.repo.claim({
+  let claim: Awaited<ReturnType<EsignSendRepo["claim"]>>;
+  try {
+    claim = await deps.repo.claim({
     orgId: input.orgId,
     instanceId: input.instanceId,
     saleId: input.saleId,
@@ -195,7 +222,10 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
     matcherReport: matcher,
     expiresAt,
     createdBy: input.actorUserId,
-  });
+    });
+  } catch {
+    return { status: "refused", stage: "claim", codes: ["CLAIM_REJECTED"] };
+  }
   if (!claim.ok) return { status: "refused", stage: "conflict", codes: ["ACTIVE_REQUEST_EXISTS"] };
   const requestId = claim.requestId;
 
@@ -203,7 +233,7 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
     await deps.repo.storeOriginalPdf(input.orgId, requestId, bytes, originalPdfSha256);
   } catch {
     // No envelope was ever requested, so nothing is reachable: a definite failure.
-    await deps.repo.transition(requestId, "claimed", "send_failed");
+    await safeTransition(deps.repo, requestId, "claimed", "send_failed");
     return { status: "error", stage: "storage", code: "ORIGINAL_PDF_NOT_STORED", requestId };
   }
 
@@ -223,33 +253,59 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
   try {
     ref = await deps.provider.createEnvelope(createInput);
   } catch (e) {
-    if (e instanceof ProviderError && e.kind === "definite_refusal") {
-      await deps.repo.transition(requestId, "claimed", "send_failed");
-      return { status: "send_failed", requestId, code: "PROVIDER_REFUSED" };
+    // `refused_locally` is raised before any network call (configuration), so no envelope exists.
+    if (e instanceof ProviderError && (e.kind === "definite_refusal" || e.kind === "refused_locally")) {
+      await safeTransition(deps.repo, requestId, "claimed", "send_failed");
+      return { status: "send_failed", requestId, code: e.kind === "definite_refusal" ? "PROVIDER_REFUSED" : "PROVIDER_NOT_CONFIGURED" };
     }
     // 9. Ambiguous: non-terminal, never re-created, reconciled by external id (§5.1a).
-    if (!(await deps.repo.transition(requestId, "claimed", "create_unconfirmed"))) {
+    if (!(await safeTransition(deps.repo, requestId, "claimed", "create_unconfirmed"))) {
       return { status: "create_unconfirmed", requestId };
     }
-    return reconcileUnconfirmed(deps, { orgId: input.orgId, requestId, recipientEmail, expiresAt });
+    return reconcileUnconfirmed(deps, { orgId: input.orgId, requestId });
   }
 
-  // 10. Adopt and notify, only if this process wins the compare-and-set.
-  const won = await deps.repo.transition(requestId, "claimed", "sent", { envelopeId: ref.envelopeId, signerId: ref.signerId });
+  // 10. Adopt and notify, only if this process wins the compare-and-set. If recording the envelope
+  // fails, the request must not stay `claimed` with a live envelope behind it: fall back to
+  // create_unconfirmed so reconciliation adopts it by external id.
+  let won: boolean;
+  try {
+    won = await deps.repo.transition(requestId, "claimed", "sent", { envelopeId: ref.envelopeId, signerId: ref.signerId });
+  } catch {
+    await safeTransition(deps.repo, requestId, "claimed", "create_unconfirmed");
+    return { status: "create_unconfirmed", requestId };
+  }
   if (!won) return { status: "create_unconfirmed", requestId };
   const emailSent = await issueTokenAndEmail(deps, { orgId: input.orgId, requestId, recipientEmail, expiresAt, orderNumber: snapshot.orderNumber });
   return { status: "sent", requestId, emailSent };
 }
 
+async function safeTransition(repo: EsignSendRepo, requestId: string, from: string, to: string): Promise<boolean> {
+  try {
+    return await repo.transition(requestId, from, to);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One reconciliation lookup for a `create_unconfirmed` request (§5.1a). Shared with PR6/PR7.
- * Never creates. Exactly one match -> adopt; several -> adopt the earliest, archive the rest;
- * none or a lookup failure -> stay unconfirmed (the lookup is recorded either way).
+ * Takes only ids: everything it acts on (recipient, expiry, instance) is read from the stored row,
+ * scoped to the org, and the sandbox guards are re-checked (the kill switch stops it). Never
+ * creates. Exactly one match -> adopt; several -> adopt the earliest; none or a lookup failure ->
+ * stay unconfirmed (the lookup is recorded either way). Duplicates are archived only by the
+ * process that won the adoption.
  */
 export async function reconcileUnconfirmed(
   deps: Pick<SendDeps, "provider" | "repo" | "email" | "newToken" | "config">,
-  req: { orgId: string; requestId: string; recipientEmail: string; expiresAt: Date; orderNumber?: string | null },
+  ids: { orgId: string; requestId: string },
 ): Promise<SendOutcome> {
+  const row = await deps.repo.loadRequest(ids.orgId, ids.requestId);
+  if (!row || row.state !== "create_unconfirmed") return { status: "refused", stage: "state", codes: ["NOT_UNCONFIRMED"] };
+  const refusals = staticSandboxRefusals(deps.config, row.instanceId, row.recipientEmail);
+  if (refusals.length) return { status: "refused", stage: "guard", codes: refusals };
+  const req = { orgId: ids.orgId, requestId: ids.requestId, recipientEmail: row.recipientEmail, expiresAt: row.expiresAt, orderNumber: row.orderNumber };
+
   let matches: EnvelopeSnapshot[];
   try {
     matches = await deps.provider.findByExternalId(req.requestId);
@@ -265,8 +321,20 @@ export async function reconcileUnconfirmed(
   await deps.repo.recordLookup(req.orgId, req.requestId, usable.length, outcome);
   if (usable.length === 0) return { status: "create_unconfirmed", requestId: req.requestId };
 
-  const ordered = [...usable].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.ref.envelopeId.localeCompare(b.ref.envelopeId));
+  const at = (s: string) => {
+    const t = Date.parse(s);
+    return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+  };
+  const ordered = [...usable].sort((a, b) => at(a.createdAt) - at(b.createdAt) || a.ref.envelopeId.localeCompare(b.ref.envelopeId));
   const keep = ordered[0];
+  let won: boolean;
+  try {
+    won = await deps.repo.transition(req.requestId, "create_unconfirmed", "sent", { envelopeId: keep.ref.envelopeId, signerId: keep.ref.signerId });
+  } catch {
+    return { status: "create_unconfirmed", requestId: req.requestId };
+  }
+  // A loser archives nothing: it may have seen a different (lagging) result set than the winner.
+  if (!won) return { status: "create_unconfirmed", requestId: req.requestId };
   for (const extra of ordered.slice(1)) {
     try {
       await deps.provider.archiveEnvelope(extra.ref);
@@ -274,8 +342,6 @@ export async function reconcileUnconfirmed(
       // Unreachable without a token; a later reconciliation run retries the archive.
     }
   }
-  const won = await deps.repo.transition(req.requestId, "create_unconfirmed", "sent", { envelopeId: keep.ref.envelopeId, signerId: keep.ref.signerId });
-  if (!won) return { status: "create_unconfirmed", requestId: req.requestId };
   const emailSent = await issueTokenAndEmail(deps, req);
   return { status: "sent", requestId: req.requestId, emailSent };
 }
@@ -292,9 +358,12 @@ async function issueTokenAndEmail(
   } catch {
     return false; // the request stays `sent`; a new link can be issued later (PR8)
   }
-  const result = await deps.email.send({
+  const order = safeOrderNumber(req.orderNumber);
+  let result: { ok: boolean };
+  try {
+    result = await deps.email.send({
     to: [req.recipientEmail],
-    subject: `Quotation ${req.orderNumber ?? ""} ready to sign`.replace(/\s+/g, " ").trim(),
+    subject: order ? `Quotation ${order} ready to sign` : "Your quotation is ready to sign",
     text: [
       "Your quotation is ready to review and sign.",
       "",
@@ -302,6 +371,9 @@ async function issueTokenAndEmail(
       "",
       `The link expires on ${req.expiresAt.toISOString().slice(0, 10)}. You will be asked for a one-time code sent to this email address.`,
     ].join("\n"),
-  });
+    });
+  } catch {
+    return false;
+  }
   return result.ok;
 }

@@ -69,16 +69,26 @@ describe("requireEsignAccess", () => {
     expect(calls).toEqual(["member", "settings:esign_org_settings:org-1"]);
   });
 
-  it("write: owner/admin + opt-in + plan", async () => {
+  it("write: member -> opt-in -> owner/admin -> plan", async () => {
     await expect(requireEsignAccess("write", ON)).resolves.toMatchObject({ orgId: "org-1" });
-    expect(calls).toEqual(["admin", "settings:esign_org_settings:org-1", "plan"]);
+    expect(calls).toEqual(["member", "settings:esign_org_settings:org-1", "admin", "plan"]);
   });
 
-  it("write refuses an ordinary member and a non-writing plan", async () => {
+  it("an ordinary member of an org WITHOUT opt-in learns nothing: the opt-in check runs before the role check", async () => {
     state.admin = false;
-    await expect(requireEsignAccess("write", ON)).rejects.toThrow(/owner or admin/);
-    state.admin = true;
-    state.writeAllowed = false;
-    await expect(requireEsignAccess("write", ON)).rejects.toThrow(/plan/);
+    state.settings = { data: null, error: null };
+    await expect(requireEsignAccess("write", ON)).rejects.toThrow(ESIGN_UNAVAILABLE);
+    expect(calls).not.toContain("admin");
+  });
+
+  it.each([
+    ["not signed in", () => { state.member = false; }],
+    ["not an admin", () => { state.admin = false; }],
+    ["plan not writable", () => { state.writeAllowed = false; }],
+    ["no opt-in row", () => { state.settings = { data: null, error: null }; }],
+  ])("every write refusal is the same generic message: %s", async (_l, arrange) => {
+    arrange();
+    const err = await requireEsignAccess("write", ON).catch((e: Error) => e);
+    expect((err as Error).message).toBe(ESIGN_UNAVAILABLE);
   });
 });

@@ -44,3 +44,11 @@ describe("signing tokens", () => {
     expect(signingLink("https://sign.example.test", "abc_-1")).toBe("https://sign.example.test/s/abc_-1");
   });
 });
+
+describe("owner attestation format", () => {
+  it("needs a dated reference of at least 12 characters", () => {
+    expect(readEsignConfig({ ESIGN_SANDBOX_ATTESTATION: "x" }).sandboxAttestation).toBeNull();
+    expect(readEsignConfig({ ESIGN_SANDBOX_ATTESTATION: "owner says ok" }).sandboxAttestation).toBeNull();
+    expect(readEsignConfig({ ESIGN_SANDBOX_ATTESTATION: "owner-attestation-2026-12-03" }).sandboxAttestation).toBe("owner-attestation-2026-12-03");
+  });
+});

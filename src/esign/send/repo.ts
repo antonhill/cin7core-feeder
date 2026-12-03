@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { ClaimRow, EsignSendRepo, LookupOutcome } from "@/esign/send/flow";
+import type { ClaimRow, EsignSendRepo, LookupOutcome, StoredRequest } from "@/esign/send/flow";
 
 export const ESIGN_BUCKET = "esign-documents";
 const ACTIVE_SALE_INDEX = "esign_requests_one_active_per_sale";
@@ -53,7 +53,11 @@ export function supabaseEsignSendRepo(db: SupabaseClient): EsignSendRepo {
         sha256,
         byte_size: bytes.byteLength,
       });
-      if (error) throw new Error(`esign document row failed: ${error.code ?? "unknown"}`);
+      if (error) {
+        // Do not leave an object that its (still existing) request row cannot account for.
+        await db.storage.from(ESIGN_BUCKET).remove([path]).catch(() => undefined);
+        throw new Error(`esign document row failed: ${error.code ?? "unknown"}`);
+      }
     },
 
     async transition(requestId, from, to, envelope) {
@@ -70,6 +74,19 @@ export function supabaseEsignSendRepo(db: SupabaseClient): EsignSendRepo {
     async recordLookup(orgId, requestId, matchCount, outcome: LookupOutcome) {
       const { error } = await db.from("esign_create_lookups").insert({ org_id: orgId, request_id: requestId, match_count: matchCount, outcome });
       if (error) throw new Error(`esign lookup record failed: ${error.code ?? "unknown"}`);
+    },
+
+    async loadRequest(orgId, requestId): Promise<StoredRequest | null> {
+      const { data, error } = await db
+        .from("esign_requests")
+        .select("state, cin7_instance_id, recipient_email, expires_at, order_number")
+        .eq("id", requestId)
+        .eq("org_id", orgId)
+        .maybeSingle();
+      if (error) throw new Error(`esign request read failed: ${error.code ?? "unknown"}`);
+      if (!data) return null;
+      const r = data as { state: string; cin7_instance_id: string; recipient_email: string; expires_at: string; order_number: string };
+      return { state: r.state, instanceId: r.cin7_instance_id, recipientEmail: r.recipient_email, expiresAt: new Date(r.expires_at), orderNumber: r.order_number };
     },
 
     async insertToken(orgId, requestId, tokenSha256, expiresAt) {
