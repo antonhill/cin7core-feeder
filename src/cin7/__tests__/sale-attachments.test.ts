@@ -29,7 +29,7 @@ function fakeFetch(responses: Array<() => Response | Promise<Response>>) {
   return { impl, calls };
 }
 const redirect = (location: string, status = 302) => () => new Response(null, { status, headers: { location } });
-const ok = (body: Uint8Array = PDF, headers: Record<string, string> = { "content-type": "application/pdf" }) => () => new Response(body, { status: 200, headers });
+const ok = (body: Uint8Array = PDF, headers: Record<string, string> = { "content-type": "application/pdf" }) => () => new Response(body as unknown as BodyInit, { status: 200, headers });
 
 async function codeOf(p: Promise<unknown>): Promise<string> {
   try {
