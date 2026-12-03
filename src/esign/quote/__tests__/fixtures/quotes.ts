@@ -92,6 +92,7 @@ export function passingRichPdf(): Buffer {
       [[380, "VAT"], [500, "R 36.00"]],
       [[380, "Total Incl. VAT"], [500, "R 286.00"]],
       [[50, "Valid for 14 days"]],
+      [[50, "Terms:"], [130, "30 days"]],
     ]),
   ]);
 }
@@ -100,7 +101,7 @@ export function passingRichPdf(): Buffer {
 export function passingSimplePdf(): Buffer {
   return buildPdf([
     page([
-      ...header("Quotation SO-90002", [[[50, CUSTOMER]]]),
+      ...header("Quotation SO-90002", [[[50, CUSTOMER]], [[50, "Terms:"], [130, "30 days"]]]),
       [[50, "TEST-SKU-A"], [150, "Widget A"], [300, "1"], [340, "217.39"], [450, "32.61"], [510, "217.39"]],
       [[380, "Sub Total"], [500, "217.39"]],
       [[380, "VAT"], [500, "32.61"]],
