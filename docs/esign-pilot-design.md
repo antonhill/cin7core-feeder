@@ -878,7 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
-| r8 | O15 resolved with browser-signed evidence (§16.1). O10 decided by the owner as a retention-aware hold (§7): no blanket `RESTRICT`, database backstop, pre-check before side effects, cron skips held orgs. O2: `0131` provisional (`0130` taken by NewQuip); delete guard mirrors the `0107`/`0129` append-only cascade precedent. |
+| r8 | §17 PR3 plan added. O15 resolved with browser-signed evidence (§16.1). O10 decided by the owner as a retention-aware hold (§7): no blanket `RESTRICT`, database backstop, pre-check before side effects, cron skips held orgs. O2: `0131` provisional (`0130` taken by NewQuip); delete guard mirrors the `0107`/`0129` append-only cascade precedent. |
 | r7 | §16.2 records PR2 implementation amendments and the complete T1/T1a residual list (accepted for the sandbox only, with conditions); O18 hyperlinks; production-gate re-assessment of residuals. |
 
 ## 16. Amendments from implementation
@@ -974,3 +974,58 @@ The matcher does not detect:
 **Production gate addition:** these residuals must be re-assessed, and either closed (for
 example by rendering and comparing the page) or explicitly accepted by the owner, before any
 production use.
+
+## 17. PR3 implementation plan (schema, private bucket, retention)
+
+**Branch and worktree:** `feature/esign-03-schema` in `~/dev/cin7core-feeder-esign-03-schema`,
+from `origin/main`. **Migration:** one file, `supabase/migrations/0131_esign_pilot_schema.sql`
+(number provisional, O2). It touches no existing table, and the only change to existing code is
+the additive pre-check in `src/lib/delete-organization.ts` (§7).
+
+**Contents of 0131**
+1. Every table in §7, each with RLS enabled. Org-scoped tables get a select policy for members
+   of their own org only. Infrastructure tables (nonces, rate limits, lease, lookups,
+   retention policy) have no policies, so only the service role can use them. No insert,
+   update or delete policy for anon or authenticated on any table.
+2. `esign_requests`: the §6 transition table enforced by a `BEFORE UPDATE` trigger
+   (compare-and-set states, terminal states frozen except the late-completion flag, no exit
+   from `needs_review`). Immutable snapshot, hash, recipient and verification columns. The
+   partial unique index on `(org_id, cin7_instance_id, sale_id)` for non-terminal states, and
+   unique `external_id`. Hold columns behave as in §7, and the hold can never move earlier.
+3. `esign_documents`, `esign_review_notes`, `esign_create_lookups`: insert-only, with the
+   cascade exception (§7, the `0107`/`0129` precedent).
+4. `esign_retention_policy` singleton: test mode 30 days, live mode `infinity`.
+   `esign_org_retention_blockers(org_id)` and `esign_release_hold(request_id, reason, actor)`
+   (`security definer`, `search_path` pinned, execute granted to `service_role` only), plus an
+   orphan-sweep function.
+5. Private bucket `esign-documents` (`public = false`, size limit, `application/pdf` only),
+   with no `storage.objects` policy for anon or authenticated.
+6. Global bounded clean-up functions for expired nonces, rate-limit counters and the lease.
+7. A rollback note, following the repository's forward-recovery convention.
+
+**Code (TypeScript)**
+- `src/lib/delete-organization.ts`: the retention pre-check runs before the logo removal, and
+  `esign-documents/{org_id}/` objects are removed after the database delete. Returns
+  `retained: true`.
+- `src/app/api/delete-expired-trials/route.ts`: reports `skipped_retention` for held orgs and
+  continues with the rest; no other change.
+- `src/esign/db/`: typed row schemas (zod) and state constants shared with PR4, PR6 and PR7. No
+  server actions, so the `"use server"` rule is not engaged.
+
+**Tests**
+- `supabase/tests/0131_esign_pilot_schema.test.sql`, run by the existing CI
+  "clean migration bootstrap + RLS/security" job on an ephemeral local database. It covers
+  two-org isolation for every table, as anon, authenticated member, other-org member and service
+  role. It also covers every allowed and refused state transition, immutable columns, the
+  insert-only tables, the hold rules (§7 test list), bucket privacy, the definer functions'
+  execute grants, and replay-store uniqueness.
+- Vitest for the deletion pre-check ordering (no logo removal when held) and the cron
+  behaviour (a held org is skipped and the others are deleted).
+- Module visibility (§7): a new org and an existing org cannot see or call e-sign without an
+  enabled settings row.
+
+**Verification and review.** CI on the exact head, `tsc`/eslint/`git diff --check`, and an
+independent RLS-and-storage security review until there are no blockers (gate G2). The CI job
+replays every migration on a disposable local database, so **no shared, hosted or branch
+database is touched**. Applying `0131` to an isolated Supabase branch database for G2 sign-off
+needs the owner's approval.
