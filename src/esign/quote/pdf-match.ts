@@ -214,13 +214,46 @@ function scanLabel(lines: string[], label: RegExp, exclude: RegExp | null, skipR
   return res;
 }
 
-function labelledCheck(name: string, scan: LabelScan, expected: number, required: boolean): Check | null {
+/** `absolute`: compare the printed amount's absolute value (a discount may be printed as -10.00). */
+function labelledCheck(name: string, scan: LabelScan, expected: number, required: boolean, absolute = false): Check | null {
   if (scan.hits === 0) return required ? { name, status: "UNVERIFIED", reason: "no_labelled_amount_found" } : null;
   const want = exactCents(expected);
   if (want === null) return { name, status: "UNVERIFIED", reason: "cin7_amount_not_whole_cents" };
-  if (scan.cents.some((c) => c !== want)) return { name, status: "FAIL", reason: "labelled_amount_differs" };
+  if (scan.cents.some((c) => (absolute ? Math.abs(c) !== Math.abs(want) : c !== want))) return { name, status: "FAIL", reason: "labelled_amount_differs" };
   if (scan.unreadable > 0) return { name, status: "UNVERIFIED", reason: "labelled_amount_unreadable" };
   return { name, status: "PASS" };
+}
+
+/** The label sets that the labelled checks use, each with the same exclusion. */
+const SUMMARY_LABELS: Array<[RegExp, RegExp | null]> = [
+  [GRAND, NOT_GRAND],
+  [SUBTOTAL, null],
+  [TAX, NOT_TAX],
+  [DISCOUNT, null],
+];
+
+/**
+ * A summary row (excluded from the item-row count) ONLY if a summary label actually matched and
+ * resolved: one cell is a label that passes the same exclusion the labelled check uses, nothing
+ * but an amount follows the label in that cell, and the row holds exactly one amount. Anything
+ * else ("Total cost freight 1 40.00 40.00", "VAT exempt delivery ...", "Tax rule review 40.00")
+ * is item-like and must be accounted for. Exported for tests.
+ */
+export function summaryRow(line: string): boolean {
+  const cells = line.split("\t").map((c) => collapseLetterSpacing(c.replace(/\s+/g, " ").trim())).filter((c) => c !== "");
+  const amountCells = cells.filter((c) => readMoneyCell(c).kind === "amount").length;
+  for (const cell of cells) {
+    for (const [label, exclude] of SUMMARY_LABELS) {
+      if (exclude && exclude.test(cell)) continue;
+      const m = label.exec(cell);
+      if (!m) continue;
+      if (/[A-Za-z0-9]$/.test(m[0]) && /^[A-Za-z0-9]/.test(cell.slice(m[0].length))) continue;
+      const rest = cell.slice(m[0].length).replace(/^\s*:?\s*/, "");
+      if (rest === "" && amountCells === 1) return true;
+      if (rest !== "" && readMoneyCell(rest).kind === "amount" && amountCells === 0) return true;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -626,7 +659,7 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
   if (tax) checks.push(tax);
   // Cin7's total discount: list price minus line total, summed over lines and charges.
   const cin7Discount = round2([...snapshot.lines, ...snapshot.additionalCharges].reduce((acc, x) => acc + (round2(x.quantity * x.price) - x.total), 0));
-  const disc = labelledCheck("labelled_discount_equals_cin7", scanLabel(lines, DISCOUNT, null, hi.skip), cin7Discount, false);
+  const disc = labelledCheck("labelled_discount_equals_cin7", scanLabel(lines, DISCOUNT, null, hi.skip), cin7Discount, false, true);
   if (disc) checks.push(disc);
 
   // 5. Quote identity: Order.SaleOrderNumber, as a whole identifier.
@@ -649,7 +682,7 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
   checks.push(has(snapshot.tax) ? statusCheck("tax_in_pdf", "PASS") : statusCheck("tax_in_pdf", "FAIL", "amount_missing"));
 
   // 9. Every line and charge: total printed, and one distinct, column-consistent row each; no extra item rows.
-  const isSummaryRow = (line: string) => [GRAND, SUBTOTAL, TAX, DISCOUNT].some((re) => scanLabel([line], re, null).hits > 0);
+  const isSummaryRow = (line: string) => summaryRow(line);
   const rowReport = matchRows(lines, snapshot, isSummaryRow, aligned, hi);
   checks.push(statusCheck("item_table_header", rowReport.header, "header_ambiguous_or_unmapped"));
   if (snapshot.lines.length > 0) {

@@ -163,6 +163,9 @@ describe("review 4: layout.mts cases", () => {
     ["extra row below the item (two numbers)", { extra: [t(130, 400, "Installation"), t(366, 400, "1.00"), t(547, 400, "1500.00")] }],
     ["extra row below the item (one small money cell)", { extra: [t(130, 400, "Delivery extra"), t(547, 400, "99.00")] }],
     ["a printed document discount that Cin7 does not have", { summaryExtra: [t(380, 370, "Discount"), t(530, 370, "50.00")] }],
+    ["review 5: positioned extra 'Total cost freight' row", { extra: [t(130, 405, "Total cost freight"), t(366, 405, "1.00"), t(442, 405, "40.00"), t(547, 405, "40.00")] }],
+    ["review 5: positioned extra 'VAT exempt service' row", { extra: [t(130, 405, "VAT exempt service"), t(366, 405, "1.00"), t(442, 405, "40.00"), t(547, 405, "40.00")] }],
+    ["review 5: positioned 'free' variant at 0.00", { extra: [t(130, 405, "Total weight surcharge"), t(366, 405, "1.00"), t(442, 405, "0.00"), t(547, 405, "0.00")] }],
   ])("%s -> BLOCKED", async (_, o) => {
     expect((await go(o)).verdict).toBe("BLOCKED");
   });

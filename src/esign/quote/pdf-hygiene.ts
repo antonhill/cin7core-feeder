@@ -40,9 +40,8 @@ import { analyseOperators, type RenderOpCodes, type HiddenReason } from "./pdf-r
  *     overwrite a single digit (one digit of "286.00" is about 8% of the run), and combined with a
  *     digit drawn as a path or image on top, to change the rendered amount;
  *   - text hidden by a non-rectangular clip inside the clip's bounding box, or by a shading;
- *   - DIGIT-FREE text in the page's background colour when that background is not white, or
- *     digit-free near-white text on a qualifying dark band (amounts and other digits in near-white
- *     are always refused);
+ *   - DIGIT-FREE text in the page's background colour when that background is not white (any
+ *     near-white text containing digits is always refused);
  *   - digit re-mapping inside two-byte (CID, e.g. Identity-H) embedded fonts, glyph substitution
  *     inside any embedded font program, and Type 3 fonts (glyphs are arbitrary drawing
  *     procedures, so a glyph mapped to "1" may draw "7");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountsIn, matchQuotePdf, readMoneyCell, exactCents, containsIdentifier, cellEndsWithPhrase } from "../pdf-match";
+import { amountsIn, matchQuotePdf, readMoneyCell, exactCents, containsIdentifier, cellEndsWithPhrase, summaryRow } from "../pdf-match";
 import { buildLines } from "../pdf-text";
 import { inspectPdf } from "../pdf-hygiene";
 import { validateQuote } from "../validate";
@@ -478,5 +478,48 @@ describe("review 3: header mapping and item-row count", () => {
 
   it("identifier rows without decimals (VAT or registration numbers) are not item rows", () => {
     expect(statusOf(m([...base(), "VAT Reg\t4123456789", "Postal\t0001"]), "item_row_count")).toBe("PASS");
+  });
+});
+
+// ---- Fifth review (scratchpad match2.mts "round 5") ----
+describe("review 5: a row is a summary row only if its label resolves", () => {
+  const snap = () => snapshotOf(richSale());
+  const hdr = ["Example Trading Co", "Quotation SO-90001", `Customer: ${CUSTOMER}`, "Terms: 30 days", "Valid for 14 days"];
+  const L = ["TEST-SKU-A\tWidget A\t2\t50.00\t100.00", "TEST-SKU-B\tWidget B\t1\t100.00\t10%\t90.00", "TEST-SKU-C\tExempt item\t4\t2.50\t10.00", "Delivery\t1\t50.00\t50.00"];
+  const base = () => [...hdr, ...L, "Sub Total\t250.00", "VAT\t36.00", "Total\t286.00"];
+  const m = (extra: string[]) => matchQuotePdf([...base(), ...extra], snap());
+
+  it.each([
+    ["Total cost freight\t1\t40.00\t40.00"],
+    ["VAT exempt delivery\t1\t40.00\t40.00"],
+    ["Tax rule review\t40.00"],
+    ["Total weight surcharge\t1\t50.00\t50.00"],
+    ["Total cost freight\t1\t0.00\t0.00"],
+    ["VAT exempt delivery\t1\t0.00\t0.00"],
+    ["Tax rule review\t0.00"],
+    ["Total weight surcharge (free)\t0.00"],
+    ["Deposit required\t140.00"],
+    ["Discounted installation\t1\t40.00\t40.00"],
+    ["Less discount\t30.00"],
+    ["Rebate\t-30.00"],
+  ])("extra row %j -> BLOCKED", (row) => {
+    expect(m([row]).verdict).toBe("BLOCKED");
+  });
+
+  it("summaryRow units", () => {
+    expect(summaryRow("Sub Total\t250.00")).toBe(true);
+    expect(summaryRow("Total: R286.00")).toBe(true);
+    expect(summaryRow("Branch code: 250655\tSignature: ___\tDiscount\t0.00")).toBe(true);
+    expect(summaryRow("Acc no: 123456789\tVAT @ 15 %\t0.00")).toBe(true);
+    expect(summaryRow("Total cost freight\t1\t40.00\t40.00")).toBe(false);
+    expect(summaryRow("Total\t250.00\t286.00")).toBe(false);
+    expect(summaryRow("Tax rule review\t40.00")).toBe(false);
+  });
+
+  it("nit 1: a printed discount is compared by absolute value", () => {
+    expect(statusOf(m(["Discount\t10.00"]), "labelled_discount_equals_cin7")).toBe("PASS");
+    expect(statusOf(m(["Discount\t-10.00"]), "labelled_discount_equals_cin7")).toBe("PASS");
+    expect(statusOf(m(["Discount\t30.00"]), "labelled_discount_equals_cin7")).toBe("FAIL");
+    expect(statusOf(m(["Discount\t-30.00"]), "labelled_discount_equals_cin7")).toBe("FAIL");
   });
 });
