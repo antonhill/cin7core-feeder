@@ -119,12 +119,15 @@ describe("synthetic passing fixtures PASS", () => {
       "order_number_in_pdf",
       "customer_in_pdf",
       "terms_in_pdf",
+      "memo_in_pdf",
       "total_before_tax_in_pdf",
       "tax_in_pdf",
       "line_totals_in_pdf",
       "line_rows_in_pdf",
       "charge_totals_in_pdf",
       "charge_rows_in_pdf",
+      "item_row_count",
+      "no_unexplained_labelled_amount",
     ]);
     expect(r.verdict).toBe("PASS");
   });
@@ -139,7 +142,8 @@ describe("matcher cases on reading lines", () => {
     "Widget A\t2\t50.00\t0\t100.00",
     "Widget B\t1\t100.00\t10%\t90.00",
     "Exempt item\t4\t2.50\t0\t10.00",
-    "Delivery\t50.00",
+    "Delivery\t1\t50.00\t50.00",
+    "Valid for 14 days",
     "Sub Total\t250.00",
     "VAT\t36.00",
     "Grand Total\tR 286.00",
@@ -227,7 +231,7 @@ describe("matcher cases on reading lines", () => {
 describe("review B1: every grand-total label must resolve; a correct total elsewhere never hides a wrong one", () => {
   const snap = () => snapshotOf(richSale());
   // The reviewer's base lines, plus the Terms the quote carries.
-  const base = ["Example Trading Co", `Quotation SO-90001 for ${CUSTOMER}`, "Terms 30 days", "Widget A\t2\t50.00\t100.00", "Widget B\t1\t100.00\t10%\t90.00", "Exempt item\t4\t2.50\t10.00", "Delivery\t50.00", "Sub Total\t250.00", "VAT\t36.00"];
+  const base = ["Example Trading Co", `Quotation SO-90001 for ${CUSTOMER}`, "Terms 30 days", "Widget A\t2\t50.00\t100.00", "Widget B\t1\t100.00\t10%\t90.00", "Exempt item\t4\t2.50\t10.00", "Delivery\t1\t50.00\t50.00", "Valid for 14 days", "Sub Total\t250.00", "VAT\t36.00"];
   const total = (extra: string[]) => {
     const r = matchQuotePdf([...base, ...extra], snap());
     return { verdict: r.verdict, status: statusOf(r, "labelled_total_equals_cin7_total") };
@@ -273,8 +277,9 @@ describe("review B1: every grand-total label must resolve; a correct total elsew
     expect(total(["SKU\tDescription\tQty\tPrice\tTotal", "Total\t286.00"]).status).toBe("PASS");
   });
 
-  it("'Totals' / 'Balanced' are not labels", () => {
-    expect(total(["Totals shown in ZAR", "Total\t286.00"]).status).toBe("PASS");
+  it("'Balanced' is not a label; prose starting with 'Totals' is now an unresolved grand-total label (review 2)", () => {
+    expect(total(["Balanced budget", "Total\t286.00"]).status).toBe("PASS");
+    expect(total(["Totals shown in ZAR", "Total\t286.00"]).status).toBe("UNVERIFIED");
   });
 
   it("a sub-total or tax label with an unreadable amount makes its check UNVERIFIED", () => {
@@ -317,7 +322,7 @@ describe("review SF2/SF7: exact cents", () => {
 
 describe("review SF1: row-anchored line and charge matching", () => {
   const snap = () => snapshotOf(richSale());
-  const lines = ["Quotation SO-90001", CUSTOMER, "Terms 30 days", "TEST-SKU-A\tWidget A\t2\t50.00\t0\t100.00", "TEST-SKU-B\tWidget B\t1\t100.00\t10\t90.00", "TEST-SKU-C\tExempt item\t4\t2.50\t0\t10.00", "Delivery\t1\t50.00\t50.00", "Sub Total\t250.00", "VAT\t36.00", "Total\t286.00"];
+  const lines = ["Quotation SO-90001", CUSTOMER, "Terms 30 days", "TEST-SKU-A\tWidget A\t2\t50.00\t0\t100.00", "TEST-SKU-B\tWidget B\t1\t100.00\t10\t90.00", "TEST-SKU-C\tExempt item\t4\t2.50\t0\t10.00", "Delivery\t1\t50.00\t50.00", "Valid for 14 days", "Sub Total\t250.00", "VAT\t36.00", "Total\t286.00"];
   const swap = (from: string, to: string) => matchQuotePdf(lines.map((l) => (l === from ? to : l)), snap());
 
   it("control passes", () => {
@@ -360,5 +365,84 @@ describe("review SF6: customer and order-number boundaries", () => {
     expect(cellEndsWithPhrase(["Customer: Fictitious Orchards Ltd"], CUSTOMER)).toBe(true);
     expect(cellEndsWithPhrase(["fictitious  orchards ltd."], CUSTOMER)).toBe(true);
     expect(cellEndsWithPhrase(["XFictitious Orchards Ltd"], CUSTOMER)).toBe(false);
+  });
+});
+
+// ---- Second review (scratchpad match2.mts) ----
+describe("review 2: match2 cases", () => {
+  const snap = () => snapshotOf(richSale());
+  const hdr = ["Example Trading Co", "Quotation SO-90001", `Customer: ${CUSTOMER}`, "Terms: 30 days", "Valid for 14 days"];
+  const L = { a: "TEST-SKU-A\tWidget A\t2\t50.00\t100.00", b: "TEST-SKU-B\tWidget B\t1\t100.00\t10%\t90.00", c: "TEST-SKU-C\tExempt item\t4\t2.50\t10.00", d: "Delivery\t1\t50.00\t50.00" };
+  const tail = ["Sub Total\t250.00", "VAT\t36.00"];
+  const base = (over: Partial<typeof L> = {}, extra: string[] = ["Total\t286.00"]) => [...hdr, ...Object.values({ ...L, ...over }), ...tail, ...extra];
+  const blocked = (lines: string[]) => matchQuotePdf(lines, snap());
+
+  it.each<[string, string[]]>([
+    ["control", base()],
+    ["Total incl. VAT", base({}, ["Total incl. VAT\t286.00"])],
+    ["Total (incl. VAT) R 286.00 in one cell", base({}, ["Total (incl. VAT) R 286.00"])],
+    ["Total incl. 15% VAT", base({}, ["Total incl. 15% VAT\t286.00"])],
+    ["TOTAL ZAR (incl VAT)", base({}, ["TOTAL ZAR (incl VAT)\t286.00"])],
+    ["Grand Total with an empty cell before the amount", base({}, ["Grand Total\t\t286.00"])],
+  ])("positive control passes: %s", (_, lines) => {
+    const r = blocked(lines);
+    expect(r.checks.filter((c) => c.status !== "PASS")).toEqual([]);
+  });
+
+  it.each<[string, string[]]>([
+    ["wrong total on the next line + correct", base({}, ["Total", "125.00", "Total\t286.00"])],
+    ["ZAR cell + wrong", base({}, ["Total\tZAR\t125.00", "Total\t286.00"])],
+    ["suffix", base({}, ["Total\t125.00 *", "Total\t286.00"])],
+    ["prose", base({}, ["Total amount payable 125.00", "Total\t286.00"])],
+    ["Amount Due", base({}, ["Amount Due\tR 125.00", "Total\t286.00"])],
+    ["Balance Payable", base({}, ["Balance Payable\t125.00", "Total\t286.00"])],
+    ["285.995", base({}, ["Total\t285.995"])],
+    ["amount two cells later with a number between", base({}, ["Total\t3\t125.00", "Total\t286.00"])],
+    ["label + text cell + amount", base({}, ["Total\tincl VAT\t125.00", "Total\t286.00"])],
+    ["multi-column: Total then another labelled amount", base({}, ["Total\t286.00\tAccount\t125.00"])],
+    ["multi-column: excl/incl columns", base({}, ["Total\t250.00\t286.00"])],
+    ["Total due now (wrong)", base({}, ["Total due now\t125.00", "Total\t286.00"])],
+    ["Final Total (wrong)", base({}, ["Final Total\t125.00", "Total\t286.00"])],
+    ["standalone Amount (wrong)", base({}, ["Amount\t125.00", "Total\t286.00"])],
+    ["letter-spaced T o t a l (wrong)", base({}, ["T o t a l\t125.00", "Total\t286.00"])],
+    ["Totals (wrong)", base({}, ["Totals\t125.00", "Total\t286.00"])],
+    ["Total: 1 250.00", base({}, ["Total:\t1 250.00"])],
+    ["swapped qty/price columns", base({ a: "TEST-SKU-A\tWidget A\t50\t2.00\t100.00" })],
+    ["wrong qty with extra numbers", base({ a: "TEST-SKU-A\tWidget A\t4\t25.00\t100.00\t2\t50" })],
+    ["quantity only inside the name cell", base({ a: "TEST-SKU-A\tWidget A x 2 pack\t3\t50.00\t100.00" })],
+    ["extra unpriced item row", [...base(), "Free installation included\t1\t0.00\t0.00"]],
+    ["extra priced item row", [...base(), "TEST-SKU-Z\tBonus\t10\t500.00\t5000.00"]],
+    ["wrong discount shown", base({ b: "TEST-SKU-B\tWidget B\t1\t100.00\t20%\t90.00\t10" })],
+    ["charge with wrong qty/price", base({ d: "Delivery\t5\t10.00\t50.00" })],
+    ["customer prefix of a longer name", base().map((l) => (l.startsWith("Customer:") ? `Customer: ${CUSTOMER} Holdings` : l))],
+    ["order number with a suffix", base().map((l) => (l === "Quotation SO-90001" ? "Quotation SO-90001-R2" : l))],
+    ["different terms", base().map((l) => (l.startsWith("Terms") ? "Terms: 7 days" : l))],
+    ["terms superstring (130 days)", base().map((l) => (l.startsWith("Terms") ? "Terms: 130 days" : l))],
+    ["memo contradicted (memo absent, other validity printed)", base().map((l) => (l === "Valid for 14 days" ? "Valid for 2 days" : l))],
+  ])("blocked: %s", (_, lines) => {
+    expect(blocked(lines).verdict).toBe("BLOCKED");
+  });
+
+  it("the specific checks that block the SF1 cases", () => {
+    const st = (lines: string[], name: string) => statusOf(blocked(lines), name);
+    expect(st(base({ a: "TEST-SKU-A\tWidget A\t50\t2.00\t100.00" }), "line_rows_in_pdf")).toBe("UNVERIFIED");
+    expect(st([...base(), "Free installation included\t1\t0.00\t0.00"], "item_row_count")).toBe("UNVERIFIED");
+    expect(st(base({ d: "Delivery\t5\t10.00\t50.00" }), "charge_rows_in_pdf")).toBe("UNVERIFIED");
+    expect(st(base({}, ["Total\t286.00\tAccount\t125.00"]), "no_unexplained_labelled_amount")).toBe("UNVERIFIED");
+    expect(st(base().filter((l) => l !== "Valid for 14 days"), "memo_in_pdf")).toBe("UNVERIFIED");
+  });
+
+  it("a table header fixes the column order: a row in header order passes, the same numbers re-ordered do not", () => {
+    const withHeader = (a: string) => [...hdr, "SKU\tDescription\tQty\tPrice\tTotal", a, "TEST-SKU-B\tWidget B\t1\t100.00\t90.00", L.c, L.d, ...tail, "Total\t286.00"];
+    // Header without a discount column: Widget B's 10% discount is then not printed, so the row cannot be verified.
+    expect(statusOf(blocked(withHeader(L.a)), "line_rows_in_pdf")).toBe("UNVERIFIED");
+    const hdr2 = (a: string) => [...hdr, "SKU\tDescription\tQty\tPrice\tDisc %\tTotal", a, "TEST-SKU-B\tWidget B\t1\t100.00\t10\t90.00", "TEST-SKU-C\tExempt item\t4\t2.50\t0\t10.00", "Delivery\t1\t50.00\t0\t50.00", ...tail, "Total\t286.00"];
+    expect(statusOf(blocked(hdr2("TEST-SKU-A\tWidget A\t2\t50.00\t0\t100.00")), "line_rows_in_pdf")).toBe("PASS");
+    expect(statusOf(blocked(hdr2("TEST-SKU-A\tWidget A\t50.00\t2\t0\t100.00")), "line_rows_in_pdf")).toBe("UNVERIFIED");
+  });
+
+  it("presence checks use exact cents (nit 1)", () => {
+    const r = blocked(base().map((l) => (l === "VAT\t36.00" ? "VAT\t36.004" : l)));
+    expect(statusOf(r, "tax_in_pdf")).toBe("FAIL");
   });
 });

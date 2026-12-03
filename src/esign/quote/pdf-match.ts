@@ -58,6 +58,21 @@ export function amountsIn(text: string): number[] {
   return out;
 }
 
+/** Exact cents of every amount token with at most two decimals (tokens with more are skipped). */
+export function centsIn(text: string): number[] {
+  const cleaned = text.replace(/(^|[\s(:=])(?:ZAR|R)\s?(?=-?\d)/g, "$1");
+  const out: number[] = [];
+  for (const m of cleaned.matchAll(AMOUNT_RE)) {
+    const tok = m[1] !== undefined ? m[1].replace(SPACES, "").replace(",", ".") : m[2].replace(SPACES, "").replace(/,/g, "");
+    const neg = tok.startsWith("-");
+    const [i, f = ""] = (neg ? tok.slice(1) : tok).split(".");
+    if (f.length > 2) continue;
+    const c = Number(i) * 100 + Number(f.padEnd(2, "0"));
+    if (Number.isSafeInteger(c)) out.push(neg ? -c : c);
+  }
+  return out;
+}
+
 /** Result of reading ONE cell as a money amount. */
 export type CellAmount = { kind: "amount"; cents: number } | { kind: "unreadable"; reason: string } | { kind: "none" };
 
@@ -114,16 +129,16 @@ export function exactCents(n: number): number | null {
 // Labels
 // ---------------------------------------------------------------------------------------------
 
-const INCL = String.raw`(?:\s*\(?\s*(?:incl(?:uding|usive)?\.?|inc\.?)\s*(?:of\s+)?(?:vat|tax)\s*\)?)?`;
+const INCL = String.raw`(?:\s*\(?\s*(?:incl(?:uding|usive)?\.?|inc\.?)\s*(?:of\s+)?(?:\d{1,2}(?:[.,]\d+)?\s*%\s*)?(?:vat|tax)\s*\)?)?`;
 const CUR = String.raw`(?:\s*\(\s*(?:zar|r)\s*\))?`;
 
 /** Grand-total labels (lower-cased match on a normalised cell). */
 const GRAND = new RegExp(
-  String.raw`^(?:grand\s+total|(?:quote|quotation|order)\s+total|amount\s+(?:due|payable)|balance(?:\s+(?:due|payable))?|total(?:\s+(?:amount(?:\s+(?:due|payable))?|due|payable|price|value|zar))?)${INCL}${CUR}\s*:?`,
+  String.raw`^(?:(?:grand|final|quote|quotation|order)\s+total|amount\s+(?:due|payable)|amount(?=\s*:?\s*(?:$|(?:ZAR|R)?\s?-?\d))|balance(?:\s+(?:due|payable))?|totals?(?:\s+(?:amount(?:\s+(?:due|payable))?|due(?:\s+now)?|payable|price|value|zar))?)${INCL}${CUR}\s*:?`,
   "i",
 );
 /** Cells that start like a grand total but are a different quantity: never treated as one. */
-const NOT_GRAND = /^(?:sub\s*-?\s*total|total\s*(?:before|excl\.?|excluding|ex\.?(?:\s|$)|nett?|tax|vat|gst|discount|disc\.?|qty|quantity|units|items|weight|volume|cost|paid|payments?|prepaid|prepayments?|deposit|due\s+now)|balance\s+(?:brought|carried|b\/f|c\/f))/i;
+const NOT_GRAND = /^(?:sub\s*-?\s*total|total\s*(?:before|excl\.?|excluding|ex\.?(?:\s|$)|nett?|tax|vat|gst|discount|disc\.?|qty|quantity|units|items|weight|volume|cost|paid|payments?|prepaid|prepayments?|deposit)|balance\s+(?:brought|carried|b\/f|c\/f))/i;
 const SUBTOTAL = /^(?:sub\s*-?\s*total|nett?\s+total|total\s+(?:before\s+(?:tax|vat)|excl\.?(?:uding)?\s*(?:vat|tax)?|ex\.?\s*(?:vat|tax)))\s*:?/i;
 const TAX = /^(?:total\s+(?:tax|vat)|(?:vat|tax)(?:\s*(?:amount|@?\s*\(?\s*\d{1,2}(?:\.\d+)?\s*%\s*\)?))?)\s*:?/i;
 /** VAT/tax words that are identifiers or descriptions, not the tax amount. */
@@ -145,10 +160,15 @@ interface LabelScan {
   unreadable: number;
 }
 
+/** "T o t a l" -> "Total": letter-spaced words are collapsed before label matching. */
+export function collapseLetterSpacing(cell: string): string {
+  return cell.replace(/(?<![A-Za-z])(?:[A-Za-z] ){2,}[A-Za-z](?![A-Za-z])/g, (m) => m.replace(/ /g, ""));
+}
+
 function scanLabel(lines: string[], label: RegExp, exclude: RegExp | null): LabelScan {
   const res: LabelScan = { hits: 0, cents: [], unreadable: 0 };
   for (const line of lines) {
-    const cells = line.split("\t").map((c) => c.replace(/\s+/g, " ").trim());
+    const cells = line.split("\t").map((c) => collapseLetterSpacing(c.replace(/\s+/g, " ").trim()));
     if (isHeaderRow(cells)) continue;
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i];
@@ -174,7 +194,9 @@ function scanLabel(lines: string[], label: RegExp, exclude: RegExp | null): Labe
         continue;
       }
       let j = i + 1;
+      while (j < cells.length && cells[j] === "") j++;
       if (j < cells.length && CURRENCY_CELL.test(cells[j])) j++;
+      while (j < cells.length && cells[j] === "") j++;
       if (j >= cells.length) {
         res.unreadable++; // amount is not on this row (e.g. on the next line)
         continue;
@@ -242,32 +264,131 @@ const PLACEHOLDER = /«[^»\n]{0,80}»|<<\s*[A-Za-z_][\w.]{0,60}\s*>>|\{\{[^}\n]
 // Rows
 // ---------------------------------------------------------------------------------------------
 
+/** A whole cell read as a plain number (quantity, price, percent or amount), or null. */
+export function numericCell(raw: string): number | null {
+  const t = raw.replace(/\s+/g, " ").trim().replace(/\s*%$/, "");
+  const m = new RegExp(String.raw`^(?:ZAR|R)?\s?(-?)(${MONEY_INT})(?:([.,])(\d+))?$`).exec(t);
+  if (!m) return null;
+  const intDigits = m[2].replace(SPACES, "").replace(/,/g, "");
+  if (m[3] === "," && m[4].length === 3) return null; // ambiguous "1,234" style already handled by MONEY_INT
+  const n = Number(`${m[1]}${intDigits}${m[4] !== undefined ? "." + m[4] : ""}`);
+  return Number.isFinite(n) ? n : null;
+}
+
+type Role = "qty" | "price" | "discount" | "tax" | "total";
+const ROLE_HEADERS: Array<[Role, RegExp]> = [
+  ["qty", /^(?:qty|quantity|units?|no\.?\s+of\s+units)$/i],
+  ["price", /^(?:unit\s+price|price|rate|unit\s+cost|price\s+each)$/i],
+  ["discount", /^(?:disc(?:ount)?\.?(?:\s*%)?|%)$/i],
+  ["tax", /^(?:tax|vat|tax\s+amount|vat\s+amount)$/i],
+  ["total", /^(?:total|line\s+total|amount|ext(?:ended)?\.?(?:\s+(?:price|total))?|nett?\s+amount)$/i],
+];
+
+interface Item {
+  kind: "line" | "charge";
+  ident: string[];
+  qty: number;
+  price: number;
+  discount: number;
+  tax: number;
+  total: number;
+}
+
 const numEq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-interface Row {
+function roleMatches(role: Role, v: number, it: Item): boolean {
+  switch (role) {
+    case "qty":
+      return numEq(v, it.qty);
+    case "price":
+      return numEq(v, it.price) || numEq(v, round2(it.price));
+    case "discount":
+      return numEq(v, it.discount);
+    case "tax":
+      return exactCents(v) !== null && exactCents(v) === exactCents(it.tax);
+    case "total":
+      return exactCents(v) !== null && exactCents(v) === exactCents(it.total);
+  }
+}
+
+/** Column patterns accepted when no table header was found, left to right. */
+function headerlessPatterns(it: Item): Role[][] {
+  const withDisc: Role[][] = [["qty", "price", "discount", "total"], ["qty", "price", "discount", "tax", "total"], ["qty", "price", "discount", "total", "tax"]];
+  const noDisc: Role[][] = [["qty", "price", "total"], ["qty", "price", "tax", "total"], ["qty", "price", "total", "tax"]];
+  return it.discount === 0 ? [...noDisc, ...withDisc] : withDisc;
+}
+
+interface ParsedRow {
   cells: string[];
   nums: number[];
+  text: string[];
 }
 
-function rowHas(nums: number[], v: number): boolean {
-  return nums.some((x) => numEq(x, v));
+function parseRow(line: string): ParsedRow {
+  const cells = line.split("\t").map((c) => c.replace(/\s+/g, " ").trim()).filter((c) => c !== "");
+  const nums: number[] = [];
+  const text: string[] = [];
+  for (const c of cells) {
+    const n = numericCell(c);
+    if (n === null) text.push(c);
+    else nums.push(n);
+  }
+  return { cells, nums, text };
 }
 
-function lineRowFound(rows: Row[], l: QuoteSnapshot["lines"][number]): boolean {
-  return rows.some((r) => {
-    const ident = (l.sku && cellContainsPhrase(r.cells, l.sku)) || (l.name && cellContainsPhrase(r.cells, l.name));
-    if (!ident) return false;
-    const priceOk = rowHas(r.nums, l.price) || rowHas(r.nums, round2(l.price));
-    const discOk = l.discount === 0 || rowHas(r.nums, l.discount);
-    return rowHas(r.nums, l.quantity) && priceOk && discOk && rowHas(r.nums, l.total);
-  });
+function rowFitsItem(r: ParsedRow, it: Item, headerRoles: Role[] | null): boolean {
+  if (!it.ident.some((id) => cellContainsPhrase(r.text, id))) return false;
+  const fits = (roles: Role[]) => roles.length === r.nums.length && roles.every((role, i) => roleMatches(role, r.nums[i], it));
+  if (headerRoles && headerRoles.length > 0) return (it.discount === 0 || headerRoles.includes("discount")) && fits(headerRoles);
+  return headerlessPatterns(it).some(fits);
 }
 
-function chargeRowFound(rows: Row[], c: QuoteSnapshot["additionalCharges"][number]): boolean {
-  if (!c.description) return false;
-  return rows.some((r) => cellContainsPhrase(r.cells, c.description!) && rowHas(r.nums, c.total));
+interface RowReport {
+  lines: "PASS" | "UNVERIFIED";
+  charges: "PASS" | "UNVERIFIED";
+  count: "PASS" | "UNVERIFIED";
 }
+
+/**
+ * Row-anchored matching. Each Cin7 line / charge must own one DISTINCT row whose text cells carry
+ * its SKU, name or description and whose numeric cells are exactly its quantity, unit price,
+ * discount (where printed or non-zero), tax (where printed) and total, in the column order of the
+ * table header when one is found, otherwise left to right as qty, price, [discount], [tax], total.
+ * Numbers inside text cells (e.g. "x 2 pack" in a name) are ignored. The number of item-like rows
+ * (three or more numeric cells, not a summary label row) must equal lines + charges.
+ */
+function matchRows(lines: string[], snapshot: QuoteSnapshot, isSummaryRow: (line: string) => boolean): RowReport {
+  const rows = lines.map(parseRow);
+  const headerIdx = lines.findIndex((l) => isHeaderRow(l.split("\t").map((c) => c.replace(/\s+/g, " ").trim())));
+  let headerRoles: Role[] | null = null;
+  if (headerIdx >= 0) {
+    headerRoles = [];
+    for (const c of rows[headerIdx].cells) {
+      const role = ROLE_HEADERS.find(([, re]) => re.test(c));
+      if (role) headerRoles.push(role[0]);
+    }
+  }
+  const items: Item[] = [
+    ...snapshot.lines.map((l): Item => ({ kind: "line", ident: [l.sku, l.name].filter((x): x is string => !!x), qty: l.quantity, price: l.price, discount: l.discount, tax: l.tax, total: l.total })),
+    ...snapshot.additionalCharges.map((c): Item => ({ kind: "charge", ident: c.description ? [c.description] : [], qty: c.quantity, price: c.price, discount: c.discount, tax: c.tax, total: c.total })),
+  ];
+  const used = new Set<number>();
+  let linesOk = true;
+  let chargesOk = true;
+  for (const it of items) {
+    const idx = rows.findIndex((r, i) => i !== headerIdx && !used.has(i) && rowFitsItem(r, it, headerRoles));
+    if (idx === -1) {
+      if (it.kind === "line") linesOk = false;
+      else chargesOk = false;
+    } else used.add(idx);
+  }
+  const itemLike = rows.filter((r, i) => i !== headerIdx && r.nums.length >= 3 && !isSummaryRow(lines[i])).length;
+  return { lines: linesOk ? "PASS" : "UNVERIFIED", charges: chargesOk ? "PASS" : "UNVERIFIED", count: itemLike === items.length ? "PASS" : "UNVERIFIED" };
+}
+
+/** A row that carries a summary/money label word: its amounts are "labelled-looking". */
+const LABEL_WORD = /\b(?:total|totals|amount|balance|due|payable|sum|nett?|grand|subtotal|vat|tax|price|value|charge|fee|deposit)\b/i;
 
 const statusCheck = (name: string, status: CheckStatus, reason?: string): Check => (status === "PASS" ? { name, status } : { name, status, reason });
 
@@ -275,12 +396,11 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot): PdfMatc
   const checks: Check[] = [];
   const all = lines.join("\n");
   const allCells = lines.flatMap((l) => l.split("\t"));
-  const amountSet = new Set(lines.flatMap((l) => amountsIn(l)).map((n) => Math.round(n * 100)));
+  const amountSet = new Set(lines.flatMap((l) => centsIn(l)));
   const has = (n: number) => {
     const c = exactCents(n);
     return c !== null && amountSet.has(c);
   };
-  const rows: Row[] = lines.map((l) => ({ cells: l.split("\t"), nums: amountsIn(l) }));
 
   // 0. There must be a text layer to read (a scanned image cannot be matched).
   checks.push(all.replace(/\s/g, "").length >= MIN_TEXT_CHARS ? statusCheck("pdf_text_layer", "PASS") : statusCheck("pdf_text_layer", "UNVERIFIED", "no_text_layer"));
@@ -306,24 +426,48 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot): PdfMatc
   // 6. Customer name, ending its cell (not a prefix of a longer name).
   checks.push(cellEndsWithPhrase(allCells, snapshot.customer) ? statusCheck("customer_in_pdf", "PASS") : statusCheck("customer_in_pdf", "FAIL", "customer_missing"));
 
-  // 7. Terms, when Cin7 has them.
+  // 7. Terms and memo, when Cin7 has them.
   if (snapshot.terms && snapshot.terms.trim() !== "") {
     checks.push(cellContainsPhrase(allCells, snapshot.terms) ? statusCheck("terms_in_pdf", "PASS") : statusCheck("terms_in_pdf", "UNVERIFIED", "terms_not_found"));
   }
+  if (snapshot.memo && snapshot.memo.trim() !== "") {
+    checks.push(cellContainsPhrase([lines.map((l) => l.replace(/\t/g, " ")).join(" ")], snapshot.memo) ? statusCheck("memo_in_pdf", "PASS") : statusCheck("memo_in_pdf", "UNVERIFIED", "memo_not_found"));
+  }
 
-  // 8. The sub-total and tax amounts are printed somewhere.
+  // 8. The sub-total and tax amounts are printed somewhere (exact cents).
   checks.push(has(snapshot.totalBeforeTax) ? statusCheck("total_before_tax_in_pdf", "PASS") : statusCheck("total_before_tax_in_pdf", "FAIL", "amount_missing"));
   checks.push(has(snapshot.tax) ? statusCheck("tax_in_pdf", "PASS") : statusCheck("tax_in_pdf", "FAIL", "amount_missing"));
 
-  // 9. Every line total and charge total is printed, and each line / charge is one row.
+  // 9. Every line and charge: total printed, and one distinct, column-consistent row each; no extra item rows.
+  const isSummaryRow = (line: string) => [GRAND, SUBTOTAL, TAX].some((re) => scanLabel([line], re, null).hits > 0);
+  const rowReport = matchRows(lines, snapshot, isSummaryRow);
   if (snapshot.lines.length > 0) {
     checks.push(snapshot.lines.every((l) => has(l.total)) ? statusCheck("line_totals_in_pdf", "PASS") : statusCheck("line_totals_in_pdf", "FAIL", "line_total_missing"));
-    checks.push(snapshot.lines.every((l) => lineRowFound(rows, l)) ? statusCheck("line_rows_in_pdf", "PASS") : statusCheck("line_rows_in_pdf", "UNVERIFIED", "line_row_not_found"));
+    checks.push(statusCheck("line_rows_in_pdf", rowReport.lines, "line_row_not_found"));
   }
   if (snapshot.additionalCharges.length > 0) {
     checks.push(snapshot.additionalCharges.every((c) => has(c.total)) ? statusCheck("charge_totals_in_pdf", "PASS") : statusCheck("charge_totals_in_pdf", "FAIL", "charge_total_missing"));
-    checks.push(snapshot.additionalCharges.every((c) => chargeRowFound(rows, c)) ? statusCheck("charge_rows_in_pdf", "PASS") : statusCheck("charge_rows_in_pdf", "UNVERIFIED", "charge_row_not_found"));
+    checks.push(statusCheck("charge_rows_in_pdf", rowReport.charges, "charge_row_not_found"));
   }
+  checks.push(statusCheck("item_row_count", rowReport.count, "item_row_count_mismatch"));
+
+  // 10. No unexplained large amount on a labelled row: any amount at least as large as the
+  // largest line total, on a row carrying a money label word, must be a Cin7 value.
+  const cin7Cents = new Set(
+    [snapshot.total, snapshot.totalBeforeTax, snapshot.tax, ...snapshot.lines.flatMap((l) => [l.total, l.tax, round2(l.price)]), ...snapshot.additionalCharges.flatMap((c) => [c.total, c.tax, round2(c.price)])]
+      .map(exactCents)
+      .filter((c): c is number => c !== null),
+  );
+  const maxLine = Math.max(0, ...[...snapshot.lines, ...snapshot.additionalCharges].map((x) => exactCents(x.total) ?? 0));
+  const unexplained = lines.some((l) => {
+    const cells = l.split("\t").map((c) => collapseLetterSpacing(c.replace(/\s+/g, " ").trim()));
+    if (!cells.some((c) => LABEL_WORD.test(c) && numericCell(c) === null)) return false;
+    return cells.some((c) => {
+      const a = readMoneyCell(c);
+      return a.kind === "amount" && Math.abs(a.cents) >= maxLine && !cin7Cents.has(a.cents);
+    });
+  });
+  checks.push(unexplained ? statusCheck("no_unexplained_labelled_amount", "UNVERIFIED", "labelled_amount_not_a_cin7_value") : statusCheck("no_unexplained_labelled_amount", "PASS"));
 
   return {
     verdict: checks.every((c) => c.status === "PASS") ? "PASS" : "BLOCKED",
