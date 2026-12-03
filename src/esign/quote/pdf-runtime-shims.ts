@@ -157,4 +157,3 @@ if (typeof U8.prototype.toBase64 !== "function") {
     return Buffer.from(this.buffer, this.byteOffset, this.byteLength).toString(opts?.alphabet === "base64url" ? "base64url" : "base64");
   });
 }
-

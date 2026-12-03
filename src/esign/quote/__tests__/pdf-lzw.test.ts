@@ -90,14 +90,15 @@ describe("review 4, SF1: LZW clear-code floods and growth bombs are refused fast
     expect(ms).toBeLessThan(1000);
     expect(r).toBeInstanceOf(UnscannableStream);
   });
-  it("a valid maximal KwKwK growth stream decodes in linear time and respects the cap", () => {
-    const big = Buffer.alloc(3_000_000, 0x61);
+  it("a valid maximal KwKwK growth stream (1 MB) decodes in linear time and respects the cap", () => {
+    // 1 MB keeps the (slow, test-only) encoder well inside the test timeout under full-suite load.
+    const big = Buffer.alloc(1_000_000, 0x61);
     const enc = lzwEncode(big);
     const [r, ms] = timed(() => lzwDecode(enc, 1, 1e9));
     expect(ms).toBeLessThan(2000);
     expect((r as Buffer).length).toBe(big.length);
     expect(timed(() => lzwDecode(enc, 1, 1000))[0]).toBeInstanceOf(DecompressionLimit);
-  });
+  }, 30_000);
   it("a 9 MB clear-code flood inside a PDF fails the byte/object layers within the time budget", async () => {
     const { scanPdfBytes, inspectPdf, DEFAULT_PDF_LIMITS } = await import("../pdf-hygiene");
     const data = pack(new Array(8_000_000).fill(256));
