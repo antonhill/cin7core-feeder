@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { normaliseSha256, parseAuditLogPdf, parseAuditLogText } from "../audit-log";
-import { extractPdfText } from "../pdf-text";
+import { extractPdfText, parseCMap } from "../pdf-text";
 import { auditLikePdf, b64url } from "./synthetic-pdf";
 
 // Fictitious values only: example.com, RFC 5737 documentation IPs, synthetic digests.
@@ -72,6 +72,17 @@ describe("parseAuditLogText", () => {
     expect(f.signerCompletedLine).toBe(false);
   });
 
+  it("review nit: reads hex digests in the text as hex (not as truncated base64url)", () => {
+    const f = parseAuditLogText(`Original SHA256: ${ORIGINAL_HEX}\nResult SHA256: ${RESULT_HEX.toUpperCase()}`);
+    expect(f.originalSha256).toEqual([ORIGINAL_HEX]);
+    expect(f.resultSha256).toEqual([RESULT_HEX]);
+  });
+
+  it("review nit: a longer token is not truncated into a digest", () => {
+    expect(parseAuditLogText(`Original SHA256: ${b64url(ORIGINAL_HEX).replace(/=$/, "")}XYZ`).originalSha256).toEqual([]);
+    expect(parseAuditLogText(`Original SHA256: ${ORIGINAL_HEX}ab`).originalSha256).toEqual([]);
+  });
+
   it("accepts an IPv6 address and reports a missing user agent as null", () => {
     const f = parseAuditLogText(["IP: 2001:db8::1", "Time zone: UTC", "Event Log"].join("\n"));
     expect(f.sessions).toEqual([{ ip: "2001:db8::1", userAgent: null }]);
@@ -103,6 +114,16 @@ describe("extractPdfText on a synthetic Identity-H/ToUnicode PDF", () => {
     expect(f.originalSha256).toEqual([ORIGINAL_HEX]);
     expect(f.sessions[0].ip).toBe("192.0.2.10");
     expect(f.sessions[0].userAgent).toBe(UA);
+  });
+
+  it("review nit: CMap expansion is capped (ranges past the budget are ignored)", () => {
+    const cs = "1 begincodespacerange <0000> <FFFF> endcodespacerange";
+    const full = "1 beginbfrange\n<0000> <FFFF> <0041>\nendbfrange";
+    const later = "1 beginbfrange\n<0000> <0000> <005A>\nendbfrange";
+    const m = parseCMap(`${cs}\n${full}\n${later}`);
+    expect(m.map.size).toBe(65_536);
+    expect(m.map.get(0)).toBe("A"); // the later range would have set "Z" without the cap
+    expect(parseCMap(`${cs}\n${later}`).map.get(0)).toBe("Z");
   });
 
   it("returns nothing (never throws) for non-PDF or corrupt input", () => {

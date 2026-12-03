@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ProviderError } from "../../provider";
-import { DocusealClient, appHostFor, isAllowedDownloadUrl, isAllowedRoute, redact, safeErrorDetail, validateApiBase } from "../client";
+import { DocusealClient, appHostFor, isAllowedDownloadUrl, isAllowedRoute, isOpaqueToken, redact, safeErrorDetail, validateApiBase } from "../client";
 import type { DocusealCreateBody } from "../types";
 
 const KEY = "synthKEY0123456789abcdefSYNTHETICnotreal00";
@@ -126,17 +126,53 @@ describe("request transport", () => {
   });
 
   it.each([
-    [422, "definite_refusal"],
     [400, "definite_refusal"],
     [401, "definite_refusal"],
+    [403, "definite_refusal"],
+    [422, "definite_refusal"],
     [404, "not_found"],
+    [405, "ambiguous"],
     [408, "ambiguous"],
+    [409, "ambiguous"],
+    [413, "ambiguous"],
+    [415, "ambiguous"],
+    [423, "ambiguous"],
     [429, "ambiguous"],
     [500, "ambiguous"],
     [503, "ambiguous"],
-  ])("classifies HTTP %i as %s", async (status, kind) => {
+  ])("classifies a JSON-bodied GET HTTP %i as %s (design §5.1 step 9)", async (status, kind) => {
     const f = vi.fn(async () => json(status, { error: "nope" }));
     expect((await caught(client(f as unknown as typeof fetch).request("GET", "/user", any))).kind).toBe(kind);
+  });
+
+  it("review B2: 409 on create is ambiguous (something may exist)", async () => {
+    const f = vi.fn(async () => json(409, { error: "conflict" }));
+    expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("ambiguous");
+  });
+
+  it("review B2: 400 with an HTML body is ambiguous (not a provider validation answer)", async () => {
+    const f = vi.fn(async () => new Response("<html>Bad Request</html>", { status: 400, headers: { "content-type": "text/html" } }));
+    expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("ambiguous");
+  });
+
+  it("review B2: 404 on POST create is ambiguous, never not_found", async () => {
+    const f = vi.fn(async () => json(404, { error: "Not found" }));
+    expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("ambiguous");
+  });
+
+  it("review B2: 422 with JSON on create is a definite refusal", async () => {
+    const f = vi.fn(async () => json(422, { error: "invalid" }));
+    expect((await caught(client(f as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }))).kind).toBe("definite_refusal");
+  });
+
+  it("review should-fix 1: a body read that fails mid-stream is ambiguous", async () => {
+    const broken = () =>
+      new Response(new ReadableStream({ pull(c) { c.error(Object.assign(new Error("t"), { name: "TimeoutError" })); } }), { status: 200 });
+    const e1 = await caught(client(vi.fn(async () => broken()) as unknown as typeof fetch).request("POST", "/submissions/pdf", any, { body: {} }));
+    expect(e1).toMatchObject({ kind: "ambiguous" });
+    expect(e1.message).toMatch(/timeout/);
+    const e2 = await caught(client(vi.fn(async () => broken()) as unknown as typeof fetch).downloadPdf("https://docuseal.com/file/abc"));
+    expect(e2.kind).toBe("ambiguous");
   });
 
   it("treats non-JSON and unexpected shapes as ambiguous", async () => {
@@ -164,6 +200,14 @@ describe("error redaction (T11)", () => {
   });
   it("drops non-JSON error bodies entirely", () => {
     expect(safeErrorDetail(`<html>${KEY}</html>`, [KEY])).toBe("");
+  });
+  it("redact masks every slug shape the adapter accepts (consistent threshold)", () => {
+    for (const slug of ["AbCdEfGhIjKl", "abcdefghijk1", "ABCDEFGHIJK_2", "a1b2c3d4e5f6g7h8"]) {
+      expect(isOpaqueToken(slug)).toBe(true);
+      expect(redact(`x ${slug} y`)).toBe("x [opaque] y");
+    }
+    expect(isOpaqueToken("abcdefghijkl")).toBe(false);
+    expect(isOpaqueToken("Abc1")).toBe(false);
   });
   it("redact masks explicit secrets, URLs, emails and opaque tokens but keeps ordinary words", () => {
     const out = redact(`verification failed for a@example.com at https://x.example/y token ab12cd34ef56gh`, ["topsecretvalue"]);

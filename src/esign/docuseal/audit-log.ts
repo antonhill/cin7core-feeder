@@ -45,7 +45,9 @@ export function normaliseSha256(value: string): string | null {
   return b.length === 32 ? b.toString("hex") : null;
 }
 
-const HASH_TOKEN = "([A-Za-z0-9_+/-]{43}=?|[0-9a-fA-F]{64})";
+// Hex first (a 64-char hex digest would otherwise be read as its first 43 chars of "base64"),
+// and a trailing boundary so a longer token is never truncated into a digest.
+const HASH_TOKEN = "([0-9a-fA-F]{64}|[A-Za-z0-9_+/-]{43}=?)(?![A-Za-z0-9_+/=-])";
 
 export function parseAuditLogText(text: string): AuditLogFacts {
   const t = text.replace(/\r/g, "");

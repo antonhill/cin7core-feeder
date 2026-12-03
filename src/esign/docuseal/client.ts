@@ -69,8 +69,17 @@ export function redact(text: string, secrets: readonly string[] = []): string {
     .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
     .replace(/whsec_[A-Za-z0-9+/=_-]*/g, "[secret]")
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
-    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{12,}\b/g, "[opaque]")
-    .replace(/\b(?=[A-Za-z_-]*[a-z])(?=[A-Za-z_-]*[A-Z])[A-Za-z_-]{12,}\b/g, "[opaque]");
+    .replace(/[A-Za-z0-9_-]+/g, (tok) => (isOpaqueToken(tok) ? "[opaque]" : tok));
+}
+
+/**
+ * An opaque token: at least 12 characters of [A-Za-z0-9_-] containing a digit or both letter
+ * cases. `redact` masks every such token, and the adapter accepts a signing slug ONLY if it is
+ * one, so any slug Toolbox can embed is also a slug redaction masks (review nit).
+ */
+export const OPAQUE_MIN_LENGTH = 12;
+export function isOpaqueToken(tok: string): boolean {
+  return tok.length >= OPAQUE_MIN_LENGTH && /^[A-Za-z0-9_-]+$/.test(tok) && (/\d/.test(tok) || (/[a-z]/.test(tok) && /[A-Z]/.test(tok)));
 }
 
 /** Extracts only a human-readable error message from a DocuSeal error body, redacted. */
@@ -89,13 +98,38 @@ export function safeErrorDetail(body: string, secrets: readonly string[] = []): 
   return redact(msg, secrets).slice(0, 160);
 }
 
-function classifyStatus(status: number): "definite_refusal" | "ambiguous" | "not_found" {
-  if (status === 404) return "not_found";
-  if (status >= 400 && status < 500 && status !== 408 && status !== 429) return "definite_refusal";
+/**
+ * Design §5.1 step 9. `definite_refusal` (proves nothing was created) ONLY for 400/401/403/422
+ * with a body that parses as JSON; `not_found` ONLY for a GET 404; everything else, including a
+ * 404 on POST, 405/409/413/415/423/429/408, 5xx and any non-JSON 4xx, is `ambiguous`.
+ */
+export function classifyStatus(status: number, method: string, bodyIsJson: boolean): "definite_refusal" | "ambiguous" | "not_found" {
+  if (method === "GET" && status === 404) return "not_found";
+  if ([400, 401, 403, 422].includes(status) && bodyIsJson) return "definite_refusal";
   return "ambiguous";
 }
 
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Body-read failures (timeout or stream error mid-body) are ambiguous, like transport failures. */
 async function readCapped(res: Response, cap: number): Promise<Buffer> {
+  try {
+    return await readCappedInner(res, cap);
+  } catch (e) {
+    if (e instanceof ProviderError) throw e;
+    const name = e instanceof Error ? e.name : "Error";
+    throw new ProviderError("ambiguous", `DocuSeal response body could not be read: ${name === "TimeoutError" || name === "AbortError" ? "timeout" : "stream error"}`);
+  }
+}
+
+async function readCappedInner(res: Response, cap: number): Promise<Buffer> {
   const declared = Number(res.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > cap) throw new ProviderError("ambiguous", "DocuSeal response exceeds size limit");
   if (!res.body) return Buffer.alloc(0);
@@ -175,7 +209,7 @@ export class DocusealClient {
     const text = buf.toString("utf8");
     if (!res.ok) {
       const detail = safeErrorDetail(text, this.secrets());
-      throw new ProviderError(classifyStatus(res.status), `DocuSeal ${label} -> HTTP ${res.status}${detail ? `: ${detail}` : ""}`, res.status);
+      throw new ProviderError(classifyStatus(res.status, method, isJson(text)), `DocuSeal ${label} -> HTTP ${res.status}${detail ? `: ${detail}` : ""}`, res.status);
     }
     let json: unknown;
     try {
@@ -225,7 +259,7 @@ export class DocusealClient {
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      throw new ProviderError(classifyStatus(res.status), `evidence download -> HTTP ${res.status}`, res.status);
+      throw new ProviderError(classifyStatus(res.status, "GET", false), `evidence download -> HTTP ${res.status}`, res.status);
     }
     const buf = await readCapped(res, MAX_DOWNLOAD_BYTES);
     if (buf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new ProviderError("ambiguous", "evidence download is not a PDF");

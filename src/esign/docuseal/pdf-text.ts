@@ -88,20 +88,30 @@ function hexToUtf16(hex: string): string {
   return s;
 }
 
-function parseCMap(text: string): CMap {
+/** Total bfchar/bfrange entries one CMap may expand to (a 2-byte code space has 65,536). */
+const MAX_CMAP_ENTRIES = 65_536;
+
+export function parseCMap(text: string): CMap {
   const map = new Map<number, string>();
+  let budget = MAX_CMAP_ENTRIES;
   let bytes: 1 | 2 = 1;
   const cs = /begincodespacerange\s*<([0-9a-fA-F]+)>/.exec(text);
   if (cs && cs[1].length >= 4) bytes = 2;
   for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
-    for (const p of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) map.set(parseInt(p[1], 16), hexToUtf16(p[2]));
+    for (const p of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      if (budget-- <= 0) return { map, bytes };
+      map.set(parseInt(p[1], 16), hexToUtf16(p[2]));
+    }
   }
   for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
     for (const p of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(<([0-9a-fA-F]+)>|\[([^\]]*)\])/g)) {
       const lo = parseInt(p[1], 16);
-      const hi = Math.min(parseInt(p[2], 16), lo + 0xffff);
+      const hi = Math.min(parseInt(p[2], 16), lo + 0xffff, lo + budget - 1);
+      if (hi < lo) return { map, bytes };
+      budget -= hi - lo + 1;
       if (p[4] !== undefined) {
         const base = Buffer.from(p[4], "hex");
+        if (base.length < 2) continue;
         for (let c = lo; c <= hi; c++) {
           const dst = Buffer.from(base);
           dst.writeUInt16BE((dst.readUInt16BE(dst.length - 2) + (c - lo)) & 0xffff, dst.length - 2);

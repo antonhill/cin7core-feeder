@@ -14,12 +14,12 @@ import {
   type NormalisedEvidence,
   type ProviderCapabilities,
   type ProviderEvent,
-  type SandboxCheck,
+  type TestModeMarkers,
   type SigningProvider,
   type WebhookVerification,
 } from "../provider";
 import { parseAuditLogPdf, type AuditLogFacts } from "./audit-log";
-import { DocusealClient } from "./client";
+import { DocusealClient, isOpaqueToken } from "./client";
 import { checkPdfSignature } from "./pdf-signature";
 import {
   docusealArchiveResponseSchema,
@@ -141,7 +141,13 @@ export function mapStatus(s: DocusealSubmission): EnvelopeStatus {
  * anything that is not positively "api" is "unknown" here. See `deriveCompletionSource`.
  */
 export function completionSourceFromEvents(events: DocusealEvent[] | undefined): CompletionSource {
+  if (hasUnparseableTimestamp(events)) return "unknown";
   return (events ?? []).some((e) => e.event_type === "api_complete_form") ? "api" : "unknown";
+}
+
+/** Any event whose timestamp does not parse makes ordering unknowable: the source is "unknown". */
+export function hasUnparseableTimestamp(events: DocusealEvent[] | undefined): boolean {
+  return (events ?? []).some((e) => Number.isNaN(Date.parse(e.event_timestamp)));
 }
 
 type SignerChain = { viewed: boolean; started: boolean; completed: boolean; ordered: boolean };
@@ -162,6 +168,7 @@ export function signerChain(events: DocusealEvent[] | undefined, submitterId: nu
  * "api" on any positive API-completion marker. Otherwise "unknown" (fails closed).
  */
 export function deriveCompletionSource(s: DocusealSubmission, audit: AuditLogFacts | null): CompletionSource {
+  if (hasUnparseableTimestamp(s.submission_events)) return "unknown";
   if (completionSourceFromEvents(s.submission_events) === "api" || audit?.completedViaApi) return "api";
   if (s.submitters.length !== 1 || s.status !== "completed") return "unknown";
   const chain = signerChain(s.submission_events, s.submitters[0].id);
@@ -177,8 +184,8 @@ export function deriveCompletionSource(s: DocusealSubmission, audit: AuditLogFac
 export function signerVerificationFromEvents(events: DocusealEvent[] | undefined, submitterId: number): NormalisedEvidence["signerVerification"] {
   const mine = sortedEvents(events).filter((e) => e.submitter_id === submitterId);
   const completeIdx = mine.map((e) => e.event_type).lastIndexOf("complete_form");
-  const upTo = completeIdx >= 0 ? mine.slice(0, completeIdx) : mine;
-  const verified = upTo.filter((e) => e.event_type === "email_verified").pop();
+  if (completeIdx < 0 || hasUnparseableTimestamp(events)) return { method: "none", passedAt: null };
+  const verified = mine.slice(0, completeIdx).filter((e) => e.event_type === "email_verified").pop();
   return verified ? { method: "email_otp", passedAt: verified.event_timestamp } : { method: "none", passedAt: null };
 }
 
@@ -203,14 +210,17 @@ export function toSnapshot(s: DocusealSubmission): EnvelopeSnapshot {
  * API user is created as first name "Testing", last name "Environment", with the owner's e-mail
  * plus `+test`, `+test<N>` or `+test<timestamp>` (open-source DocuSeal `lib/accounts.rb`,
  * `find_or_create_testing_user` / `generate_unique_test_email`; observed live via `GET /user`).
- * Undocumented in the API reference, so it is a positive-only signal: all three must match.
+ * Undocumented in the API reference, and the profile fields are editable by an account admin, so
+ * this is a HEURISTIC that catches an accidentally configured live key; it is not proof of test
+ * mode. Fail closed: all three must match. The sandbox guard (PR4) must ALSO rely on a
+ * Preview-only, branch-scoped secret and a recorded owner attestation (design O1).
  */
-export function sandboxFromUser(u: DocusealUser): SandboxCheck {
+export function testModeMarkersFromUser(u: DocusealUser): TestModeMarkers {
   const signals: string[] = [];
   if (u.first_name === "Testing") signals.push("user.first_name=Testing");
   if (u.last_name === "Environment") signals.push("user.last_name=Environment");
   if (typeof u.email === "string" && /^[^@\s]+\+test\d*@[^@\s]+$/.test(u.email)) signals.push("user.email has +test suffix");
-  return { mode: signals.length === 3 ? "test" : "not_proven", signals };
+  return { result: signals.length === 3 ? "test_markers_present" : "not_proven", heuristic: true, signals };
 }
 
 const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
@@ -282,6 +292,7 @@ export class DocusealAdapter implements SigningProvider {
     if (!externalId || externalId.length > 200) throw new ProviderError("refused_locally", "invalid external id");
     const submissionIds = new Set<number>();
     let after: number | null = null;
+    const seenCursors = new Set<number>();
     for (let page = 0; page < 20; page++) {
       const query: Record<string, string> = { external_id: externalId, limit: "100" };
       if (after !== null) query.after = String(after);
@@ -291,10 +302,13 @@ export class DocusealAdapter implements SigningProvider {
         if (s.external_id === externalId && typeof s.submission_id === "number") submissionIds.add(s.submission_id);
       }
       const next = res.pagination?.next ?? null;
-      if (res.data.length === 0 || next === null || next === after) {
+      if (res.data.length === 0 || next === null) {
         after = null;
         break;
       }
+      // A cursor that repeats would loop or silently truncate the result: never "finish" on it.
+      if (seenCursors.has(next)) throw new ProviderError("ambiguous", "external id lookup pagination did not advance");
+      seenCursors.add(next);
       after = next;
     }
     if (after !== null) throw new ProviderError("ambiguous", "external id lookup did not finish within the page limit");
@@ -313,7 +327,8 @@ export class DocusealAdapter implements SigningProvider {
   async getEmbed(ref: EnvelopeRef, branding: BrandingTokens): Promise<EmbedDescriptor> {
     const s = await this.submission(ref);
     const sub = soleSubmitter(s);
-    if (!sub.slug || !/^[A-Za-z0-9_-]{6,64}$/.test(sub.slug)) throw new ProviderError("ambiguous", "DocuSeal submitter has no usable signing slug");
+    // Accept only slugs that `redact` would mask (consistent with the redaction threshold).
+    if (!sub.slug || sub.slug.length > 64 || !isOpaqueToken(sub.slug)) throw new ProviderError("ambiguous", "DocuSeal submitter has no usable signing slug");
     const appOrigin = `https://${this.client.appHost}`;
     return {
       scriptSrc: EMBED_SCRIPT,
@@ -339,10 +354,13 @@ export class DocusealAdapter implements SigningProvider {
     const audit = parseAuditLogPdf(auditLog);
     const sub = soleSubmitter(s);
     const chain = signerChain(s.submission_events, sub.id);
-    const session = audit.sessions.length === 1 ? audit.sessions[0] : { ip: null, userAgent: null };
-    const signedSha256 = createHash("sha256").update(signedPdf).digest("hex");
+    const signedSha256Local = createHash("sha256").update(signedPdf).digest("hex");
+    const bound = audit.envelopeId === String(s.id) && audit.resultSha256.length === 1 && audit.resultSha256[0] === signedSha256Local;
+    // Nothing from an audit log that is not bound to this envelope and this signed PDF is used.
+    const session = bound && audit.sessions.length === 1 ? audit.sessions[0] : { ip: null, userAgent: null };
+    const signedSha256 = signedSha256Local;
     const sig = checkPdfSignature(signedPdf);
-    const auditBindsThisEnvelope = audit.envelopeId === String(s.id) && audit.resultSha256.length === 1 && audit.resultSha256[0] === signedSha256;
+    const auditBindsThisEnvelope = bound;
     return {
       signedPdf,
       auditLog,
@@ -352,7 +370,7 @@ export class DocusealAdapter implements SigningProvider {
       completionSource: auditBindsThisEnvelope ? deriveCompletionSource(s, audit) : deriveCompletionSource(s, null),
       signerVerification: signerVerificationFromEvents(s.submission_events, sub.id),
       signerSession: { ip: session.ip, userAgent: session.userAgent, viewed: chain.viewed, started: chain.started, completed: chain.completed },
-      providerTestModeStamp: audit.testModeStamp,
+      providerTestModeStamp: bound && audit.testModeStamp,
     };
   }
 
@@ -364,7 +382,7 @@ export class DocusealAdapter implements SigningProvider {
     return parseDocusealWebhook(rawBody);
   }
 
-  async checkSandbox(): Promise<SandboxCheck> {
-    return sandboxFromUser(await this.client.request("GET", "/user", docusealUserSchema));
+  async detectTestModeMarkers(): Promise<TestModeMarkers> {
+    return testModeMarkersFromUser(await this.client.request("GET", "/user", docusealUserSchema));
   }
 }

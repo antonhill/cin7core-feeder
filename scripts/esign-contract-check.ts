@@ -89,10 +89,11 @@ async function main() {
   const raw = new DocusealClient({ apiBase, apiKey });
   check("capabilities_all_true", missingCapabilities(provider.capabilities).length === 0);
 
-  // ---- O1: test-mode signal. Nothing is created unless it is positive.
-  const sandbox = await provider.checkSandbox();
-  check("sandbox_test_mode_signal", sandbox.mode === "test", { signals: sandbox.signals.length });
-  if (sandbox.mode !== "test") {
+  // ---- O1: test-mode markers. Nothing is created unless they are present.
+  // Heuristic only (catches an accidentally configured live key); see TestModeMarkers.
+  const markers = await provider.detectTestModeMarkers();
+  check("test_mode_markers_present", markers.result === "test_markers_present", { signals: markers.signals.length, heuristic: markers.heuristic });
+  if (markers.result !== "test_markers_present") {
     console.log("STOP       key not proven to be a test-mode key; nothing was created");
     process.exitCode = 1;
     return;
@@ -191,7 +192,7 @@ async function main() {
     }
     report("archive_repeat_behaviour", "INFO", { result: secondArchive });
     const stillFound = await provider.findByExternalId(externalId);
-    report("find_by_external_id_includes_archived", "INFO", { matches: stillFound.length, archivedFlagged: stillFound.filter((s) => s.archived).length });
+    check("find_by_external_id_includes_archived", stillFound.length === 2 && stillFound.some((s) => s.ref.envelopeId === a.envelopeId && s.archived), { matches: stillFound.length, archivedFlagged: stillFound.filter((s) => s.archived).length });
   } finally {
     for (const r of created) {
       try {

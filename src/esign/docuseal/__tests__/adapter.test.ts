@@ -11,7 +11,7 @@ import {
   completionSourceFromEvents,
   deriveCompletionSource,
   mapStatus,
-  sandboxFromUser,
+  testModeMarkersFromUser,
   signerVerificationFromEvents,
   toSnapshot,
 } from "../adapter";
@@ -118,6 +118,13 @@ describe("completion source (fail closed)", () => {
     expect(deriveCompletionSource(submission({}, events), audit())).toBe("unknown");
   });
 
+  it("review nit: any unparseable event timestamp -> unknown (even with an api marker)", () => {
+    const bad = [...signerEvents(), ev("view_form", "not-a-date")];
+    expect(deriveCompletionSource(submission({}, bad), audit())).toBe("unknown");
+    expect(completionSourceFromEvents([ev("api_complete_form", "garbage")])).toBe("unknown");
+    expect(signerVerificationFromEvents(bad, SUBMITTER)).toEqual({ method: "none", passedAt: null });
+  });
+
   it("not completed -> unknown", () => {
     expect(deriveCompletionSource(submission({ status: "pending" }), audit())).toBe("unknown");
   });
@@ -132,6 +139,10 @@ describe("signer verification: passedAt only from a provider event", () => {
     const s = submission({}, signerEvents().filter((e) => e.event_type !== "email_verified"));
     expect((s.submitters[0].preferences as Record<string, unknown>).require_email_2fa).toBe(true);
     expect(signerVerificationFromEvents(s.submission_events, SUBMITTER)).toEqual({ method: "none", passedAt: null });
+  });
+
+  it("review nit: passedAt is null when there is no complete_form", () => {
+    expect(signerVerificationFromEvents([ev("send_2fa_email", "2026-12-03T10:01:00Z"), ev("email_verified", "2026-12-03T10:02:00Z")], SUBMITTER)).toEqual({ method: "none", passedAt: null });
   });
 
   it("an OTP sent but never verified is not a pass", () => {
@@ -221,10 +232,11 @@ describe("create body", () => {
   });
 });
 
-describe("sandbox (test-mode) signal, design O1", () => {
+describe("test-mode markers (heuristic, design O1)", () => {
   it("test only when all three testing-user markers match", () => {
-    expect(sandboxFromUser({ id: 1, first_name: "Testing", last_name: "Environment", email: "owner+test@example.com" }).mode).toBe("test");
-    expect(sandboxFromUser({ id: 1, first_name: "Testing", last_name: "Environment", email: "owner+test3@example.com" }).mode).toBe("test");
+    const r = testModeMarkersFromUser({ id: 1, first_name: "Testing", last_name: "Environment", email: "owner+test@example.com" });
+    expect(r).toMatchObject({ result: "test_markers_present", heuristic: true });
+    expect(testModeMarkersFromUser({ id: 1, first_name: "Testing", last_name: "Environment", email: "owner+test3@example.com" }).result).toBe("test_markers_present");
   });
   it.each([
     [{ id: 1, first_name: "Owner", last_name: "Person", email: "owner@example.com" }],
@@ -233,7 +245,7 @@ describe("sandbox (test-mode) signal, design O1", () => {
     [{ id: 1, first_name: "Testing", last_name: "Env", email: "owner+test@example.com" }],
     [{ id: 1, first_name: null, last_name: null, email: null }],
   ])("not proven for %j", (u) => {
-    expect(sandboxFromUser(u).mode).toBe("not_proven");
+    expect(testModeMarkersFromUser(u)).toMatchObject({ result: "not_proven", heuristic: true });
   });
 });
 
@@ -412,9 +424,34 @@ describe("DocusealAdapter via the registry", () => {
     expect(d.attributes["data-custom-css"]).toContain("#123456");
   });
 
-  it("checkSandbox reads GET /user", async () => {
+  it("detectTestModeMarkers reads GET /user and never claims more than a heuristic", async () => {
     const { f } = fakeFetch({ "GET api.docuseal.com/user": () => json({ id: 1, first_name: "Testing", last_name: "Environment", email: "owner+test@example.com" }) });
-    expect((await createSigningProvider("docuseal", ENV, f).checkSandbox()).mode).toBe("test");
+    expect((await createSigningProvider("docuseal", ENV, f).detectTestModeMarkers()).result).toBe("test_markers_present");
+  });
+
+  it("review should-fix 5: a pagination cursor that repeats throws ambiguous instead of finishing", async () => {
+    const X = "00000000-0000-4000-8000-000000000001";
+    const { f } = fakeFetch({ "GET api.docuseal.com/submitters": () => json({ data: [{ id: 5001, submission_id: 4001, external_id: X }], pagination: { next: 5001 } }) });
+    await expect(createSigningProvider("docuseal", ENV, f).findByExternalId(X)).rejects.toMatchObject({ kind: "ambiguous" });
+  });
+
+  it("review should-fix 6: an unbound audit log yields no session data and no test stamp", async () => {
+    for (const a of [auditPdf({ resultHex: "c".repeat(64) }), auditPdf({ envelope: "999" })]) {
+      const { f } = fakeFetch(evidenceRoutes(submission(), a));
+      const e = await createSigningProvider("docuseal", ENV, f).fetchEvidence(REF);
+      expect(e.signerSession.ip).toBeNull();
+      expect(e.signerSession.userAgent).toBeNull();
+      expect(e.providerTestModeStamp).toBe(false);
+    }
+  });
+
+  it("review nit: getEmbed refuses a slug that redaction would not mask", async () => {
+    for (const slug of ["short1", "alllowercaseletters"]) {
+      const sub = submission();
+      sub.submitters[0] = { ...sub.submitters[0], slug };
+      const { f } = fakeFetch({ "GET api.docuseal.com/submissions/4001": () => json(sub) });
+      await expect(createSigningProvider("docuseal", ENV, f).getEmbed(REF, { primary: "#123456", primaryText: "#ffffff" })).rejects.toMatchObject({ kind: "ambiguous" });
+    }
   });
 
   it("has no method that completes a submitter", () => {

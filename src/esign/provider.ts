@@ -42,7 +42,7 @@ export type NormalisedEvidence = {
   originalSha256FromProvider: string | null;
   /** Lower-case hex SHA-256 of `signedPdf`, computed locally. */
   signedSha256: string;
-  /** Adapter-specific integrity check of the signed PDF (DocuSeal: detached PKCS#7). */
+  /** Adapter-specific integrity check of the signed PDF (e.g. a detached PKCS#7 check). */
   signatureValid: boolean;
   completionSource: CompletionSource;
   /**
@@ -140,7 +140,7 @@ export type EnvelopeSnapshot = {
   expiresAt: string | null;
   /**
    * From provider events only. Where the provider's events cannot carry signer session data
-   * (DocuSeal: no IP/UA in API events) this is never "signer"; the authoritative value is
+   * (e.g. API events without IP or user agent) this is never "signer"; the authoritative value is
    * `NormalisedEvidence.completionSource`.
    */
   completionSource: CompletionSource;
@@ -161,8 +161,14 @@ export type ProviderEvent = {
   hint: { envelopeId: string | null; signerId: string | null; externalId: string | null };
 };
 
-/** Evidence that the configured credential is a sandbox/test credential (design O1). */
-export type SandboxCheck = { mode: "test" | "not_proven"; signals: string[] };
+/**
+ * Test-mode markers seen through the provider API (design O1). A HEURISTIC that detects an
+ * accidentally configured live credential; markers may be editable by an account admin, so it is
+ * never proof of test mode. "not_proven" must block a sandbox-only send, and "test_markers_present"
+ * is necessary but not sufficient: the sandbox guard also requires a Preview-only, branch-scoped
+ * secret and a recorded owner attestation.
+ */
+export type TestModeMarkers = { result: "test_markers_present" | "not_proven"; heuristic: true; signals: string[] };
 
 /**
  * Error classification for callers (§5.1 step 9): `definite_refusal` proves nothing was created;
@@ -197,8 +203,8 @@ export interface SigningProvider {
   verifyWebhook(rawBody: Buffer, headers: Headers, now: Date): WebhookVerification;
   /** Only after `verifyWebhook` succeeded. Throws on a malformed payload. */
   parseWebhook(rawBody: Buffer): ProviderEvent;
-  /** Sandbox guard input (§10). "not_proven" must block a sandbox-only send. */
-  checkSandbox(): Promise<SandboxCheck>;
+  /** Sandbox guard input (§10); a heuristic only, see `TestModeMarkers`. */
+  detectTestModeMarkers(): Promise<TestModeMarkers>;
 }
 
 export const REQUIRED_CAPABILITIES: readonly (keyof ProviderCapabilities)[] = [
