@@ -149,55 +149,252 @@ export function checkPdfSignature(pdf: Buffer): PdfSignatureCheck {
 }
 
 const DSS_NAMES = new Set(["Type", "DSS", "VRI", "CRLs", "Certs", "OCSPs", "CRL", "OCSP", "Cert", "TU", "TS", "Filter", "FlateDecode", "Length"]);
+const DSS_STREAM_KEYS = new Set(["Length", "Filter", "FlateDecode"]);
 const INFO_KEYS = new Set(["Producer", "Creator", "CreationDate", "ModDate", "DocumentID", "Title", "Author", "Subject", "Keywords"]);
+const TRAILER_KEYS = new Set(["Size", "Root", "Info", "Prev", "ID"]);
 
-/** Every name token in a dictionary (keys and name values alike), e.g. `Filter`, `FlateDecode`. */
-function dictNames(dict: string): string[] {
-  let d = dict;
-  // Drop literal strings first (they may contain "/" text such as URLs); escapes kept balanced.
-  for (let i = 0; i < 8 && /\((?:\\.|[^\\()])*\)/.test(d); i++) d = d.replace(/\((?:\\.|[^\\()])*\)/g, "");
-  d = d.replace(/<[0-9A-Fa-f\s]*>/g, "");
-  return [...d.matchAll(/\/([A-Za-z0-9#._-]+)/g)].map((m) => m[1]);
+const WS = /[\0\t\n\f\r ]/;
+const DELIM = /[()<>[\]{}/%]/;
+
+function skipWs(s: string, i: number): number {
+  for (;;) {
+    while (i < s.length && WS.test(s[i])) i++;
+    if (s[i] !== "%") return i;
+    while (i < s.length && s[i] !== "\n" && s[i] !== "\r") i++; // comment
+  }
+}
+
+/** Whitespace only (no comments) at structural positions: nothing may hide between sections. */
+function skipBlank(s: string, i: number): number {
+  while (i < s.length && WS.test(s[i])) i++;
+  return i;
+}
+
+/** Index just past one PDF value starting at `i` (dict, array, string, name, number, keyword). Throws on malformed input. */
+function skipValue(s: string, i: number): number {
+  i = skipWs(s, i);
+  const c = s[i];
+  if (c === undefined) throw new Error("pdf: unexpected end");
+  if (c === "<" && s[i + 1] === "<") {
+    i += 2;
+    for (;;) {
+      i = skipWs(s, i);
+      if (s[i] === ">" && s[i + 1] === ">") return i + 2;
+      i = skipValue(s, i);
+    }
+  }
+  if (c === "[") {
+    i++;
+    for (;;) {
+      i = skipWs(s, i);
+      if (s[i] === "]") return i + 1;
+      i = skipValue(s, i);
+    }
+  }
+  if (c === "(") {
+    let depth = 0;
+    for (; i < s.length; i++) {
+      if (s[i] === "\\") { i++; continue; }
+      if (s[i] === "(") depth++;
+      if (s[i] === ")" && --depth === 0) return i + 1;
+    }
+    throw new Error("pdf: unterminated string");
+  }
+  if (c === "<") {
+    const end = s.indexOf(">", i);
+    if (end < 0 || !/^[0-9A-Fa-f\s]*$/.test(s.slice(i + 1, end))) throw new Error("pdf: bad hex string");
+    return end + 1;
+  }
+  if (c === "/") {
+    i++;
+    while (i < s.length && !WS.test(s[i]) && !DELIM.test(s[i])) i++;
+    return i;
+  }
+  const ref = /^(\d+)\s+(\d+)\s+R(?![^\0\t\n\f\r ()<>[\]{}/%])/.exec(s.slice(i, i + 32));
+  if (ref) return i + ref[0].length;
+  const tok = /^[^\0\t\n\f\r ()<>[\]{}/%]+/.exec(s.slice(i, i + 64));
+  if (!tok) throw new Error("pdf: bad token");
+  return i + tok[0].length;
+}
+
+/** Top-level keys of the dictionary starting at `i` (`<<`). */
+function dictKeysAt(s: string, i: number): { keys: string[]; end: number } {
+  i = skipWs(s, i);
+  if (s.slice(i, i + 2) !== "<<") throw new Error("pdf: expected dictionary");
+  i += 2;
+  const keys: string[] = [];
+  for (;;) {
+    i = skipWs(s, i);
+    if (s[i] === ">" && s[i + 1] === ">") return { keys, end: i + 2 };
+    if (s[i] !== "/") throw new Error("pdf: expected key");
+    const kEnd = skipValue(s, i);
+    keys.push(s.slice(i + 1, kEnd));
+    i = skipValue(s, kEnd);
+  }
+}
+
+/** Every name token in a value, outside strings (keys and name values alike). */
+function namesIn(v: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const walk = (j: number): number => {
+    j = skipWs(v, j);
+    const c = v[j];
+    if (c === "<" && v[j + 1] === "<") {
+      j += 2;
+      for (;;) { j = skipWs(v, j); if (v[j] === ">" && v[j + 1] === ">") return j + 2; j = walk(j); }
+    }
+    if (c === "[") {
+      j++;
+      for (;;) { j = skipWs(v, j); if (v[j] === "]") return j + 1; j = walk(j); }
+    }
+    const end = skipValue(v, j);
+    if (c === "/") out.push(v.slice(j + 1, end));
+    return end;
+  };
+  i = walk(i);
+  if (skipWs(v, i) !== v.length) throw new Error("pdf: trailing data in value");
+  return out;
 }
 
 function normaliseDict(s: string): string {
   return s.replace(/\s+/g, " ").replace(/\s*([<>[\]/])\s*/g, "$1").trim();
 }
 
-/** Returns a failure reason, or null when the post-signature bytes are a DSS-only LTV update. */
+type TailObject = { num: number; gen: number; offset: number; value: string; isStream: boolean };
+
+/**
+ * Returns a failure reason, or null when everything after the signed revision is one or more
+ * incremental updates that only add a Document Security Store. Parsed strictly:
+ *
+ * - objects are contiguous (only whitespace between them) and streams are delimited by a direct
+ *   `/Length`, never by searching for `endobj`;
+ * - every xref entry is parsed: in-use entries must be NEW object numbers (>= the signed
+ *   revision's size) or the Root/Info object, and their offset must land exactly on a parsed
+ *   `N G obj` header with that number and generation; the only allowed free entry is object 0;
+ *   every parsed object must be referenced by its section's xref;
+ * - trailer keys are limited to Size, Root, Info, Prev, ID; Root and Info keep the signed numbers;
+ *   `startxref` must point at its own `xref` keyword; xref streams and object streams are refused;
+ * - Root may only gain `/DSS`; Info may hold only document-information strings; every other object
+ *   may hold only DSS names (or 40-hex VRI keys), and streams only `/Length` and `/Filter /FlateDecode`.
+ */
 export function checkPostSignatureUpdate(signedPart: string, tail: string): string | null {
-  const objRe = /(\d+)\s+(\d+)\s+obj\b([\s\S]*?)endobj/g;
-  const signedObjs = new Map<number, string>();
-  for (const m of signedPart.matchAll(objRe)) signedObjs.set(Number(m[1]), m[3]);
-  const trailers = [...tail.matchAll(/trailer\s*<<([\s\S]*?)>>\s*startxref/g)];
-  if (trailers.length === 0 || /\/Type\s*\/XRef/.test(tail) || /\/ObjStm/.test(tail)) return "post_signature_update_unrecognised";
-  const root = /\/Root\s+(\d+)\s+\d+\s+R/.exec(trailers[trailers.length - 1][1]);
-  const info = /\/Info\s+(\d+)\s+\d+\s+R/.exec(trailers[trailers.length - 1][1]);
-  const rootNum = root ? Number(root[1]) : -1;
-  const infoNum = info ? Number(info[1]) : -1;
-  // Remove the parsed objects, xref tables and trailers; nothing else may remain.
-  let rest = tail;
-  for (const m of tail.matchAll(objRe)) {
-    const num = Number(m[1]);
-    const content = m[3];
-    const streamAt = content.search(/\bstream\r?\n/);
-    const dict = streamAt >= 0 ? content.slice(0, streamAt) : content;
-    if (num === rootNum) {
-      const before = signedObjs.get(num);
-      if (!before || streamAt >= 0) return "post_signature_catalog_changed";
-      if (normaliseDict(dict.replace(/\/DSS\s+\d+\s+\d+\s+R/, "")) !== normaliseDict(before)) return "post_signature_catalog_changed";
-    } else if (num === infoNum) {
-      if (streamAt >= 0 || dictNames(dict).some((k) => !INFO_KEYS.has(k))) return "post_signature_info_changed";
-    } else {
-      if (signedObjs.has(num)) return "post_signature_object_redefined";
-      if (/^\s*\[[\s\d R]*\]\s*$/.test(dict)) { /* array of references */ }
-      else if (dictNames(dict).some((k) => !DSS_NAMES.has(k) && !/^[0-9A-F]{40}$/.test(k))) return "post_signature_non_dss_object";
-    }
-    rest = rest.replace(m[0], "");
+  const base = signedPart.length;
+  // The signed part is covered by the signature, so it is the provider's own bytes.
+  const signedDefs = new Map<number, string>();
+  let maxSignedNum = -1;
+  for (const m of signedPart.matchAll(/(\d+)\s+(\d+)\s+obj\b([\s\S]*?)endobj/g)) {
+    signedDefs.set(Number(m[1]), m[3]);
+    maxSignedNum = Math.max(maxSignedNum, Number(m[1]));
   }
-  rest = rest
-    .replace(/trailer\s*<<[\s\S]*?>>\s*startxref\s*\d+\s*%%EOF/g, "")
-    .replace(/\bxref\s*(\d+\s+\d+\s*(\d{10}\s+\d{5}\s+[nf]\s*)*)*/g, "")
-    .trim();
-  return rest === "" ? null : "post_signature_update_unrecognised";
+  const signedTrailers = [...signedPart.matchAll(/trailer\s*(<<[\s\S]*?>>)\s*startxref/g)];
+  const lastSignedTrailer = signedTrailers.length ? signedTrailers[signedTrailers.length - 1][1] : "";
+  const sizeM = /\/Size\s+(\d+)/.exec(lastSignedTrailer);
+  const signedSize = Math.max(sizeM ? Number(sizeM[1]) : 0, maxSignedNum + 1);
+  const signedRoot = /\/Root\s+(\d+)\s+\d+\s+R/.exec(lastSignedTrailer)?.[1];
+  const signedInfo = /\/Info\s+(\d+)\s+\d+\s+R/.exec(lastSignedTrailer)?.[1];
+  if (!signedRoot) return "post_signature_update_unrecognised";
+  const rootNum = Number(signedRoot);
+  const infoNum = signedInfo !== undefined ? Number(signedInfo) : -1;
+
+  let i = 0;
+  let sections = 0;
+  while (skipBlank(tail, i) < tail.length) {
+    // ---- objects
+    const objs: TailObject[] = [];
+    for (;;) {
+      const at = skipBlank(tail, i);
+      const h = /^(\d+)\s+(\d+)\s+obj\b/.exec(tail.slice(at, at + 32));
+      if (!h) { i = at; break; }
+      const num = Number(h[1]);
+      const gen = Number(h[2]);
+      const vStart = at + h[0].length;
+      const vEnd = skipValue(tail, vStart);
+      const value = tail.slice(vStart, vEnd);
+      let j = skipWs(tail, vEnd);
+      let isStream = false;
+      if (tail.startsWith("stream", j)) {
+        isStream = true;
+        j += 6;
+        if (tail.startsWith("\r\n", j)) j += 2;
+        else if (tail[j] === "\n") j += 1;
+        else return "post_signature_update_unrecognised";
+        const len = dictKeysAt(value, 0).keys.includes("Length") ? /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(value) : null;
+        if (!len) return "post_signature_stream_without_direct_length";
+        j += Number(len[1]);
+        j = skipWs(tail, j);
+        if (!tail.startsWith("endstream", j)) return "post_signature_stream_length_mismatch";
+        j = skipWs(tail, j + 9);
+      }
+      if (!tail.startsWith("endobj", j)) return "post_signature_update_unrecognised";
+      objs.push({ num, gen, offset: base + at, value, isStream });
+      i = j + 6;
+    }
+
+    // ---- xref table (xref streams are refused)
+    const xrefAt = i;
+    if (!tail.startsWith("xref", xrefAt)) return "post_signature_update_unrecognised";
+    i = xrefAt + 4;
+    const entries: { num: number; offset: number; gen: number; type: "n" | "f" }[] = [];
+    for (;;) {
+      const at = skipBlank(tail, i);
+      const sub = /^(\d+)\s+(\d+)[ \t]*\r?\n/.exec(tail.slice(at, at + 40));
+      if (!sub) { i = at; break; }
+      let k = at + sub[0].length;
+      for (let n = 0; n < Number(sub[2]); n++) {
+        const e = /^(\d{10}) (\d{5}) ([nf])(?: \r| \n|\r\n| ?\n)/.exec(tail.slice(k, k + 21));
+        if (!e) return "post_signature_xref_malformed";
+        entries.push({ num: Number(sub[1]) + n, offset: Number(e[1]), gen: Number(e[2]), type: e[3] as "n" | "f" });
+        k += e[0].length;
+      }
+      i = k;
+    }
+
+    // ---- trailer
+    if (!tail.startsWith("trailer", i)) return "post_signature_update_unrecognised";
+    const tStart = skipWs(tail, i + 7);
+    const { keys, end: tEnd } = dictKeysAt(tail, tStart);
+    if (keys.some((k) => !TRAILER_KEYS.has(k)) || new Set(keys).size !== keys.length) return "post_signature_trailer_key_not_allowed";
+    const trailer = tail.slice(tStart, tEnd);
+    if (/\/Root\s+(\d+)\s+\d+\s+R/.exec(trailer)?.[1] !== signedRoot) return "post_signature_root_changed";
+    const tInfo = /\/Info\s+(\d+)\s+\d+\s+R/.exec(trailer)?.[1];
+    if (tInfo !== signedInfo) return "post_signature_info_changed";
+    const sx = /^\s*startxref\s+(\d+)\s+%%EOF[ \t]*(\r\n|\r|\n|$)/.exec(tail.slice(tEnd, tEnd + 64));
+    if (!sx || Number(sx[1]) !== base + xrefAt) return "post_signature_startxref_mismatch";
+    i = tEnd + sx[0].length;
+    sections++;
+
+    // ---- xref entries vs parsed objects
+    const byOffset = new Map(objs.map((o) => [o.offset, o]));
+    const referenced = new Set<TailObject>();
+    for (const e of entries) {
+      if (e.type === "f") {
+        if (e.num !== 0) return "post_signature_object_freed";
+        continue;
+      }
+      if (e.num !== rootNum && e.num !== infoNum && e.num < signedSize) return "post_signature_object_redefined";
+      const o = byOffset.get(e.offset);
+      if (!o || o.num !== e.num || o.gen !== e.gen) return "post_signature_xref_offset_mismatch";
+      referenced.add(o);
+    }
+    for (const o of objs) if (!referenced.has(o)) return "post_signature_unreferenced_object";
+
+    // ---- object contents
+    for (const o of objs) {
+      if (o.num === rootNum) {
+        const before = signedDefs.get(rootNum);
+        if (!before || o.isStream) return "post_signature_catalog_changed";
+        if (normaliseDict(o.value.replace(/\/DSS\s+\d+\s+\d+\s+R/, "")) !== normaliseDict(before)) return "post_signature_catalog_changed";
+      } else if (o.num === infoNum) {
+        if (o.isStream || namesIn(o.value).some((k) => !INFO_KEYS.has(k))) return "post_signature_info_changed";
+      } else if (o.num < signedSize) {
+        return "post_signature_object_redefined";
+      } else if (o.isStream) {
+        if (namesIn(o.value).some((k) => !DSS_STREAM_KEYS.has(k))) return "post_signature_non_dss_object";
+      } else if (namesIn(o.value).some((k) => !DSS_NAMES.has(k) && !/^[0-9A-F]{40}$/.test(k))) {
+        return "post_signature_non_dss_object";
+      }
+    }
+  }
+  return sections > 0 ? null : "post_signature_update_unrecognised";
 }
