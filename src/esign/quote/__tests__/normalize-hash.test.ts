@@ -21,7 +21,10 @@ const mutate = (f: (s: Raw) => void): Raw => {
 
 function allKeys(v: unknown, out: string[] = []): string[] {
   if (Array.isArray(v)) v.forEach((x) => allKeys(x, out));
-  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) out.push(k), allKeys(x, out);
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) {
+    out.push(k);
+    allKeys(x, out);
+  }
   return out;
 }
 
