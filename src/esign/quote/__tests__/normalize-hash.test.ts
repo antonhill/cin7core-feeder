@@ -37,16 +37,16 @@ describe("normaliser (T17): allow-listed snapshot, internal cost fields dropped"
     const keys = allKeys(s);
     expect(keys.filter((k) => /cost|cogs/i.test(k))).toEqual([]);
     const text = JSON.stringify(s);
-    for (const leaked of ["AverageCost", "COGS", "31.5", "123.45", "internal note", "Fictitious Road", "ACC-SALES-77", "p-a"]) expect(text).not.toContain(leaked);
+    for (const leaked of ["AverageCost", "COGS", "31.5", "123.45", "internal note", "ACC-SALES-77", "NOT AVAILABLE"]) expect(text).not.toContain(leaked);
   });
 
   it("the snapshot has exactly the allow-listed shape", () => {
     const s = snap(richSale());
     expect(Object.keys(s).sort()).toEqual(
-      ["schemaVersion", "saleId", "orderNumber", "customer", "customerId", "terms", "taxRule", "taxCalculation", "currency", "currencyRate", "memo", "lines", "additionalCharges", "totalBeforeTax", "tax", "total", "quoteStatus", "saleStatus", "lastModifiedOn"].sort(),
+      ["schemaVersion", "saleId", "orderNumber", "customer", "customerId", "terms", "taxRule", "taxCalculation", "currency", "currencyRate", "billingAddress", "shippingAddress", "memo", "lines", "additionalCharges", "prepayments", "totalBeforeTax", "tax", "total", "quoteStatus", "saleStatus", "lastModifiedOn"].sort(),
     );
-    expect(Object.keys(s.lines[0]).sort()).toEqual(["discount", "name", "price", "quantity", "sku", "tax", "taxRule", "total"]);
-    expect(Object.keys(s.additionalCharges[0]).sort()).toEqual(["description", "discount", "price", "quantity", "tax", "taxRule", "total"]);
+    expect(Object.keys(s.lines[0]).sort()).toEqual(["comment", "discount", "name", "price", "productId", "quantity", "sku", "tax", "taxRule", "total"]);
+    expect(Object.keys(s.additionalCharges[0]).sort()).toEqual(["comment", "description", "discount", "price", "quantity", "tax", "taxRule", "total"]);
     expect(s).toMatchObject({ orderNumber: "SO-90001", total: 286, totalBeforeTax: 250, tax: 36, saleStatus: "ESTIMATED", quoteStatus: "AUTHORISED" });
   });
 
@@ -59,8 +59,8 @@ describe("canonical JSON", () => {
   it("sorts keys at every depth and keeps array order", () => {
     expect(canonicalJson({ b: 1, a: { d: [3, 1], c: null } })).toBe('{"a":{"c":null,"d":[3,1]},"b":1}');
   });
-  it("normalises numbers: 4 dp, -0 -> 0, 250 === 250.0", () => {
-    expect(canonicalJson([250, 250.0, -0, 0.1 + 0.2, 1.23456])).toBe("[250,250,0,0.3,1.2346]");
+  it("writes numbers EXACTLY (shortest round-trip, no rounding): -0 -> 0, 250 === 250.0", () => {
+    expect(canonicalJson([250, 250.0, -0, 0.1 + 0.2, 1.23456, 50.00001])).toBe("[250,250,0,0.30000000000000004,1.23456,50.00001]");
   });
   it("NFC-normalises strings", () => {
     expect(canonicalJson("Café")).toBe(canonicalJson("Café"));
@@ -94,7 +94,6 @@ describe("commercial hash stability", () => {
     ["Fulfilments", (s: Raw) => (s.Fulfilments = [{ TaskID: "t" }])],
     ["internal Note", (s: Raw) => (s.Note = "changed")],
     ["Order.Status", (s: Raw) => (s.Order.Status = "AUTHORISED")],
-    ["ProductID", (s: Raw) => (s.Quote.Lines[0].ProductID = "other")],
     ["a numerically equal re-encoding (100 vs 100.0)", (s: Raw) => (s.Quote.Lines[0].Total = 100.0)],
   ])("ignores a change to %s", (_, f) => {
     expect(hashOf(mutate(f))).toBe(base);
@@ -128,6 +127,16 @@ describe("commercial hash stability", () => {
     ["currency rate", (s: Raw) => (s.CurrencyRate = 1.5)],
     ["order number", (s: Raw) => (s.Order.SaleOrderNumber = "SO-90009")],
     ["sale ID", (s: Raw) => (s.ID = "00000000-0000-4000-8000-000000000009")],
+    // review SF5: hash coverage
+    ["line ProductID", (s: Raw) => (s.Quote.Lines[0].ProductID = "other")],
+    ["line Comment added", (s: Raw) => (s.Quote.Lines[0].Comment = "incl. installation")],
+    ["charge Comment added", (s: Raw) => (s.Quote.AdditionalCharges[0].Comment = "by courier")],
+    ["a prepayment added", (s: Raw) => (s.Quote.Prepayments = [{ Amount: 100, Reference: "PP-1" }])],
+    ["a prepayment amount", (s: Raw) => (s.Quote.Prepayments = [{ Amount: 100.01, Reference: "PP-1" }])],
+    ["billing address line", (s: Raw) => (s.BillingAddress = { Line1: "2 Fictitious Road" })],
+    ["billing address new field", (s: Raw) => (s.BillingAddress = { Line1: "1 Fictitious Road", City: "Nowhere" })],
+    ["shipping address added", (s: Raw) => (s.ShippingAddress = { Line1: "9 Depot Lane" })],
+    ["unit price in the 5th decimal", (s: Raw) => (s.Quote.Lines[0].Price = 50.00001)],
   ])("changes on any commercial change: %s", (_, f) => {
     expect(hashOf(mutate(f))).not.toBe(base);
   });
@@ -136,5 +145,25 @@ describe("commercial hash stability", () => {
 describe("original PDF hash", () => {
   it("is the plain SHA-256 of the bytes", () => {
     expect(pdfSha256(new TextEncoder().encode("abc"))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+});
+
+describe("review SF5: address and prepayment canonicalisation (sub-shapes unverified)", () => {
+  it("address whitespace and Unicode form do not change the hash; nested values are dropped", () => {
+    const base = hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", City: "Caf\u00e9" })));
+    expect(hashOf(mutate((s) => (s.BillingAddress = { City: "Cafe\u0301 ", Line1: "  1 Fictitious Road" })))).toBe(base);
+    expect(hashOf(mutate((s) => (s.BillingAddress = { Line1: "1 Fictitious Road", City: "Caf\u00e9", Geo: { lat: 1 } })))).toBe(base);
+  });
+  it("an address given as a plain string is accepted and hashed", () => {
+    const a = hashOf(mutate((s) => (s.ShippingAddress = "1 Fictitious Road")));
+    expect(hashOf(mutate((s) => (s.ShippingAddress = "2 Fictitious Road")))).not.toBe(a);
+  });
+  it("an address of an unexpected type is a contract FAIL", () => {
+    expect(validateQuote(mutate((s) => (s.BillingAddress = 42))).verdict).toBe("BLOCKED");
+  });
+  it("the snapshot keeps addresses and prepayments as flat primitive records", () => {
+    const s = snap(mutate((x) => (x.Quote.Prepayments = [{ Amount: 10, Nested: { a: 1 }, Ref: " PP " }])));
+    expect(s.billingAddress).toEqual({ Line1: "1 Fictitious Road" });
+    expect(s.prepayments).toEqual([{ Amount: 10, Ref: "PP" }]);
   });
 });

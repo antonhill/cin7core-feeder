@@ -27,11 +27,25 @@ export interface QuoteValidationReport {
 /** Explicit rounding tolerance for a single computed amount (line or charge total, grand total). */
 export const AMOUNT_TOLERANCE = 0.01;
 /**
- * Tolerance for a SUM of rounded components: each component may carry up to half a cent of
- * rounding, so the tolerance grows by 0.005 per component, never below AMOUNT_TOLERANCE.
+ * Tolerance for the TAX sum only. Cin7 may compute the quote's tax from unrounded line taxes, so
+ * each component may carry up to half a cent of rounding: the tolerance grows by 0.005 per
+ * component, never below AMOUNT_TOLERANCE and CAPPED at TAX_SUM_TOLERANCE_CAP. The total before
+ * tax is a sum of already-2dp totals and uses the fixed AMOUNT_TOLERANCE.
  */
+export const TAX_SUM_TOLERANCE_CAP = 0.05;
 export function sumTolerance(components: number): number {
-  return Math.max(AMOUNT_TOLERANCE, 0.005 * components);
+  return Math.max(AMOUNT_TOLERANCE, Math.min(0.005 * components, TAX_SUM_TOLERANCE_CAP));
+}
+
+/** Tax-rule names that mean a 0% rate. A line under one of these must carry zero tax. */
+export const ZERO_RATE_TAX_RULE = /\b(?:no\s*vat|no\s*tax|zero[\s-]*rated|exempt|vat\s*exempt|0\s*%)/i;
+
+/** True when n has at most two decimal places as JSON delivered it. */
+export function hasAtMostTwoDecimals(n: number): boolean {
+  const str = String(n);
+  if (/e/i.test(str)) return false;
+  const dot = str.indexOf(".");
+  return dot === -1 || str.length - dot - 1 <= 2;
 }
 
 /**
@@ -115,6 +129,19 @@ function arithmeticChecks(sale: Cin7SaleQuoteContract): Check[] {
   const all = [...lines, ...charges];
   out.push(all.every((x) => x.Discount >= 0 && x.Discount <= 100) ? pass("discount_in_range") : fail("discount_in_range", "discount_outside_0_100"));
 
+  // Signs. A line with zero or negative quantity, a negative price or negative tax is not a
+  // quote line this pilot understands: FAIL. For an ADDITIONAL CHARGE, a negative price or tax may
+  // be a legitimate discount-style charge, but that is not verified: UNVERIFIED (still blocks).
+  out.push(lines.every((l) => l.Quantity > 0 && l.Price >= 0 && l.Tax >= 0) ? pass("line_signs") : fail("line_signs", "line_quantity_price_or_tax_sign"));
+  if (!charges.every((c) => c.Quantity > 0)) out.push(fail("charge_signs", "charge_quantity_not_positive"));
+  else if (!charges.every((c) => c.Price >= 0 && c.Tax >= 0)) out.push(unverified("charge_signs", "negative_charge_unverified"));
+  else out.push(pass("charge_signs"));
+  out.push(all.every((x) => !(x.TaxRule && ZERO_RATE_TAX_RULE.test(x.TaxRule)) || x.Tax === 0) ? pass("zero_rate_tax") : fail("zero_rate_tax", "zero_rate_line_carries_tax"));
+
+  // Money amounts must be whole cents as Cin7 delivered them (unit Price and Quantity may have more).
+  const money = [...all.flatMap((x) => [x.Total, x.Tax]), q.TotalBeforeTax, q.Tax, q.Total];
+  out.push(money.every(hasAtMostTwoDecimals) ? pass("amounts_two_decimals") : unverified("amounts_two_decimals", "amount_has_more_than_two_decimals"));
+
   const lineOk = lines.every((l) => within(l.Total, expectedLineTotal(l.Quantity, l.Price, l.Discount), AMOUNT_TOLERANCE));
   out.push(lineOk ? pass("line_totals") : fail("line_totals", "line_total_mismatch"));
   const chargeOk = charges.every((c) => within(c.Total, expectedLineTotal(c.Quantity, c.Price, c.Discount), AMOUNT_TOLERANCE));
@@ -123,7 +150,7 @@ function arithmeticChecks(sale: Cin7SaleQuoteContract): Check[] {
   const taxSum = all.reduce((acc, x) => acc + x.Tax, 0);
   out.push(within(taxSum, q.Tax, sumTolerance(all.length)) ? pass("tax_sum") : fail("tax_sum", "tax_sum_mismatch"));
   const netSum = all.reduce((acc, x) => acc + x.Total, 0);
-  out.push(within(netSum, q.TotalBeforeTax, sumTolerance(all.length)) ? pass("total_before_tax_sum") : fail("total_before_tax_sum", "total_before_tax_mismatch"));
+  out.push(within(netSum, q.TotalBeforeTax, AMOUNT_TOLERANCE) ? pass("total_before_tax_sum") : fail("total_before_tax_sum", "total_before_tax_mismatch"));
   out.push(within(q.TotalBeforeTax + q.Tax, q.Total, AMOUNT_TOLERANCE) ? pass("grand_total") : fail("grand_total", "total_mismatch"));
   return out;
 }

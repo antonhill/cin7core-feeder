@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as validateModule from "../validate";
-import { validateQuote, expectedLineTotal, sumTolerance, AMOUNT_TOLERANCE } from "../validate";
+import { validateQuote, expectedLineTotal, sumTolerance, hasAtMostTwoDecimals, AMOUNT_TOLERANCE, TAX_SUM_TOLERANCE_CAP } from "../validate";
 import { richSale, simpleSale } from "./fixtures/quotes";
 
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -27,6 +27,10 @@ describe("validateQuote: passing synthetic quotes", () => {
       "quote_has_content",
       "order_number_present",
       "discount_in_range",
+      "line_signs",
+      "charge_signs",
+      "zero_rate_tax",
+      "amounts_two_decimals",
       "line_totals",
       "charge_totals",
       "tax_sum",
@@ -95,6 +99,8 @@ describe("arithmetic identities with explicit rounding tolerance", () => {
     expect(AMOUNT_TOLERANCE).toBe(0.01);
     expect(sumTolerance(1)).toBe(0.01);
     expect(sumTolerance(10)).toBe(0.05);
+    expect(sumTolerance(1000)).toBe(TAX_SUM_TOLERANCE_CAP);
+    expect(TAX_SUM_TOLERANCE_CAP).toBe(0.05);
   });
 
   it("a one-cent rounding difference on a line is tolerated; two cents is not", () => {
@@ -167,5 +173,77 @@ describe("no override exists", () => {
   it("validateQuote takes exactly one argument and the module exports nothing override-like", () => {
     expect(validateQuote.length).toBe(1);
     expect(Object.keys(validateModule).filter((k) => /override|force|skip|bypass|ack/i.test(k))).toEqual([]);
+  });
+});
+
+// ---- Financial-correctness review, should-fix 3 and 4 ----
+describe("review SF3: sum tolerances", () => {
+  /** A quote with n one-cent-off-rounding lines: each line R1.00 + VAT 0.15. */
+  const many = (n: number, tbtDelta: number, taxDelta: number): Raw =>
+    mutate((s) => {
+      s.Quote.Lines = Array.from({ length: n }, (_, i) => ({ SKU: `S${i}`, Name: `N${i}`, Quantity: 1, Price: 1, Discount: 0, Tax: 0.15, TaxRule: "Standard Rate Sales", Total: 1 }));
+      s.Quote.AdditionalCharges = [];
+      s.Quote.TotalBeforeTax = Math.round((n + tbtDelta) * 100) / 100;
+      s.Quote.Tax = Math.round((0.15 * n + taxDelta) * 100) / 100;
+      s.Quote.Total = Math.round((s.Quote.TotalBeforeTax + s.Quote.Tax) * 100) / 100;
+    });
+
+  it("total-before-tax uses the FIXED one-cent tolerance however many lines there are", () => {
+    expect(statusOf(many(40, 0.01, 0), "total_before_tax_sum")).toBe("PASS");
+    expect(statusOf(many(40, 0.02, 0), "total_before_tax_sum")).toBe("FAIL");
+    expect(statusOf(many(40, 0.15, 0), "total_before_tax_sum")).toBe("FAIL");
+  });
+
+  it("the tax sum tolerance grows by half a cent per component but is capped at 5 cents", () => {
+    expect(statusOf(many(40, 0, 0.05), "tax_sum")).toBe("PASS");
+    expect(statusOf(many(40, 0, 0.06), "tax_sum")).toBe("FAIL");
+    expect(statusOf(many(200, 0, 0.2), "tax_sum")).toBe("FAIL");
+  });
+});
+
+describe("review SF4: signs and zero-rate tax", () => {
+  it.each([
+    ["zero quantity", (s: Raw) => (s.Quote.Lines[0].Quantity = 0)],
+    ["negative quantity", (s: Raw) => (s.Quote.Lines[0].Quantity = -2)],
+    ["negative price", (s: Raw) => (s.Quote.Lines[0].Price = -50)],
+    ["negative line tax", (s: Raw) => (s.Quote.Lines[0].Tax = -15)],
+  ])("line %s -> line_signs FAIL", (_, f) => {
+    expect(statusOf(mutate(f), "line_signs")).toBe("FAIL");
+  });
+
+  it("a zero-priced line is allowed (a free item)", () => {
+    const r = validateQuote(mutate((s) => {
+      s.Quote.Lines.push({ SKU: "FREE", Name: "Free sample", Quantity: 1, Price: 0, Discount: 0, Tax: 0, TaxRule: "Standard Rate Sales", Total: 0 });
+    }));
+    expect(r.checks.find((c) => c.name === "line_signs")?.status).toBe("PASS");
+  });
+
+  it("charge with non-positive quantity -> charge_signs FAIL", () => {
+    expect(statusOf(mutate((s) => (s.Quote.AdditionalCharges[0].Quantity = 0)), "charge_signs")).toBe("FAIL");
+  });
+
+  it("negative charge price or tax -> charge_signs UNVERIFIED (semantics of a negative charge not verified)", () => {
+    expect(statusOf(mutate((s) => (s.Quote.AdditionalCharges[0].Price = -50)), "charge_signs")).toBe("UNVERIFIED");
+    expect(statusOf(mutate((s) => (s.Quote.AdditionalCharges[0].Tax = -7.5)), "charge_signs")).toBe("UNVERIFIED");
+  });
+
+  it.each(["No VAT", "Zero Rated", "Zero-rated Sales", "VAT Exempt", "Exempt", "0%"])("a %j line carrying tax -> zero_rate_tax FAIL", (rule) => {
+    expect(statusOf(mutate((s) => {
+      s.Quote.Lines[2].TaxRule = rule;
+      s.Quote.Lines[2].Tax = 1.5;
+    }), "zero_rate_tax")).toBe("FAIL");
+  });
+
+  it("the synthetic No-VAT line with zero tax passes; a 15% rule name is not treated as zero-rated", () => {
+    expect(statusOf(richSale(), "zero_rate_tax")).toBe("PASS");
+    expect(statusOf(mutate((s) => (s.Quote.Lines[0].TaxRule = "Standard 15%")), "zero_rate_tax")).toBe("PASS");
+  });
+
+  it("money amounts with more than two decimals -> amounts_two_decimals UNVERIFIED; unit price may have more", () => {
+    expect(hasAtMostTwoDecimals(285.99)).toBe(true);
+    expect(hasAtMostTwoDecimals(285.995)).toBe(false);
+    expect(statusOf(mutate((s) => (s.Quote.Total = 285.995)), "amounts_two_decimals")).toBe("UNVERIFIED");
+    expect(statusOf(mutate((s) => (s.Quote.Lines[0].Total = 100.004)), "amounts_two_decimals")).toBe("UNVERIFIED");
+    expect(statusOf(mutate((s) => (s.Quote.Lines[0].Price = 50.0001)), "amounts_two_decimals")).toBe("PASS");
   });
 });

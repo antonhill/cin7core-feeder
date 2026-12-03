@@ -16,7 +16,16 @@ const money = z.number().finite();
 const text = z.string();
 const optText = z.string().nullish();
 
+/**
+ * Address and prepayment SUB-SHAPES are not verified in this repository. They are accepted as a
+ * flat object (or, for an address, a plain string) and reduced by normalize.ts to their primitive
+ * fields, so that any change to them supersedes the quote. Confirm with the live contract check.
+ */
+const looseRecord = z.record(z.string(), z.unknown());
+const address = z.union([looseRecord, z.string()]).nullish();
+
 export const Cin7QuoteLineSchema = z.object({
+  ProductID: optText,
   SKU: optText,
   Name: optText,
   Quantity: money,
@@ -26,10 +35,12 @@ export const Cin7QuoteLineSchema = z.object({
   Tax: money,
   TaxRule: optText,
   Total: money,
+  Comment: optText,
 });
 
 export const Cin7QuoteChargeSchema = z.object({
   Description: optText,
+  Comment: optText,
   Quantity: money,
   Price: money,
   Discount: money,
@@ -47,6 +58,7 @@ export const Cin7QuoteSchema = z.object({
   TotalBeforeTax: money,
   Tax: money,
   Total: money,
+  Prepayments: z.array(looseRecord).nullish(),
 });
 
 export const Cin7SaleQuoteContractSchema = z.object({
@@ -61,6 +73,8 @@ export const Cin7SaleQuoteContractSchema = z.object({
   TaxCalculation: optText,
   CustomerCurrency: optText,
   CurrencyRate: money.nullish(),
+  BillingAddress: address,
+  ShippingAddress: address,
   /** Kept for audit only. Never part of the commercial hash: it changes on non-commercial events. */
   LastModifiedOn: optText,
   Order: z.object({ SaleOrderNumber: optText }).nullish(),

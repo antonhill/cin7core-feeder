@@ -4,8 +4,9 @@ import type { QuoteSnapshot } from "./normalize";
 /**
  * Commercial SHA-256 of a quote snapshot (decision 7) and the original-PDF SHA-256.
  *
- * The commercial hash binds what the customer is agreeing to: identity, customer, terms, tax
- * treatment, currency, memo, every line and charge, and the totals. It deliberately EXCLUDES:
+ * The commercial hash binds what the customer is agreeing to: identity, customer, addresses,
+ * terms, tax treatment, currency, memo, every line (including ProductID and comment) and charge,
+ * the prepayments, and the totals. It deliberately EXCLUDES:
  *   - `lastModifiedOn`: Cin7 bumps it on non-commercial events, so it is not a revision;
  *   - `quoteStatus` / `saleStatus`: governed by the status policy (validate.ts), re-checked in
  *     full at page load and at acceptance; a status change alone is not a commercial change;
@@ -13,7 +14,9 @@ import type { QuoteSnapshot } from "./normalize";
  *
  * Canonical form: object keys sorted (code-point order) at every depth, arrays kept in Cin7's
  * order (a re-ordered quote hashes differently, which fails safe), strings NFC-normalised, numbers
- * rounded to 4 decimal places with -0 folded to 0, and no insignificant whitespace.
+ * written as their EXACT shortest round-trip decimal (no rounding, so a change in the 5th decimal
+ * of a unit price still supersedes; -0 is folded to 0; 100 and 100.0 are the same JSON number),
+ * and no insignificant whitespace.
  * Pure: no I/O, no provider imports.
  */
 export const COMMERCIAL_HASH_DOMAIN = "toolbox-esign-quote-commercial-v1";
@@ -32,9 +35,12 @@ export function commercialView(s: QuoteSnapshot): CommercialView {
     taxCalculation: s.taxCalculation,
     currency: s.currency,
     currencyRate: s.currencyRate,
+    billingAddress: s.billingAddress,
+    shippingAddress: s.shippingAddress,
     memo: s.memo,
-    lines: s.lines.map((l) => ({ sku: l.sku, name: l.name, quantity: l.quantity, price: l.price, discount: l.discount, tax: l.tax, taxRule: l.taxRule, total: l.total })),
-    additionalCharges: s.additionalCharges.map((c) => ({ description: c.description, quantity: c.quantity, price: c.price, discount: c.discount, tax: c.tax, taxRule: c.taxRule, total: c.total })),
+    lines: s.lines.map((l) => ({ productId: l.productId, sku: l.sku, name: l.name, comment: l.comment, quantity: l.quantity, price: l.price, discount: l.discount, tax: l.tax, taxRule: l.taxRule, total: l.total })),
+    additionalCharges: s.additionalCharges.map((c) => ({ description: c.description, comment: c.comment, quantity: c.quantity, price: c.price, discount: c.discount, tax: c.tax, taxRule: c.taxRule, total: c.total })),
+    prepayments: s.prepayments,
     totalBeforeTax: s.totalBeforeTax,
     tax: s.tax,
     total: s.total,
@@ -50,8 +56,7 @@ export class CanonicalJsonError extends Error {
 
 function canonicalNumber(n: number): string {
   if (!Number.isFinite(n)) throw new CanonicalJsonError("non-finite number in commercial data");
-  const r = Number(n.toFixed(4));
-  return JSON.stringify(Object.is(r, -0) ? 0 : r);
+  return JSON.stringify(Object.is(n, -0) ? 0 : n);
 }
 
 /** Deterministic JSON for plain data (null, boolean, finite number, string, array, plain object). */
