@@ -334,6 +334,19 @@ describe("review follow-ups", () => {
     expect(h.log.some((l) => l.startsWith("token") || l === "email")).toBe(false);
   });
 
+  it("a 'sent' write whose reply was lost is reported from the stored state (sent, no link issued)", async () => {
+    const h = harness({ transitionThrowsTo: "sent" });
+    // Simulate: the UPDATE committed, then the reply failed.
+    const repo = h.deps.repo;
+    const orig = repo.transition;
+    repo.transition = async (id, from, to, env) => {
+      if (to === "sent") { h.states.set(id, "sent"); throw new Error("reply lost"); }
+      return orig(id, from, to, env);
+    };
+    expect(await sendQuoteForSignature(h.deps, input())).toEqual({ status: "sent", requestId: REQ, emailSent: false });
+    expect(h.log.some((l) => l.startsWith("token") || l === "email")).toBe(false);
+  });
+
   it("an email transport exception or a token insert failure leaves the request sent with emailSent=false", async () => {
     expect(await sendQuoteForSignature(harness({ emailThrows: true }).deps, input())).toEqual({ status: "sent", requestId: REQ, emailSent: false });
     const t = harness({ tokenThrows: true });
@@ -357,6 +370,8 @@ describe("review follow-ups", () => {
   it("only a quote-number-shaped order number reaches the subject", () => {
     expect(safeOrderNumber("SO-00785")).toBe("SO-00785");
     expect(safeOrderNumber("Visit evil.example/login")).toBeNull();
+    expect(safeOrderNumber("Visit evil.example")).toBeNull();
+    expect(safeOrderNumber("evil.example")).toBeNull();
     expect(safeOrderNumber("http://x")).toBeNull();
     expect(safeOrderNumber("a\nb")).toBeNull();
     expect(safeOrderNumber(null)).toBeNull();

@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { requireCurrentOrg, type CurrentOrg } from "@/lib/current-org";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
 import { requireWriteAllowed } from "@/lib/billing";
@@ -29,7 +30,9 @@ export async function requireEsignAccess(mode: "read" | "write", env: Record<str
     if (admin.orgId !== current.orgId || admin.userId !== current.userId) throw new Error("session changed");
     await requireWriteAllowed(current.orgId);
     return current;
-  } catch {
+  } catch (e) {
+    // Never swallow Next.js control flow (dynamic-usage bailout, redirect, notFound).
+    unstable_rethrow(e);
     throw new Error(ESIGN_UNAVAILABLE);
   }
 }

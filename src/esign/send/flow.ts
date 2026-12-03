@@ -121,7 +121,8 @@ export function defaultFields(pageCount: number): EnvelopeField[] {
 /** Cin7 text placed in an email subject: a quote number shape only, never free text or URLs. */
 export function safeOrderNumber(v: string | null | undefined): string | null {
   const t = (v ?? "").trim();
-  return /^[A-Za-z0-9 _./-]{1,40}$/.test(t) && !/\/\/|\.\w+\//.test(t) ? t : null;
+  // Letters, digits, '-', '_' and '/' only: no spaces or dots, so no sentence or domain can be smuggled in.
+  return /^[A-Za-z0-9][A-Za-z0-9_\-/]{0,39}$/.test(t) && !t.includes("//") ? t : null;
 }
 
 const failedCodes = (checks: { name: string; status: string; reason?: string }[]) =>
@@ -255,7 +256,7 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
   } catch (e) {
     // `refused_locally` is raised before any network call (configuration), so no envelope exists.
     if (e instanceof ProviderError && (e.kind === "definite_refusal" || e.kind === "refused_locally")) {
-      await safeTransition(deps.repo, requestId, "claimed", "send_failed");
+      if (!(await safeTransition(deps.repo, requestId, "claimed", "send_failed"))) return actualState(deps.repo, input.orgId, requestId);
       return { status: "send_failed", requestId, code: e.kind === "definite_refusal" ? "PROVIDER_REFUSED" : "PROVIDER_NOT_CONFIGURED" };
     }
     // 9. Ambiguous: non-terminal, never re-created, reconciled by external id (§5.1a).
@@ -272,12 +273,30 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
   try {
     won = await deps.repo.transition(requestId, "claimed", "sent", { envelopeId: ref.envelopeId, signerId: ref.signerId });
   } catch {
-    await safeTransition(deps.repo, requestId, "claimed", "create_unconfirmed");
-    return { status: "create_unconfirmed", requestId };
+    // The write may have committed with its reply lost: report the stored state, never a guess.
+    if (await safeTransition(deps.repo, requestId, "claimed", "create_unconfirmed")) return { status: "create_unconfirmed", requestId };
+    return actualState(deps.repo, input.orgId, requestId);
   }
-  if (!won) return { status: "create_unconfirmed", requestId };
+  if (!won) return actualState(deps.repo, input.orgId, requestId);
   const emailSent = await issueTokenAndEmail(deps, { orgId: input.orgId, requestId, recipientEmail, expiresAt, orderNumber: snapshot.orderNumber });
   return { status: "sent", requestId, emailSent };
+}
+
+/**
+ * The request's real stored state after an uncertain write. A `sent` row reached here has no token
+ * (only the CAS winner issues one), so it is reported as sent with emailSent=false: the link must be
+ * re-issued (PR8). Nothing is reachable meanwhile.
+ */
+async function actualState(repo: EsignSendRepo, orgId: string, requestId: string): Promise<SendOutcome> {
+  let row: StoredRequest | null = null;
+  try {
+    row = await repo.loadRequest(orgId, requestId);
+  } catch {
+    row = null;
+  }
+  if (row?.state === "sent") return { status: "sent", requestId, emailSent: false };
+  if (row?.state === "send_failed") return { status: "send_failed", requestId, code: "PROVIDER_REFUSED" };
+  return { status: "create_unconfirmed", requestId };
 }
 
 async function safeTransition(repo: EsignSendRepo, requestId: string, from: string, to: string): Promise<boolean> {

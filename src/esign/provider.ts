@@ -174,6 +174,10 @@ export type TestModeMarkers = { result: "test_markers_present" | "not_proven"; h
  * Error classification for callers (§5.1 step 9): `definite_refusal` proves nothing was created;
  * `ambiguous` (timeout, 5xx, network, unparseable) proves nothing either way.
  */
+/**
+ * `refused_locally` MUST only be raised before any network call (configuration or a disallowed
+ * route): the send flow maps it to send_failed because no envelope can exist.
+ */
 export type ProviderErrorKind = "definite_refusal" | "ambiguous" | "not_found" | "refused_locally";
 
 export class ProviderError extends Error {
