@@ -109,6 +109,8 @@ export interface PdfInspection {
   layout: RowLayout[] | null;
 }
 
+class ParseTimeout extends Error {}
+
 // A PDF name token ends at whitespace or a delimiter.
 const END = String.raw`(?=[\s()<>\[\]{}/%]|$)`;
 const BYTE_RULES: Array<[HygieneCode, RegExp]> = [
@@ -196,7 +198,7 @@ export function toUnicodeRemapsDigits(cmap: string): boolean {
  * Layers 1 to 3: raw byte scan, the structural object walk, and decoded content-like streams
  * (byte rules again plus the ToUnicode digit check). Exported for tests.
  */
-export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInflatedBytes" | "maxInflateRatio"> = {}): HygieneViolation[] {
+export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInflatedBytes" | "maxInflateRatio"> = {}, checkDeadline: () => void = () => undefined): HygieneViolation[] {
   const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
   const out: HygieneViolation[] = [];
   applyByteRules(raw, "bytes", out);
@@ -205,7 +207,7 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
   }
   if (raw.includes("begincmap") && toUnicodeRemapsDigits(raw)) out.push({ code: "GLYPH_REMAP", layer: "bytes" });
 
-  const budget: DecodeBudget = { remaining: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES, ratio: limits.maxInflateRatio ?? DEFAULT_MAX_INFLATE_RATIO };
+  const budget: DecodeBudget = { remaining: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES, ratio: limits.maxInflateRatio ?? DEFAULT_MAX_INFLATE_RATIO, checkDeadline };
   try {
     const objs = collectObjects(raw, budget);
     for (const [code, details] of structuralFindingsDetailed(objs.values)) out.push({ code, layer: "objects", detail: [...details].sort().join(" ") });
@@ -217,7 +219,8 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
       if (text.includes("begincmap") && toUnicodeRemapsDigits(text)) out.push({ code: "GLYPH_REMAP", layer: "streams" });
     }
   } catch (e) {
-    if (e instanceof DecompressionLimit) out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams", detail: e.message });
+    if (e instanceof ParseTimeout) out.push({ code: "PARSE_TIMEOUT", layer: "streams", detail: "deadline passed while decoding or walking objects" });
+    else if (e instanceof DecompressionLimit) out.push({ code: "DECOMPRESSION_LIMIT", layer: "streams", detail: e.message });
     else if (e instanceof UnscannableStream) out.push({ code: "UNSCANNABLE_STREAM", layer: "streams", detail: e.message });
     else if (e instanceof XrefInvalid) out.push({ code: "XREF_INVALID", layer: "objects", detail: e.message });
     else if (e instanceof PdfSyntaxError) out.push({ code: "PARSE_ERROR", layer: "objects", detail: e.message });
@@ -226,7 +229,7 @@ export function scanPdfBytes(bytes: Uint8Array, limits: Pick<PdfLimits, "maxInfl
   return out;
 }
 
-class ParseTimeout extends Error {}
+
 
 interface PdfJsPage {
   view: number[];
@@ -418,17 +421,18 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
   if (bytes.byteLength > limits.maxBytes) return failed([{ code: "TOO_LARGE", layer: "bytes" }]);
   if (Buffer.from(bytes.subarray(0, 5)).toString("latin1") !== "%PDF-") return failed([{ code: "NOT_A_PDF", layer: "bytes" }]);
 
-  const violations = scanPdfBytes(bytes, limits);
-  // A decompression bomb is not handed to the parser.
-  if (violations.some((x) => x.code === "DECOMPRESSION_LIMIT")) return failed(violations);
-
-  let doc: PdfJsDoc | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let structure: Structure | null = null;
+  // The deadline starts before ANY layer: the byte scan, decoders and object walk check it too.
   const startedAt = now();
   const checkDeadline = () => {
     if (now() - startedAt > limits.parseTimeoutMs) throw new ParseTimeout();
   };
+  const violations = scanPdfBytes(bytes, limits, checkDeadline);
+  // A decompression bomb or a timed-out decode is not handed to the parser.
+  if (violations.some((x) => x.code === "DECOMPRESSION_LIMIT" || x.code === "PARSE_TIMEOUT")) return failed(violations);
+
+  let doc: PdfJsDoc | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let structure: Structure | null = null;
   try {
     const work = (async () => {
       // A copy: pdf.js may transfer (detach) the buffer it is given.

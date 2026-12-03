@@ -235,28 +235,48 @@ function runLength(data: Buffer): Buffer {
   return Buffer.from(out);
 }
 
+/** Clear codes allowed back to back, and in total (plus one per 256 codes). */
+const MAX_CONSECUTIVE_LZW_CLEARS = 4;
+const MAX_LZW_CLEARS_BASE = 16;
+
 /**
  * PDF LZW decoder (MSB-first, 9 to 12-bit codes, 256 = clear, 257 = end of data). With EarlyChange
  * 1 (the default) the code width grows one code early, as pdf.js does. Output is capped. Exported
  * for tests.
  */
-export function lzwDecode(data: Buffer, earlyChange: number, cap: number): Buffer {
+export function lzwDecode(data: Buffer, earlyChange: number, cap: number, checkDeadline: () => void = () => undefined): Buffer {
   if (earlyChange !== 0 && earlyChange !== 1) throw new UnscannableStream("bad EarlyChange");
-  const chunks: Buffer[] = [];
-  let total = 0;
-  let dict: Buffer[] = [];
-  const reset = () => {
-    dict = [];
-    for (let i = 0; i < 256; i++) dict.push(Buffer.from([i]));
-    dict.push(Buffer.alloc(0), Buffer.alloc(0));
-  };
-  reset();
+  // Typed dictionary: entry k = entry prefix[k] followed by byte suffix[k]; a clear code is O(1).
+  const prefix = new Int32Array(4096);
+  const suffix = new Uint8Array(4096);
+  const length = new Int32Array(4096);
+  const first = new Uint8Array(4096);
+  for (let i = 0; i < 256; i++) {
+    prefix[i] = -1;
+    suffix[i] = i;
+    length[i] = 1;
+    first[i] = i;
+  }
+  let next = 258;
   let codeLen = 9;
-  let prev: Buffer | null = null;
+  let prev = -1;
+  let out = Buffer.alloc(Math.min(Math.max(1024, data.length * 4), cap + 1));
+  let total = 0;
   let bitBuf = 0;
   let bits = 0;
   let pos = 0;
+  let codes = 0;
+  let clears = 0;
+  let consecutiveClears = 0;
+  const ensure = (n: number) => {
+    if (total + n > cap) throw new DecompressionLimit("LZW cap");
+    if (total + n <= out.length) return;
+    const grown = Buffer.alloc(Math.min(Math.max(out.length * 2, total + n), cap + 1));
+    out.copy(grown, 0, 0, total);
+    out = grown;
+  };
   for (;;) {
+    if ((++codes & 0xffff) === 0) checkDeadline();
     while (bits < codeLen && pos < data.length) {
       bitBuf = ((bitBuf << 8) | data[pos++]) >>> 0;
       bits += 8;
@@ -266,26 +286,55 @@ export function lzwDecode(data: Buffer, earlyChange: number, cap: number): Buffe
     bits -= codeLen;
     bitBuf &= (1 << bits) - 1;
     if (code === 256) {
-      reset();
+      // A legitimate encoder clears when its table fills (every few thousand codes). Floods of
+      // clear codes are a CPU attack, not data.
+      clears++;
+      if (++consecutiveClears > MAX_CONSECUTIVE_LZW_CLEARS || clears > MAX_LZW_CLEARS_BASE + codes / 256) throw new UnscannableStream("excessive LZW clear codes");
+      next = 258;
       codeLen = 9;
-      prev = null;
+      prev = -1;
       continue;
     }
+    consecutiveClears = 0;
     if (code === 257) break;
-    let entry: Buffer;
-    if (code < dict.length && code > 257) entry = dict[code];
-    else if (code < 256) entry = dict[code];
-    else if (code === dict.length && prev) entry = Buffer.concat([prev, prev.subarray(0, 1)]);
-    else throw new UnscannableStream("corrupt LZW data");
-    total += entry.length;
-    if (total > cap) throw new DecompressionLimit("LZW cap");
-    chunks.push(entry);
-    if (prev && dict.length < 4096) dict.push(Buffer.concat([prev, entry.subarray(0, 1)]));
-    prev = entry;
-    const n = dict.length + earlyChange;
+    let entry: number;
+    let firstByte: number;
+    if (code < 256 || (code >= 258 && code < next)) {
+      entry = code;
+      firstByte = first[code];
+    } else if (code === next && prev >= 0) {
+      entry = -2; // KwKwK: prev + first(prev)
+      firstByte = first[prev];
+    } else throw new UnscannableStream("corrupt LZW data");
+    const len = entry === -2 ? length[prev] + 1 : length[entry];
+    ensure(len);
+    if (entry === -2) {
+      let k = prev;
+      for (let j = length[prev] - 1; j >= 0; j--) {
+        out[total + j] = suffix[k];
+        k = prefix[k];
+      }
+      out[total + len - 1] = firstByte;
+    } else {
+      let k = entry;
+      for (let j = len - 1; j >= 0; j--) {
+        out[total + j] = suffix[k];
+        k = prefix[k];
+      }
+    }
+    total += len;
+    if (prev >= 0 && next < 4096) {
+      prefix[next] = prev;
+      suffix[next] = firstByte;
+      length[next] = length[prev] + 1;
+      first[next] = first[prev];
+      next++;
+    }
+    prev = entry === -2 ? next - 1 : entry;
+    const n = next + earlyChange;
     if ((n & (n - 1)) === 0 && codeLen < 12) codeLen = Math.min(Math.log2(n) + 1, 12);
   }
-  return Buffer.concat(chunks);
+  return out.subarray(0, total);
 }
 
 function intParam(p: PdfDict | null, key: string, dflt: number): number {
@@ -350,6 +399,8 @@ export const IMAGE_FILTERS = new Set(["DCTDecode", "JPXDecode", "CCITTFaxDecode"
 export interface DecodeBudget {
   remaining: number;
   ratio: number;
+  /** Throws when the overall parse deadline has passed (started before any hygiene layer). */
+  checkDeadline?: () => void;
 }
 
 /**
@@ -382,6 +433,7 @@ export function filterChain(dict: PdfDict): { filters: string[]; parms: Array<Pd
 
 /** Decodes a stream's data (all non-image filters), bounded by the budget. */
 export function decodeStream(data: Buffer, dict: PdfDict, budget: DecodeBudget): { data: Buffer; image: boolean } {
+  budget.checkDeadline?.();
   const { filters, parms, image } = filterChain(dict);
   let out = data;
   const decodable = image ? filters.length - 1 : filters.length;
@@ -412,7 +464,7 @@ export function decodeStream(data: Buffer, dict: PdfDict, budget: DecodeBudget):
         if (out.length > cap) throw new DecompressionLimit("run-length cap");
         break;
       case "LZWDecode":
-        out = unpredict(lzwDecode(out, intParam(parms[i], "EarlyChange", 1), cap), parms[i]);
+        out = unpredict(lzwDecode(out, intParam(parms[i], "EarlyChange", 1), cap, budget.checkDeadline), parms[i]);
         break;
       default:
         throw new UnscannableStream(`unsupported filter ${name}`);
@@ -627,6 +679,7 @@ export function collectObjects(raw: string, budget: DecodeBudget): PdfObjects {
   // 2. Raw scan (skips stream data by /Length).
   OBJ_RE.lastIndex = 0;
   for (let m = OBJ_RE.exec(raw); m; m = OBJ_RE.exec(raw)) {
+    budget.checkDeadline?.();
     const p = parseIndirectAt(ctx, m.index);
     OBJ_RE.lastIndex = p.end;
   }
@@ -636,6 +689,7 @@ export function collectObjects(raw: string, budget: DecodeBudget): PdfObjects {
   const stmNumAt = new Map<number, number>();
   for (const e of entries) {
     if (e.type !== 1) continue;
+    budget.checkDeadline?.();
     const p = parseIndirectAt(ctx, e.offset);
     if (p.num !== e.num || p.gen !== e.gen) throw new XrefInvalid("xref offset points at a different object");
     if (p.stream && isName(p.stream.dict.v.get("Type"), "ObjStm")) stmNumAt.set(e.num, e.offset);
