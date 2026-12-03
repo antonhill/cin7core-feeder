@@ -1,3 +1,4 @@
+import "./pdf-runtime-shims";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
@@ -244,6 +245,7 @@ interface PdfJsPage {
   getTextContent(): Promise<{ items: Array<Record<string, unknown>> }>;
   getJSActions(): Promise<unknown>;
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
+  commonObjs?: { get(id: string): unknown };
 }
 
 interface PdfJsDoc {
@@ -307,7 +309,7 @@ export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: R
     if (!Array.isArray(glyphs)) continue;
     for (const g of glyphs) {
       const u = g && typeof g === "object" ? (g as { unicode?: unknown }).unicode : undefined;
-      if (typeof u === "string") n += u.replace(/\s/g, "").length;
+      if (typeof u === "string") n += u.normalize("NFKC").replace(/\s/g, "").length;
     }
   }
   return n;
@@ -381,8 +383,27 @@ async function readStructure(doc: PdfJsDoc, limits: PdfLimits, out: HygieneViola
     const tc = await page.getTextContent();
     const pageRuns = tc.items.map(toRun).filter((r): r is TextRun => r !== null);
     if (pageRuns.some((r) => runOutsideOrTiny(r, page.view))) hiddenReasons.add("extracted");
-    const extracted = pageRuns.reduce((acc, r) => acc + r.str.replace(/\s/g, "").length, 0);
-    if (extracted < shownCharCount(ol.fnArray, ol.argsArray, ops)) hiddenReasons.add("outside_page");
+    const extracted = pageRuns.reduce((acc, r) => acc + r.str.normalize("NFKC").replace(/\s/g, "").length, 0);
+    const drawn = shownCharCount(ol.fnArray, ol.argsArray, ops);
+    if (extracted < drawn) hiddenReasons.add("outside_page");
+    // Integrity: pdf.js can return a silently truncated operator list (observed on Node 20 when a
+    // runtime API was missing, with stopAtErrors set) while text extraction still succeeds. The
+    // render analysis would then miss content, so more extracted than drawn text fails closed.
+    if (extracted > drawn) out.push({ code: "PARSE_ERROR", layer: "structure", detail: "operator list incomplete" });
+    // Integrity: pdf.js replaces a font it cannot load with an error font, whatever stopAtErrors
+    // says, and drops that font's text; a viewer may still render it. Any such font fails closed.
+    for (let i = 0; i < ol.fnArray.length; i++) {
+      if (ol.fnArray[i] !== ops.setFont) continue;
+      const id = String((ol.argsArray[i] ?? [])[0]);
+      let ok = false;
+      try {
+        const f = page.commonObjs?.get(id);
+        ok = !!f && typeof f === "object" && !("error" in (f as object));
+      } catch {
+        ok = false;
+      }
+      if (!ok) out.push({ code: "PARSE_ERROR", layer: "structure", detail: "font could not be loaded" });
+    }
     runs.push(pageRuns);
     checkDeadline();
   }
