@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed. Awaiting owner approval (gate G0). |
 | **Scope** | Controlled **sandbox** pilot only. Production is NO-GO until the production gate in §12 passes. |
-| **Revision** | r6: r5 plus implementation amendments from PR1 (§16); see §15. |
+| **Revision** | r7: r5 plus implementation amendments from PR1 and PR2 (§16); see §15. |
 | **Initial provider** | DocuSeal (Pro API, embedded signing), behind a provider-neutral interface. |
 | **Base** | `origin/main` at `ef1193b5`. |
 | **Change type** | Documentation only. No code, migration, configuration or deployment. |
@@ -574,7 +574,7 @@ anything further.
 | # | Threat | Control | PR | Test |
 |---|---|---|---|---|
 | T1 | Customer signs a document that does not match the Cin7 quote | Fresh GET + label-anchored matcher; any FAIL blocks; no override | PR2, PR4 | Old-template and invoice-template fixtures FAIL |
-| T1a | Crafted upload whose extracted text passes the matcher but whose rendering differs (hidden text, layers, annotations, incremental updates), or a hostile PDF that exhausts the parser | Cin7 attachment by default; upload needs a recorded reason; PDF hygiene rejects annotations, JavaScript, embedded files, optional content, forms, >1 revision; size, page and parse-time limits | PR2, PR4 | One fixture per rejected feature; oversized and slow-parse fixtures |
+| T1a | Crafted upload whose extracted text passes the matcher but whose rendering differs (hidden text, layers, annotations, incremental updates), or a hostile PDF that exhausts the parser. **Residual limits are listed in §16.2** | Cin7 attachment by default; upload needs a recorded reason; PDF hygiene rejects annotations, JavaScript, embedded files, optional content, forms, >1 revision; size, page and parse-time limits | PR2, PR4 | One fixture per rejected feature; oversized and slow-parse fixtures |
 | T2 | Quote changed, voided or converted in Cin7 after sending | Full contract, status policy and hash re-checked at page load and at acceptance; GET failure is "retry", not "changed" | PR5, PR6 | Edit the Demo quote mid-flow → `superseded`; simulated 429 leaves state unchanged |
 | T3 | Org A reads or downloads org B's request or evidence | RLS; org check plus `external_id` match on every read; private bucket; no provider listing exposed | PR3, PR8 | Cross-org read and download denied |
 | T4 | Forged or replayed webhook | HMAC over `ts.body`, 300 s window, constant-time compare, unique dedup key, API re-read | PR1, PR6 | Wrong secret, tampered, stale, malformed, duplicate |
@@ -821,6 +821,7 @@ a provider.
 | O15 | The API reliably exposes a 2FA-passed event with a timestamp on every signer completion. If not, acceptance condition 2 cannot be met and the design is amended, not relaxed | G1 | PR1 (engineering) |
 | O16 | The Spark Demo org is on a write-allowed plan (`requireModuleWrite` also checks `writeAllowedFor`, `src/lib/authorization.ts:108-119`) | PR4 live run | PR4 (engineering) |
 | O17 | Scheduler for the signed reconcile route at the production gate (Vercel cron cannot sign; e.g. Supabase `pg_cron` + `pg_net` with Vault, or a scheduled GitHub Actions workflow) | Production gate | Owner |
+| O18 | Whether PDFs with letterhead hyperlinks may be accepted (currently refused as annotations with URI actions) | Real client templates | Owner |
 
 ## 14. What this record does not change
 
@@ -838,6 +839,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r7 | §16.2 records PR2 implementation amendments and the complete T1/T1a residual list (accepted for the sandbox only, with conditions); O18 hyperlinks; production-gate re-assessment of residuals. |
 
 ## 16. Amendments from implementation
 
@@ -881,3 +883,49 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
   redacted. One signer per envelope in the pilot.
 - **Evidence downloads** come only from the DocuSeal app host paired with the API base, with no
   redirects (S3 was not needed).
+
+### 16.2 PR2 (quote validation, hash, PDF hygiene and matcher), accepted after six independent review rounds
+
+- **Layout additions** to §4.2: `quote/pdf-text.ts`, `pdf-objects.ts` (an xref-driven PDF object
+  reader; pdf.js exposes no public xref API), `pdf-render.ts` (drawing-state tracking for hidden
+  text). Dependencies: `unpdf` 1.9.1 and `pdfjs-dist` 6.4.299 (pinned to the version unpdf
+  bundles, for local standard-font data; no network fetch). Node 22+ is required; confirm the
+  Vercel runtime before PR4.
+- **Real Cin7 output.** Cin7 renders quotes with Aspose.Words (PDF 1.5, XRef stream, LZW-coded
+  images, white text on a dark letterhead band, `f*` fills). The rules were narrowed to accept
+  exactly those legitimate structures, each with a synthetic fixture. The corrected SO-00785
+  template passes hygiene and every matcher check; the old and invoice-type templates are
+  rejected for the right reasons.
+- **Hyperlinks are refused** (they are annotations with URI actions). Client templates that
+  carry links in the letterhead will be blocked until the owner decides otherwise (O18).
+- **Matching needs cell positions.** Lines and charges are matched row by row against header
+  columns; without positions the matcher fails closed.
+- **Status policy and coverage** as §3.3, plus: a printed Discount is compared with Cin7's total
+  discount by absolute value; hash covers addresses, prepayments (allow-listed fields),
+  customer reference, contact and email, with exact number values.
+
+**T1 / T1a residuals (accepted for the sandbox pilot only, on three conditions: uploads are
+owner/admin-only with a recorded reason, the Cin7 attachment remains the default, and the
+original PDF and its hash are kept as evidence). These replace the broader T1a claim in §8.**
+
+Hygiene cannot detect:
+1. a wrong amount drawn as an image or vector paths with no text beneath it;
+2. an opaque shape covering under 25% of a text run, which is enough to overwrite one digit
+   (about 8% of "286.00");
+3. text hidden by a non-rectangular clip inside its bounding box, or by a shading;
+4. digit-free text in the page background colour when the background is not white (near-white
+   text containing digits is always refused);
+5. digit remapping in CID / Identity-H fonts, glyph substitution inside an embedded font
+   program, and Type 3 fonts;
+6. overrun of the time budget by one zlib inflate or one synchronous pdf.js step (the deadline
+   is cooperative; a worker thread is a PR4 item).
+
+The matcher does not detect:
+1. wording that contradicts Terms or Memo elsewhere on the page (presence only);
+2. a printed pack size (UOM) that differs from the product's, because Cin7's sale lines carry
+   no UOM in the verified contract;
+3. free text with no amounts, labels or header words.
+
+**Production gate addition:** these residuals must be re-assessed, and either closed (for
+example by rendering and comparing the page) or explicitly accepted by the owner, before any
+production use.
