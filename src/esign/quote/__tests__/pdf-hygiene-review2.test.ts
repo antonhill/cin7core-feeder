@@ -160,3 +160,27 @@ describe("review 2: ToUnicode digit re-mapping (cmap, cmap2)", () => {
     expect(codes(await inspectPdf(withF2(bf)))).toContain("GLYPH_REMAP");
   });
 });
+
+// Real-PDF finding: an Aspose-generated Cin7 template draws white letterhead text on a dark band.
+describe("near-white text is accepted only on an opaque dark band beneath it", () => {
+  const V = "BT /F1 10 Tf 50 800 Td (Synthetic quotation for customer) Tj ET\n";
+  const band = (rgb: string, extra = "") => `${rgb} rg 40 770 300 30 re f ${extra}1 1 1 rg BT /F1 10 Tf 50 780 Td (Fictitious Letterhead Ltd) Tj ET 0 g\n`;
+  const run = async (content: string) => {
+    const reasons = new Set<HiddenReason | "extracted">();
+    const r = await inspectPdf(buildReviewPdf({ content: V + content }), undefined, undefined, reasons);
+    return { status: r.hygiene.status, reasons: [...reasons] };
+  };
+  it("white text on a dark blue band (as in the real template) passes", async () => {
+    expect(await run(band("0.196 0.302 0.467"))).toEqual({ status: "PASS", reasons: [] });
+  });
+  it.each<[string, string]>([
+    ["on a light band", band("0.87 0.87 0.87")],
+    ["partly outside the band", "0.196 0.302 0.467 rg 40 770 60 30 re f 1 1 1 rg BT /F1 10 Tf 50 780 Td (Fictitious Letterhead Ltd) Tj ET 0 g\n"],
+    ["with a white box drawn between the band and the text", band("0.196 0.302 0.467", "1 1 1 rg 40 770 300 30 re f ")],
+    ["with no band at all", "1 1 1 rg BT /F1 10 Tf 50 780 Td (Total 125.00) Tj ET 0 g\n"],
+    ["on a semi-transparent band", "/GS1 gs " + band("0.196 0.302 0.467")],
+  ])("white text %s -> HIDDEN_TEXT near_white_fill", async (_, content) => {
+    const r = await inspectPdf(buildReviewPdf({ content: V + content, resources: " /ExtGState << /GS1 << /ca 0.5 >> >>" }), undefined, undefined, new Set());
+    expect(r.hygiene.violations).toContainEqual(expect.objectContaining({ code: "HIDDEN_TEXT", detail: expect.stringContaining("near_white_fill") }));
+  });
+});

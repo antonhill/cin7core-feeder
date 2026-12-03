@@ -12,7 +12,11 @@
  *   - runs whose advance collapses (character spacing overlapping or reversing the glyphs);
  *   - text outside the page view (crop box within media box) or outside the current clip box,
  *     or drawn while a near-zero-area clip is active;
- * and, after text has been drawn, any opaque filled path or image whose box covers at least
+ * Near-white text is accepted ONLY where the most recent paint beneath it is an opaque, dark
+ * (luminance <= 0.5), solid fill whose box contains the whole text box: white letterhead text on
+ * a coloured band, as the Aspose-generated Cin7 templates draw it. Text over an image, a light or
+ * partial fill, or nothing, is still refused.
+ * And, after text has been drawn, any opaque filled path or image whose box covers at least
  * OCCLUSION_FRACTION of an earlier text run's box (text hidden underneath).
  *
  * Boxes are axis-aligned approximations of the transformed geometry; clip boxes use the bounding
@@ -100,6 +104,15 @@ const BOX_TOLERANCE = 1;
 const MIN_CLIP_AREA = 1;
 export const OCCLUSION_FRACTION = 0.25;
 
+/** Relative luminance (0..1) of a "#rrggbb" colour, or null. */
+function luminance(hex: string): number | null {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+/** A background at or below this luminance makes near-white text legible (white-on-dark letterheads). */
+const DARK_BACKGROUND_MAX_LUMINANCE = 0.5;
+
 function isNearWhite(hex: unknown): boolean {
   if (typeof hex !== "string" || !/^#[0-9a-fA-F]{6}$/.test(hex)) return false;
   return [1, 3, 5].every((i) => parseInt(hex.slice(i, i + 2), 16) >= NEAR_WHITE);
@@ -133,6 +146,21 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
   let tlm: M = ID;
   let pendingClip = false;
   const textBoxes: Box[] = [];
+  /** Every opaque paint in order (filled paths with their colour; images as "image"). */
+  const paints: Array<{ box: Box; colour: string; alpha: number }> = [];
+  /**
+   * Near-white text is legible only on a dark background: the most recent paint under the text
+   * must be an opaque, dark, solid fill whose box contains the whole text box.
+   */
+  const onDarkBackground = (box: Box): boolean => {
+    for (let k = paints.length - 1; k >= 0; k--) {
+      const p = paints[k];
+      if (area(intersect(p.box, box)) <= 0) continue;
+      const lum = luminance(p.colour);
+      return lum !== null && lum <= DARK_BACKGROUND_MAX_LUMINANCE && p.alpha >= 0.9 && inside(box, p.box, BOX_TOLERANCE);
+    }
+    return false;
+  };
   const fills = new Set([ops.fill, ops.eoFill, ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke]);
   const images = new Set([ops.paintImageXObject, ops.paintInlineImageXObject, ops.paintImageMaskXObject, ops.paintSolidColorImageMask]);
   const shows = new Set([ops.showText, ops.showSpacedText, ops.nextLineShowText, ops.nextLineSetSpacingShowText]);
@@ -204,10 +232,17 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
         pendingClip = false;
         if (box) gs = { ...gs, clip: gs.clip ? intersect(gs.clip, box) : box };
       }
-      if (fills.has(paint) && box) occlude(box);
+      if (fills.has(paint) && box) {
+        occlude(box);
+        paints.push({ box, colour: gs.pattern ? "pattern" : gs.fill, alpha: gs.alpha });
+      }
     } else if (fills.has(fn)) {
       // A paint operator outside constructPath: its geometry is unknown, treat as covering nothing.
-    } else if (images.has(fn)) occlude(boxOf(gs.ctm, 0, 0, 1, 1));
+    } else if (images.has(fn)) {
+      const box = boxOf(gs.ctm, 0, 0, 1, 1);
+      occlude(box);
+      paints.push({ box, colour: "image", alpha: gs.alpha });
+    }
     else if (shows.has(fn)) {
       if (fn === ops.nextLineShowText || fn === ops.nextLineSetSpacingShowText) {
         if (fn === ops.nextLineSetSpacingShowText) gs = { ...gs, wordSpacing: Number(args[0]), charSpacing: Number(args[1]) };
@@ -241,7 +276,8 @@ export function analyseOperators(fnArray: number[], argsArray: unknown[][], ops:
         const det = trm[0] * trm[3] - trm[1] * trm[2];
         if (gs.mode !== 0) reasons.add("render_mode");
         if (gs.pattern) reasons.add("pattern_fill");
-        if (isNearWhite(gs.fill)) reasons.add("near_white_fill");
+        const textBox = boxOf(trm, Math.min(0, adv), gs.rise, Math.max(0, adv), gs.rise + fs);
+        if (isNearWhite(gs.fill) && !onDarkBackground(textBox)) reasons.add("near_white_fill");
         if (!(gs.alpha >= 0.5)) reasons.add("low_alpha");
         if (gs.smask) reasons.add("soft_mask");
         if (gs.blend !== "source-over") reasons.add("blend_mode");
