@@ -36,21 +36,29 @@ import { analyseOperators, type RenderOpCodes, type HiddenReason } from "./pdf-r
  *
  * NOT detected (residual risk, see the design record T1a amendment):
  *   - a wrong amount drawn as an IMAGE or as VECTOR PATHS with no text beneath it;
- *   - an opaque shape covering LESS than 25% of a text run's box drawn after it: that is enough to
- *     overwrite a single digit (one digit of "286.00" is about 8% of the run) and, combined with a
+ *   - an opaque shape covering LESS than 25% of a text run's box drawn after it: enough to
+ *     overwrite a single digit (one digit of "286.00" is about 8% of the run), and combined with a
  *     digit drawn as a path or image on top, to change the rendered amount;
  *   - text hidden by a non-rectangular clip inside the clip's bounding box, or by a shading;
- *   - text in the page's background colour when that background is not white, or near-white
- *     text on a dark solid band that itself hides other text;
+ *   - DIGIT-FREE text in the page's background colour when that background is not white, or
+ *     digit-free near-white text on a qualifying dark band (amounts and other digits in near-white
+ *     are always refused);
  *   - digit re-mapping inside two-byte (CID, e.g. Identity-H) embedded fonts, glyph substitution
  *     inside any embedded font program, and Type 3 fonts (glyphs are arbitrary drawing
  *     procedures, so a glyph mapped to "1" may draw "7");
- *   - one long synchronous pdf.js step exceeding the time budget (cooperative timeout only).
- * Matcher residuals (pdf-match.ts): the memo and terms are checked for PRESENCE only (other,
- * contradicting wording elsewhere is not detected); the unit-of-measure text column (e.g. "Pack
- * of 10") is not validated against Cin7, whose verified sale-line contract has no UOM; free text
- * with no amounts or labels is not compared; without cell positions the table is read by column
- * order only.
+ *   - timing: the parse deadline starts before every layer and is checked between objects,
+ *     between streams, every 65,536 LZW codes and between pdf.js pages, but it is cooperative: one
+ *     zlib inflate (bounded by the decompression caps) or one long synchronous pdf.js step can
+ *     overrun it. A hard bound needs a worker thread that can be terminated (PR4).
+ * Matcher residuals (pdf-match.ts):
+ *   - memo and terms are checked for PRESENCE only; contradicting wording elsewhere is not detected;
+ *   - the unit-of-measure column is only checked for shape ("<unit>", "<unit> of N", "N <unit>"
+ *     from an allow-list): the PACK SIZE is not compared with Cin7, whose verified sale-line
+ *     contract has no unit of measure, so "Pack of 100" printed for a product sold in packs of 10
+ *     is NOT detected;
+ *   - free text with no amounts, labels or header words is not compared;
+ *   - without cell positions (layout) the table is read by column order only, and real templates
+ *     fail closed.
  *
  * Server-side only by use (pdf.js parsing, zlib). No provider imports. No override parameter.
  */

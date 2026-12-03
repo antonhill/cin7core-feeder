@@ -119,3 +119,61 @@ describe("positioned table matching on a synthetic copy of the real Cin7 layout"
     expect(m.checks.find((c) => c.name === "labelled_subtotal_equals_cin7")?.status).toBe("PASS");
   });
 });
+
+// ---- Fourth review (scratchpad layout.mts) ----
+describe("review 4: layout.mts cases", () => {
+  type O = { unit?: string; extra?: PdfText[]; qty?: string; desc?: string; hdrExtra?: PdfText[]; no?: string; summaryExtra?: PdfText[] };
+  const t = (x: number, y: number, text: string): PdfText => ({ x, y, text });
+  const pdf = (o: O = {}) =>
+    buildPdf([
+      [
+        t(40, 800, "Fictitious Trading (Pty) Ltd"), t(40, 780, "Quotation SO-90785"), t(40, 760, "Customer:"), t(120, 760, "Fictitious Test Customer"),
+        t(41, 448.5, "#"), t(68, 448.5, "Code"), t(126, 448.5, "Description"), t(303, 448.5, "Unit"), t(374, 448.5, "Quantity"), t(433, 448.5, "Unit Price"), t(489, 448.5, "Disc%"), t(535, 455, "Price Incl"), t(552, 442, "VAT"),
+        ...(o.hdrExtra ?? []),
+        t(49, 421.6, o.no ?? "1"), t(62, 421.6, "FX12AB"), t(130, 421.6, o.desc ?? "Synthetic widget 9"), t(293, 421.6, o.unit ?? "Pack of 10"), t(366, 421.6, o.qty ?? "5.00"), t(442, 421.6, "50.00"), t(477, 421.6, "0.00%"), t(547, 421.6, "250.00"),
+        t(380, 380, "Sub Total ex VAT"), t(530, 380, "250.00"), t(380, 360, "VAT @ 0 %"), t(530, 360, "0.00"), t(380, 340, "Total"), t(530, 340, "250.00"),
+        ...(o.summaryExtra ?? []),
+        ...(o.extra ?? []),
+      ],
+    ]);
+  const go = async (o: O = {}) => {
+    const r = await inspectPdf(pdf(o));
+    expect(r.hygiene.status).toBe("PASS");
+    return matchQuotePdf(r.lines!, validateQuote(sale()).snapshot!, r.layout);
+  };
+
+  it("control passes", async () => {
+    expect((await go()).verdict).toBe("PASS");
+  });
+
+  it.each<[string, O]>([
+    ["UOM 'Price 25'", { unit: "Price 25" }],
+    ["UOM 'Each R 10'", { unit: "Each R 10" }],
+    ["UOM 'Qty 9'", { unit: "Qty 9" }],
+    ["UOM 'x 9'", { unit: "x 9" }],
+    ["UOM 'Box (5000)'", { unit: "Box (5000)" }],
+    ["UOM 'Free x 2'", { unit: "Free x 2" }],
+    ["'#' column with the wrong line number", { no: "2" }],
+    ["'#' column holding the quantity", { no: "5" }],
+    ["wrong amount above a 'TOTAL' fragment above the header", { hdrExtra: [t(150, 480, "R 125.00"), t(150, 470, "TOTAL")] }],
+    ["'Total' caption fragment with the amount above it", { hdrExtra: [t(220, 482, "125.00"), t(220, 470, "Total")] }],
+    ["'Total' and an amount on one fragment-distance row", { hdrExtra: [t(220, 470, "Total"), t(260, 470, "125.00")] }],
+    ["decoy 'Qty' caption above the Unit column", { hdrExtra: [t(303, 465, "Qty")] }],
+    ["decoy 'Price' caption left of Quantity", { hdrExtra: [t(345, 465, "Price")] }],
+    ["extra row below the item (two numbers)", { extra: [t(130, 400, "Installation"), t(366, 400, "1.00"), t(547, 400, "1500.00")] }],
+    ["extra row below the item (one small money cell)", { extra: [t(130, 400, "Delivery extra"), t(547, 400, "99.00")] }],
+    ["a printed document discount that Cin7 does not have", { summaryExtra: [t(380, 370, "Discount"), t(530, 370, "50.00")] }],
+  ])("%s -> BLOCKED", async (_, o) => {
+    expect((await go(o)).verdict).toBe("BLOCKED");
+  });
+
+  it.each<[string, O]>([
+    ["UOM 'Pack of 100' (pack size is NOT validated against Cin7: documented residual)", { unit: "Pack of 100" }],
+    ["UOM 'Each'", { unit: "Each" }],
+    ["UOM '12 pcs'", { unit: "12 pcs" }],
+    ["a document discount of 0.00 next to bank details (as in the real template)", { summaryExtra: [t(40, 370, "Branch code: 250655"), t(380, 370, "Discount"), t(530, 370, "0.00")] }],
+  ])("%s -> PASS", async (_, o) => {
+    const m = await go(o);
+    expect(m.checks.filter((c) => c.status !== "PASS")).toEqual([]);
+  });
+});

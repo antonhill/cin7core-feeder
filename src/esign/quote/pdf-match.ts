@@ -1,6 +1,6 @@
 import type { QuoteSnapshot } from "./normalize";
 import type { Check, CheckStatus } from "./validate";
-import type { RowLayout } from "./pdf-text";
+import type { CellBox, RowLayout } from "./pdf-text";
 
 /**
  * Matches a Cin7-printed quotation PDF (as reading lines from pdf-hygiene.ts) against the fresh,
@@ -142,6 +142,9 @@ const GRAND = new RegExp(
 const NOT_GRAND = /^(?:sub\s*-?\s*total|total\s*(?:before|excl\.?|excluding|ex\.?(?:\s|$)|nett?|tax|vat|gst|discount|disc\.?|qty|quantity|units|items|weight|volume|cost|paid|payments?|prepaid|prepayments?|deposit)|balance\s+(?:brought|carried|b\/f|c\/f))/i;
 const SUBTOTAL = /^(?:sub\s*-?\s*total(?:\s+(?:ex\.?|excl\.?|excluding|before)\s*(?:vat|tax))?|nett?\s+total|total\s+(?:before\s+(?:tax|vat)|excl\.?(?:uding)?\s*(?:vat|tax)?|ex\.?\s*(?:vat|tax)))\s*:?/i;
 const TAX = /^(?:total\s+(?:tax|vat)|(?:vat|tax)(?:\s*(?:amount|@?\s*\(?\s*\d{1,2}(?:\.\d+)?\s*%\s*\)?))?)\s*:?/i;
+/** A document-level discount line ("Discount", "Total Discount"); must equal Cin7's total discount. */
+const DISCOUNT = /^(?:(?:total|invoice|quote|quotation|order)\s+)?disc(?:ount)?\.?(?!\s*%)\s*:?/i;
+
 /** VAT/tax words that are identifiers or descriptions, not the tax amount. */
 const NOT_TAX = /^(?:vat|tax)\s*(?:no\.?|nr\.?|num(?:ber)?|reg(?:istration|\.)?|invoice|id|ref(?:erence)?|rule|incl(?:usive)?|excl(?:usive)?|exempt|number)(?![a-z])/i;
 
@@ -291,8 +294,14 @@ const ROLE_HEADERS: Array<[Role, RegExp]> = [
 ];
 /** A unit-of-measure TEXT column ("Unit", "UOM"). Its cells may carry a pack size such as "Pack of 10". */
 const UOM_HEADER = /^(?:unit|uom|unit\s+of\s+measure)$/i;
-/** A UOM cell: words plus at most one short digit group, no decimals or money. */
-const UOM_CELL = /^[A-Za-z]+(?:[ .()/-]+[A-Za-z]+)*(?:[ .()/x-]+\d{1,4}[A-Za-z]{0,3}\)?)?$/;
+/**
+ * A UOM cell: "<unit>", "<unit> of N" or "N <unit>", with <unit> from an allow-list. Money and
+ * quantity words (price, qty, R, ZAR, free, x, total, amount, ...) are not units. The PACK SIZE is
+ * not validated: Cin7's verified sale-line contract carries no unit of measure, so "Pack of 100"
+ * where the product is sold in packs of 10 is NOT detected (residual risk).
+ */
+const UOM_WORDS = "pack|packs|box|boxes|each|case|cases|roll|rolls|bag|bags|set|sets|pair|pairs|kg|g|m|mm|cm|l|ml|unit|units|pc|pcs|ea";
+const UOM_CELL = new RegExp(String.raw`^(?:(?:${UOM_WORDS})(?:\s+of\s+\d{1,4})?|\d{1,4}\s*(?:${UOM_WORDS}))$`, "i");
 const roleOf = (label: string): Role | null => ROLE_HEADERS.find(([, re]) => re.test(label.replace(/\s+/g, " ").trim()))?.[0] ?? null;
 
 interface Item {
@@ -386,6 +395,8 @@ interface Header {
   index: number;
   /** Indices of fragment rows merged into the header (multi-line column labels). */
   fragments: number[];
+  /** A column-header word next to the header that could not be merged: the header is ambiguous. */
+  strayHeaderWord: boolean;
   columns: Column[];
   positioned: boolean;
 }
@@ -397,35 +408,66 @@ function buildHeader(lines: string[], layout: RowLayout[] | null, h: number): He
   const lay = layout?.[h];
   if (!layout || !lay || lay.cells.length !== hdrCells.length) {
     const columns = hdrCells.map((c) => c.replace(/\s+/g, " ").trim()).filter((c) => c !== "").map((label) => ({ label, x0: 0, x1: 0, role: roleOf(label), uom: false }));
-    return { index: h, fragments: [], columns, positioned: false };
+    return { index: h, fragments: [], columns, positioned: false, strayHeaderWord: false };
   }
   const columns: Column[] = hdrCells.map((c, i) => ({ label: c.replace(/\s+/g, " ").trim(), x0: lay.cells[i].x0, x1: lay.cells[i].x1, role: null, uom: false })).filter((c) => c.label !== "");
   const fragments: number[] = [];
-  // Label fragments on the baselines just above and below the header row (a header cell such as
-  // "Price Incl VAT" set over three lines). Only digit-free rows on the same page, close by.
+  // Label fragments on the baselines directly above and below the header row (a header cell such
+  // as "Price Incl VAT" set over three lines). Only digit-free rows on the same page, close by.
+  //   - a fragment cell over an existing header column is merged only if the merged label maps to
+  //     a role;
+  //   - a fragment cell over no header column becomes a column only when a cell directly above
+  //     and a cell directly below the header overlap each other (a label vertically centred on the
+  //     header row) and their joint label maps to a role; a lone fragment never makes a column;
+  //   - a fragment row is excluded from label scans only if EVERY cell in it was merged.
   const near = (i: number) => i >= 0 && i < lines.length && !!layout[i] && layout[i].page === lay.page && Math.abs(layout[i].y - lay.y) <= FRAGMENT_MAX_DISTANCE && !/\d/.test(lines[i]) && layout[i].cells.length === lines[i].split("\t").length;
-  const merge = (i: number, above: boolean) => {
-    lines[i].split("\t").forEach((c, k) => {
-      const label = c.replace(/\s+/g, " ").trim();
-      if (!label) return;
-      const box = layout[i].cells[k];
-      const col = columns.find((col) => Math.min(col.x1, box.x1) - Math.max(col.x0, box.x0) > 0);
-      if (col) {
-        col.label = above ? `${label} ${col.label}` : `${col.label} ${label}`;
-        col.x0 = Math.min(col.x0, box.x0);
-        col.x1 = Math.max(col.x1, box.x1);
-      } else columns.push({ label, x0: box.x0, x1: box.x1, role: null, uom: false });
-    });
-    fragments.push(i);
-  };
-  for (const i of [h - 1, h - 2]) if (near(i) && (i === h - 1 || fragments.includes(h - 1))) merge(i, true);
-  for (const i of [h + 1, h + 2]) if (near(i) && (i === h + 1 || fragments.includes(h + 1))) merge(i, false);
+  type Frag = { row: number; label: string; box: CellBox; merged: boolean };
+  const fragCells = (i: number): Frag[] =>
+    near(i)
+      ? lines[i]
+          .split("\t")
+          .map((c, k) => ({ row: i, label: c.replace(/\s+/g, " ").trim(), box: layout[i].cells[k], merged: false }))
+          .filter((f) => f.label !== "")
+      : [];
+  const above = fragCells(h - 1);
+  const below = fragCells(h + 1);
+  const overlaps = (a: CellBox, b: { x0: number; x1: number }) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0;
+  for (const f of [...above, ...below]) {
+    const col = columns.find((c) => overlaps(f.box, c));
+    if (!col) continue;
+    const merged = f.row < h ? `${f.label} ${col.label}` : `${col.label} ${f.label}`;
+    if (roleOf(merged) === null) continue;
+    col.label = merged;
+    col.x0 = Math.min(col.x0, f.box.x0);
+    col.x1 = Math.max(col.x1, f.box.x1);
+    f.merged = true;
+  }
+  for (const a of above) {
+    if (a.merged || columns.some((c) => overlaps(a.box, c))) continue;
+    const b = below.find((x) => !x.merged && overlaps(x.box, a.box) && !columns.some((c) => overlaps(x.box, c)));
+    if (!b) continue;
+    const label = `${a.label} ${b.label}`;
+    const x0 = Math.min(a.box.x0, b.box.x0);
+    const x1 = Math.max(a.box.x1, b.box.x1);
+    if (roleOf(label) === null || columns.some((c) => overlaps({ x0, x1 }, c))) continue;
+    columns.push({ label, x0, x1, role: null, uom: false });
+    a.merged = true;
+    b.merged = true;
+  }
+  for (const [row, cells] of [[h - 1, above], [h + 1, below]] as Array<[number, Frag[]]>) {
+    if (cells.length > 0 && cells.every((f) => f.merged)) fragments.push(row);
+  }
+  // Any other digit-free row within the fragment distance (e.g. two rows up) is never merged, so a
+  // column-header word there makes the header ambiguous too.
+  const others: Frag[] = [];
+  for (let i = h - 4; i <= h + 4; i++) if (i !== h && i !== h - 1 && i !== h + 1) others.push(...fragCells(i));
+  const strayHeaderWord = [...above, ...below, ...others].some((f) => !f.merged && (roleOf(f.label) !== null || HEADER_WORD.test(f.label)));
   columns.sort((a, b) => a.x0 - b.x0);
   for (const c of columns) {
     c.role = roleOf(c.label);
     c.uom = UOM_HEADER.test(c.label.replace(/\s+/g, " ").trim());
   }
-  return { index: h, fragments, columns, positioned: true };
+  return { index: h, fragments, columns, positioned: true, strayHeaderWord };
 }
 
 /** Column index for a cell centre: the columns partition the line at the midpoints between them. */
@@ -500,7 +542,7 @@ function locateHeader(lines: string[], aligned: RowLayout[] | null): HeaderInfo 
   if (headerIdxs.length === 0) return { header: null, ok: true, skip: new Set() };
   const header = buildHeader(lines, aligned, headerIdxs[0]);
   const roles = header.columns.map((c) => c.role);
-  const ok = roles.includes("qty") && roles.includes("price") && (roles.includes("total") || roles.includes("totalIncl"));
+  const ok = !header.strayHeaderWord && roles.includes("qty") && roles.includes("price") && (roles.includes("total") || roles.includes("totalIncl"));
   return { header, ok, skip: new Set([header.index, ...header.fragments]) };
 }
 
@@ -526,9 +568,15 @@ function matchRows(lines: string[], snapshot: QuoteSnapshot, isSummaryRow: (line
     }
   }
   const minTotal = Math.min(...items.map((it) => exactCents(it.total) ?? Infinity));
+  // In or below the table (after the header; the whole document when there is none), ANY row with
+  // a two-decimal money cell is an item row unless it is a summary row. Elsewhere, rows with two
+  // numbers or a money amount at least the smallest line total.
+  const tableStart = header ? header.index + 1 : 0;
+  const twoDecimalMoney = (c: Cell) => /^(?:ZAR|R)?\s?-?[\d ,\u00a0\u202f]*\d[.,]\d{2}$/.test(c.text) && readMoneyCell(c.text).kind === "amount";
   const itemLike = rows.filter((r, i) => {
     if (skip.has(i) || isSummaryRow(lines[i])) return false;
     if (r.nums.length >= 2) return true;
+    if (i >= tableStart && r.cells.some(twoDecimalMoney)) return true;
     return r.cells.some((c) => /\d[.,]\d{2}(?!\d)/.test(c.text) && centsIn(c.text).some((ct) => Math.abs(ct) >= minTotal));
   }).length;
   return {
@@ -576,6 +624,10 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
   if (sub) checks.push(sub);
   const tax = labelledCheck("labelled_tax_equals_cin7", scanLabel(lines, TAX, NOT_TAX, hi.skip), snapshot.tax, false);
   if (tax) checks.push(tax);
+  // Cin7's total discount: list price minus line total, summed over lines and charges.
+  const cin7Discount = round2([...snapshot.lines, ...snapshot.additionalCharges].reduce((acc, x) => acc + (round2(x.quantity * x.price) - x.total), 0));
+  const disc = labelledCheck("labelled_discount_equals_cin7", scanLabel(lines, DISCOUNT, null, hi.skip), cin7Discount, false);
+  if (disc) checks.push(disc);
 
   // 5. Quote identity: Order.SaleOrderNumber, as a whole identifier.
   if (!snapshot.orderNumber) checks.push(statusCheck("order_number_in_pdf", "UNVERIFIED", "no_order_number_in_cin7"));
@@ -597,7 +649,7 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
   checks.push(has(snapshot.tax) ? statusCheck("tax_in_pdf", "PASS") : statusCheck("tax_in_pdf", "FAIL", "amount_missing"));
 
   // 9. Every line and charge: total printed, and one distinct, column-consistent row each; no extra item rows.
-  const isSummaryRow = (line: string) => [GRAND, SUBTOTAL, TAX].some((re) => scanLabel([line], re, null).hits > 0);
+  const isSummaryRow = (line: string) => [GRAND, SUBTOTAL, TAX, DISCOUNT].some((re) => scanLabel([line], re, null).hits > 0);
   const rowReport = matchRows(lines, snapshot, isSummaryRow, aligned, hi);
   checks.push(statusCheck("item_table_header", rowReport.header, "header_ambiguous_or_unmapped"));
   if (snapshot.lines.length > 0) {
