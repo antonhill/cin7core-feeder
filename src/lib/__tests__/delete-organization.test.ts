@@ -14,6 +14,7 @@ function fakeDb(opts: {
   esignListThrows?: boolean;
 }) {
   const calls: string[] = [];
+  const esign: Record<string, string[]> = Object.fromEntries(Object.entries(opts.esign ?? {}).map(([k, v]) => [k, [...v]]));
   const db = {
     rpc: async (fn: string, args: unknown) => {
       calls.push(`rpc:${fn}:${JSON.stringify(args)}`);
@@ -21,17 +22,26 @@ function fakeDb(opts: {
     },
     storage: {
       from: (bucket: string) => ({
-        list: async (prefix: string, o?: { offset?: number }) => {
-          if ((o?.offset ?? 0) > 0) return { data: [], error: null };
+        list: async (prefix: string, o?: { limit?: number; offset?: number }) => {
           calls.push(`list:${bucket}:${prefix}`);
           if (bucket === "org-logos") return { data: (opts.logos ?? []).map((name) => ({ name })), error: null };
           if (opts.esignListThrows) throw new Error("bucket not found");
           const parts = prefix.split("/");
-          if (parts.length === 1) return { data: Object.keys(opts.esign ?? {}).map((name) => ({ name })), error: null };
-          return { data: (opts.esign?.[parts[1]] ?? []).map((name) => ({ name })), error: null };
+          const offset = o?.offset ?? 0;
+          const limit = o?.limit ?? 100;
+          // Like Supabase storage: a folder exists only while it still holds objects.
+          if (parts.length === 1) {
+            const live = Object.keys(esign).filter((k) => esign[k].length > 0);
+            return { data: live.slice(offset, offset + limit).map((name) => ({ name })), error: null };
+          }
+          return { data: (esign[parts[1]] ?? []).slice(offset, offset + limit).map((name) => ({ name })), error: null };
         },
         remove: async (paths: string[]) => {
           calls.push(`remove:${bucket}:${paths.join(",")}`);
+          for (const p of paths) {
+            const [, folder, file] = p.split("/");
+            if (esign[folder]) esign[folder] = esign[folder].filter((f) => f !== file);
+          }
           return { data: null, error: null };
         },
       }),
@@ -113,5 +123,12 @@ describe("deleteOrganizationById — e-sign retention", () => {
   it("reports the database backstop's retention refusal as retained (hold started after the pre-check)", async () => {
     const { db } = fakeDb({ deleteError: "esign_requests: signed e-sign evidence is retained until 2027-01-02", deleteHint: "esign_retention_hold" });
     await expect(deleteOrganizationById(db, ORG)).resolves.toEqual({ ok: false, retained: true, error: "Signed e-sign evidence is retained, so nothing was deleted." });
+  });
+
+  it("removes objects from every request folder when there are more than 100 (no skipped pages)", async () => {
+    const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`req${String(i).padStart(3, "0")}`, ["signed_pdf.pdf"]]));
+    const { db, calls } = fakeDb({ esign: many });
+    await expect(deleteOrganizationById(db, ORG)).resolves.toEqual({ ok: true });
+    expect(calls.filter((c) => c.startsWith("remove:esign-documents:")).length).toBe(250);
   });
 });

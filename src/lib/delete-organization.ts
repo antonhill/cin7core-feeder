@@ -13,6 +13,7 @@ const ESIGN_BUCKET = "esign-documents";
 /** HINT raised by the 0131 delete guards when a retention hold blocks a delete. */
 const RETENTION_HINT = "esign_retention_hold";
 const PAGE = 100;
+const MAX_PAGES = 100;
 
 type RetentionBlocker = { request_id: string; evidence_retain_until: string | null; legal_hold: boolean };
 
@@ -42,18 +43,22 @@ async function esignRetentionRefusal(db: SupabaseClient, orgId: string): Promise
  *  found later by esign_orphan_storage_objects(); an unknown bucket (migration not applied) is ignored. */
 async function removeEsignObjects(db: SupabaseClient, orgId: string): Promise<void> {
   const bucket = db.storage.from(ESIGN_BUCKET);
+  // Collect every request folder BEFORE removing anything: removal makes folders vanish from the
+  // listing, so paging by offset while deleting would skip folders.
+  const folders: string[] = [];
+  for (let offset = 0; offset < PAGE * MAX_PAGES; offset += PAGE) {
+    const { data, error } = await bucket.list(orgId, { limit: PAGE, offset });
+    if (error || !data || data.length === 0) break;
+    folders.push(...data.map((f) => f.name));
+    if (data.length < PAGE) break;
+  }
   let failed = 0;
-  for (let offset = 0; ; offset += PAGE) {
-    const { data: folders, error } = await bucket.list(orgId, { limit: PAGE, offset });
-    if (error || !folders || folders.length === 0) break;
-    for (const folder of folders) {
-      const prefix = `${orgId}/${folder.name}`;
-      const { data: files } = await bucket.list(prefix, { limit: PAGE });
-      if (!files || files.length === 0) continue;
-      const { error: rmError } = await bucket.remove(files.map((f) => `${prefix}/${f.name}`));
-      if (rmError) failed += files.length;
-    }
-    if (folders.length < PAGE) break;
+  for (const folder of folders) {
+    const prefix = `${orgId}/${folder}`;
+    const { data: files } = await bucket.list(prefix, { limit: PAGE });
+    if (!files || files.length === 0) continue;
+    const { error: rmError } = await bucket.remove(files.map((f) => `${prefix}/${f.name}`));
+    if (rmError) failed += files.length;
   }
   // Count only: no paths, names or ids in logs. Leftovers are listed by esign_orphan_storage_objects().
   if (failed > 0) console.warn(`[delete-organization] ${failed} e-sign object(s) not removed; left for the orphan sweep`);
