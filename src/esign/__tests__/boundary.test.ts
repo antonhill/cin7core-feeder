@@ -101,9 +101,32 @@ export function importsOf(source: string, file: string): Imp[] {
 
 // ---------------------------------------------------------------- rule checks (pure)
 
+const APP_ESIGN = path.join(SRC, "app", "esign");
+
 export function rule1(file: string, source: string): string[] {
-  if (inside(file, DOCUSEAL) || file === REGISTRY || file === CONTRACT_SCRIPT) return [];
-  return importsOf(source, file).filter((i) => i.resolved && inside(i.resolved, DOCUSEAL)).map((i) => `${file}: imports ${i.spec}`);
+  const imps = importsOf(source, file);
+  const v: string[] = [];
+  // A non-literal specifier cannot be checked, so it is refused wherever e-sign code lives.
+  if (inside(file, ESIGN) || inside(file, APP_ESIGN)) for (const i of imps) if (i.dynamic && i.spec === "<non-literal>") v.push(`${file}: non-literal dynamic import/require`);
+  if (inside(file, DOCUSEAL) || file === REGISTRY || file === CONTRACT_SCRIPT) return v;
+  return [...v, ...imps.filter((i) => i.resolved && inside(i.resolved, DOCUSEAL)).map((i) => `${file}: imports ${i.spec}`)];
+}
+
+/** The registry may export only its factory, and re-export nothing (so it cannot leak an adapter). */
+export function registryExports(source: string): { names: string[]; reExports: number } {
+  const sf = ts.createSourceFile(REGISTRY, source, ts.ScriptTarget.Latest, true);
+  const names: string[] = [];
+  let reExports = 0;
+  for (const st of sf.statements) {
+    if (ts.isExportDeclaration(st) || ts.isExportAssignment(st)) { reExports++; continue; }
+    const exported = ts.canHaveModifiers(st) && ts.getModifiers(st)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+    if (!exported) continue;
+    if (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st)) names.push(st.name?.text ?? "<default>");
+    else if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) names.push(d.name.getText(sf));
+    else if (ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st)) names.push(`type:${st.name.text}`);
+    else names.push("<other>");
+  }
+  return { names, reExports };
 }
 
 export function rule2(file: string, source: string): string[] {
@@ -137,9 +160,15 @@ export function rule3(file: string, source: string): string[] {
       else if (!(CIN7_READ_ALLOW[mod] ?? []).includes(n)) v.push(`${file}: imports non-allow-listed Cin7 symbol ${mod}.${n}`);
     }
   }
-  // cin7Request calls must pass method: "GET" literally.
+  // cin7Request may not be aliased or referenced except as the callee of a direct call, and
+  // every call must pass method: "GET" literally.
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const visit = (n: ts.Node) => {
+    if (ts.isImportSpecifier(n) && (n.propertyName ?? n.name).text === "cin7Request" && n.propertyName) v.push(`${file}: aliased import of cin7Request`);
+    if (ts.isIdentifier(n) && n.text === "cin7Request" && !ts.isImportSpecifier(n.parent)) {
+      const isCallee = ts.isCallExpression(n.parent) && n.parent.expression === n;
+      if (!isCallee) v.push(`${file}: cin7Request referenced other than as a direct call`);
+    }
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "cin7Request") {
       const ok = n.arguments.some((a) => ts.isObjectLiteralExpression(a) && a.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText(sf) === "method" && ts.isStringLiteral(p.initializer) && p.initializer.text === "GET"));
       if (!ok) v.push(`${file}: cin7Request without literal method "GET"`);
@@ -208,6 +237,15 @@ describe("e-sign boundaries over the real tree", () => {
     expect(all.flatMap((f) => rule1(f, read(f)))).toEqual([]);
   });
 
+  it("rule 1: registry.ts exports only its factory and re-exports nothing", () => {
+    expect(registryExports(read(REGISTRY))).toEqual({ names: ["createSigningProvider"], reExports: 0 });
+  });
+
+  it("provider.ts names no vendor outside the ProviderId literal", () => {
+    const src = read(path.join(ESIGN, "provider.ts")).replace(/export type ProviderId = "docuseal";/, "");
+    expect(src.match(/docuseal/gi) ?? []).toEqual([]);
+  });
+
   it("rule 2: src/esign/quote/** imports no provider code (vacuous until PR2 adds the directory)", () => {
     expect(files.flatMap((f) => rule2(f, read(f)))).toEqual([]);
   });
@@ -250,6 +288,21 @@ describe("negative cases: the scanners flag each forbidden shape", () => {
     expect(rule1(app, src).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["template with substitution", "const m = await import(`@/esign/${dir}/client`);"],
+    ["variable specifier", `const m = await import(spec);`],
+    ["require of a variable", `const m = require(spec);`],
+  ])("rule 1 flags a non-literal dynamic import in e-sign code: %s", (_n, src) => {
+    expect(rule1(app, src).length).toBeGreaterThan(0);
+    expect(rule1(send, src).length).toBeGreaterThan(0);
+  });
+
+  it("registry export check flags extra exports and re-exports", () => {
+    expect(registryExports(`export function createSigningProvider() {}\nexport { DocusealAdapter } from "./docuseal/adapter";`).reExports).toBe(1);
+    expect(registryExports(`export * from "./docuseal/client";`).reExports).toBe(1);
+    expect(registryExports(`export function createSigningProvider() {}\nexport const adapter = 1;`).names).toEqual(["createSigningProvider", "adapter"]);
+  });
+
   it("rule 1 allows the registry and the docuseal directory itself", () => {
     expect(rule1(REGISTRY, `import { DocusealAdapter } from "./docuseal/adapter";`)).toEqual([]);
     expect(rule1(path.join(DOCUSEAL, "adapter.ts"), `import { DocusealClient } from "./client";`)).toEqual([]);
@@ -277,6 +330,10 @@ describe("negative cases: the scanners flag each forbidden shape", () => {
     ["non-literal dynamic import", "const m = await import(`@/cin7/${x}`);"],
     ["cin7Request with a non-literal method", `import { cin7Request } from "@/cin7/http"; cin7Request(c, "/sale", { method: m });`],
     ["cin7Request with POST", `import { cin7Request } from "@/cin7/http"; cin7Request(c, "/sale", { method: "POST" });`],
+    ["aliased cin7Request import", `import { cin7Request as r } from "@/cin7/http"; r(c, "/sale", { method: "POST" });`],
+    ["cin7Request assigned to a variable", `import { cin7Request } from "@/cin7/http"; const r = cin7Request; r(c, "/sale", { method: "POST" });`],
+    ["cin7Request passed as a value", `import { cin7Request } from "@/cin7/http"; run(cin7Request);`],
+    ["cin7Request via .call", `import { cin7Request } from "@/cin7/http"; cin7Request.call(null, c, "/sale", { method: "POST" });`],
   ])("rule 3 flags %s", (_n, src) => {
     expect(rule3(send, src).length).toBeGreaterThan(0);
   });
