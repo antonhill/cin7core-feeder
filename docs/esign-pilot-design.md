@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed. Awaiting owner approval (gate G0). |
 | **Scope** | Controlled **sandbox** pilot only. Production is NO-GO until the production gate in §12 passes. |
-| **Revision** | r5: owner PR #305 corrections (r4) plus their independent re-review (r5); see §15. |
+| **Revision** | r6: r5 plus implementation amendments from PR1 (§16); see §15. |
 | **Initial provider** | DocuSeal (Pro API, embedded signing), behind a provider-neutral interface. |
 | **Base** | `origin/main` at `ef1193b5`. |
 | **Change type** | Documentation only. No code, migration, configuration or deployment. |
@@ -837,3 +837,47 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r4 | Owner review of PR #305. (1) Reconciliation route uses a dedicated signed `ESIGN_RECONCILE_SECRET` with nonce replay store and no parameters; `CRON_SECRET` refused; pilot trigger is a session-authenticated UI action; production scheduler O17 (T25). (2) Ambiguous create → non-terminal `create_unconfirmed`; reconciliation window before `send_failed`; no automatic re-create; tokens only for adopted envelopes (§5.1a, T26). (3) E-sign module is opt-in: hidden for existing and new orgs, enforced server-side by `requireEsignAccess`. (4) Option A recorded as approved direction, with the signing app security contract SA-1..SA-6: session separation on a different registrable domain, signed internal API with response signing, replay protection, single-operation scope (§9.2a, T24). |
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
+| r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+
+## 16. Amendments from implementation
+
+### 16.1 PR1 (provider interface and DocuSeal adapter), accepted after independent review
+
+- **Interface additions** to §4.3: `detectTestModeMarkers()` returning `TestModeMarkers`
+  (`"test_markers_present" | "not_proven"`, marked heuristic); `ProviderError` with
+  `definite_refusal | ambiguous | not_found` (classification exactly as §5.1 step 9: definite
+  only for 400/401/403/422 with a JSON **object** body; `not_found` only for GET 404; everything
+  else, including body-read failures, ambiguous); an `archived` flag on the envelope snapshot;
+  `providerTestModeStamp` on evidence; `missingCapabilities()`; concrete branding tokens.
+- **Completion source** is decided from **evidence**, not from the status read: DocuSeal's API
+  events carry no IP or user agent, so the snapshot never says `"signer"`; `fetchEvidence`
+  parses the audit-log PDF and returns `"signer"` only with a bound audit log (envelope ID and
+  result SHA-256 equal to the downloaded signed PDF), exactly one session with IP and user agent,
+  and the view → start → complete chain. Unparseable or unbound → `"unknown"`, and session
+  fields are nulled.
+- **Signed-PDF check.** DocuSeal appends a long-term-validation update after signing (verified
+  on real test-mode evidence). The check verifies the PKCS#7 digest over the ByteRange and then
+  accepts only an appended DSS update: new objects only, contiguous, streams delimited by their
+  top-level `/Length`, every xref entry parsed and landing on its own object header, no freed
+  objects, `/Prev` chained to the signed revision's `startxref`, trailer keys limited to
+  `Size/Root/Info/Prev/ID`, catalog unchanged except an added `/DSS` pointing at a new object,
+  and DSS/Certs/OCSPs/CRLs/VRI referencing only new objects. Certificate-chain trust is not
+  checked. Proven on three real completed test-mode PDFs.
+- **O1 resolved as a heuristic.** `GET /user` on a test-mode key returns DocuSeal's built-in
+  test-environment profile (three markers). It catches an accidentally configured live key but
+  can be spoofed by an account admin, so PR4's sandbox guard also requires the Preview-only,
+  branch-scoped secret and a recorded owner attestation (§10).
+- **O13.** Account-level settings are not observable through the API; they are an owner console
+  checklist (signer completion/copy emails and whether `send_email:false` suppresses them, BCC
+  and reply-to, retention, decline/expiry notifications, console users and MFA, test- and
+  live-mode webhooks, and leaving the test-mode profile name unchanged).
+- **O14.** DocuSeal documents automatic webhook retries for production accounts only; whether
+  test mode retries, and whether retries are re-signed, remains a PR6 item.
+- **O15 partly proven.** The API exposes `email_verified` with a timestamp. A signer-completed
+  submission with email 2FA (test submission 14419709) still needs a human browser signing
+  before gate G1.
+- **Embed.** The signer form URL is built from the submitter slug and was verified equal to
+  DocuSeal's own `embed_src`; a single shared rule decides both what may be embedded and what is
+  redacted. One signer per envelope in the pilot.
+- **Evidence downloads** come only from the DocuSeal app host paired with the API base, with no
+  redirects (S3 was not needed).
