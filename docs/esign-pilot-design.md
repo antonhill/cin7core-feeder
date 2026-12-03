@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed. Awaiting owner approval (gate G0). |
 | **Scope** | Controlled **sandbox** pilot only. Production is NO-GO until the production gate in §12 passes. |
-| **Revision** | r3: amended after two independent review rounds and the Phase 0 handover; see §15. |
+| **Revision** | r4: owner PR #305 corrections applied on top of r3; see §15. |
 | **Initial provider** | DocuSeal (Pro API, embedded signing), behind a provider-neutral interface. |
 | **Base** | `origin/main` at `ef1193b5`. |
 | **Change type** | Documentation only. No code, migration, configuration or deployment. |
@@ -37,7 +37,7 @@ Owner-approved on 2026-12-03 ("Sandbox pilot authorisation"). Numbering matches 
 |---|---|---|---|
 | 1 | One shared DocuSeal Pro integration for many Toolbox organisations | One server-held API key; every submission tagged with the request UUID as `external_id` and the org ID in metadata; Toolbox enforces tenancy (§8) | PR1, PR4, PR6 |
 | 2 | Email 2FA required by default | `require_email_2fa: true` on every submitter; per-org setting defaults to `email`; turning it off is not offered in the pilot | PR4, PR8 |
-| 3 | Toolbox-hosted, per-organisation branded signing page | `/sign/[token]` renders the org header and colour tokens, and embeds the DocuSeal form | PR5, PR8 |
+| 3 | Toolbox-hosted, per-organisation branded signing page | The separately deployed signing app (§9.2a) renders the org header and colour tokens, and embeds the provider form | PR5, PR8 |
 | 4 | Existing Cin7 quotation PDFs from the customer-approved Cin7 template | User selects the Cin7 sale attachment, or uploads the Cin7-printed PDF | PR2, PR4 |
 | 5 | No Toolbox PDF generation | Out of scope. The PDF matcher validates the Cin7 PDF instead | PR2 |
 | 6 | Fresh read-only Cin7 validation before sending | `GET /sale` at send time, contract validation, then the PDF matcher; any FAIL blocks the send with no override | PR2, PR4 |
@@ -57,7 +57,7 @@ Owner-approved on 2026-12-03 ("Sandbox pilot authorisation"). Numbering matches 
 |---|---|---|
 | `/api/webhooks/*` is excluded from the middleware matcher | `src/middleware.ts:300` | The DocuSeal webhook route needs no middleware change |
 | HMAC-plus-zod webhook pattern exists | `src/app/api/webhooks/lemonsqueezy/` | PR6 copies its shape |
-| Public pages are matched with `startsWith` against `PUBLIC_PATHS` | `src/middleware.ts:14,84` | Only relevant if the signing page shares the Toolbox deployment (§9.2 option B): the entry **must be `"/sign/"` with the trailing slash**, since `"/sign"` would also match `/signup` and any future `/sign…` route; and the MFA redirect at `src/middleware.ts:108-118` must not capture `/sign/` |
+| Public pages are matched with `startsWith` against `PUBLIC_PATHS` | `src/middleware.ts:14,84` | Not changed: the signing page is a separate app (§9.2a), so no Toolbox page becomes public. (Had it been added, `"/sign"` would also have matched `/signup` by prefix.) |
 | One global header rule, `source: "/:path*"`, sets CSP, `X-Frame-Options: DENY` and others; the app deliberately loads **no third-party scripts** | `next.config.ts:4-35`, `src/lib/csp.ts` | The DocuSeal embed script must **not** run on the authenticated Toolbox origin (§9.2) |
 | Supabase SSR auth cookies are readable by JavaScript (no `HttpOnly`) | `@supabase/ssr` defaults; no override in `src/` | Any third-party script on the Toolbox origin can read the session (§9.2, T20) |
 | Module visibility and authorisation | `MODULES` in `src/app/module-nav.tsx`; `requireModuleAccess` / `requireModuleWrite` in `src/lib/authorization.ts:62,115` | A new `MODULES` entry is **on** for every org unless seeded into `disabled_modules` (`module-nav.tsx:428-437`, default `'{}'`); `requireModuleWrite` is a plan gate with no role check |
@@ -143,9 +143,9 @@ flowchart LR
     SM["State machine + ingest<br/>src/esign/state-machine.ts (PR6)"]
     PORT["SigningProvider interface<br/>src/esign/provider.ts (PR1)"]
     DSA["DocuSeal adapter<br/>src/esign/docuseal/* (PR1)"]
-    PAGE["Public signing page<br/>signing origin per O11 (PR5)"]
+    PAGE["Public signing page<br/>separate signing app (PR5)"]
     WH["Webhook route<br/>/api/webhooks/docuseal (PR6)"]
-    POLL["Reconcile poller<br/>/api/esign-reconcile (PR7)"]
+    POLL["Reconciliation<br/>UI action + signed /api/esign/reconcile (PR7)"]
   end
   DB[("Supabase: esign_* tables<br/>+ private bucket (PR3)")]
   CIN7["Cin7 Core API<br/>GET only"]
@@ -286,20 +286,44 @@ origins from the adapter's `EmbedDescriptor`.
    original PDF bytes in the private bucket (no-upsert). The partial unique index (one active
    request per org, Cin7 instance and sale) makes a double click or a concurrent send fail on the
    second insert. A new send for a sale with an active request is refused; the user cancels the
-   old one first (`sent`/`viewed` → `archived`). A request stuck in `claimed` or
-   `completed_pending_recheck` cannot be cancelled, because a signature may exist; it is
+   old one first (`sent`/`viewed` → `archived`). A request stuck in `claimed`,
+   `create_unconfirmed` or `completed_pending_recheck` cannot be cancelled, because a signature may exist; it is
    resolved by a poller run, which an owner or admin can trigger from the UI (PR8).
 8. `createEnvelope` with provider email off, email OTP required, `externalId` = request UUID,
    metadata `{ org_id, request_id }`, expiry = Toolbox expiry, and signature fields as neutral
    page coordinates (the DocuSeal adapter maps these to `send_email: false`,
    `require_email_2fa: true`, `external_id`, `expire_at`).
-9. On success, store provider IDs and move to `sent`. On an **ambiguous** failure (timeout,
-   5xx, network), `findByExternalId`: exactly one match → adopt it; none → `send_failed`
-   (terminal; the user may send again); more than one → keep the earliest, archive the rest,
-   record it. Any envelope that appears later for a `send_failed` or terminal request is
-   archived on sight (§5.4).
-10. Issue a signing token (§9.1) and email the **Toolbox** link with `sendEmail`. A provider
-    signing URL is never emailed.
+9. On success, store provider IDs and move to `sent`. A **definite** refusal (a 4xx validation
+   error that proves nothing was created) → `send_failed`. Any **ambiguous** failure (timeout,
+   5xx, network, unparseable response) → `create_unconfirmed`, which is **non-terminal**: it
+   keeps the partial unique index, so no second send for that sale is possible, and it never
+   issues a signing token or email. Reconciliation (§5.1a) decides the outcome; an empty
+   immediate lookup decides nothing.
+10. Issue a signing token (§9.1) and email the **Toolbox** link with `sendEmail`, only for a
+    request in `sent` with an adopted envelope. A provider signing URL is never emailed.
+
+### 5.1a Reconciling an unconfirmed create
+
+Safety rests on one property: **a customer can only reach an envelope through a Toolbox signing
+token, and tokens exist only for adopted envelopes** (provider email is always off). An envelope
+Toolbox has not adopted is therefore unreachable, so waiting is safe and duplicates are harmless
+until archived.
+
+1. A `create_unconfirmed` request is reconciled by `findByExternalId` on a backoff schedule
+   (immediately, then at about 1, 5 and 15 minutes), by the poller and on demand.
+2. Exactly one match → adopt it → `sent` → token and email (step 10). More than one → adopt the
+   earliest-created, archive the others, record the duplicate.
+3. No match: stay `create_unconfirmed` until the **reconciliation window** (default 30 minutes,
+   and at least 3 lookups across it) has passed. Only then → `send_failed`.
+4. The external ID is never reused: a later send is a **new** request with a new UUID. The
+   sweep in §5.4 keeps looking up the external IDs of `send_failed` requests for 7 days and
+   archives any envelope that appears late. It is never adopted, because no token can be
+   issued for a terminal request.
+5. Toolbox **never retries `createEnvelope` automatically** for the same request. Retrying is
+   what creates duplicates on a non-idempotent provider.
+6. A user who wants to resend before the window ends sees "confirming with the signing
+   provider". An owner or admin can run reconciliation immediately from the UI (PR8). Cancelling
+   a `create_unconfirmed` request is refused, because the envelope may exist.
 
 ### 5.2 Signing page (PR5)
 
@@ -350,23 +374,56 @@ recovery path. PR6 verifies this.
 
 Selects non-terminal requests older than N minutes (bounded batch), re-reads each envelope and
 applies exactly the same state machine as §5.3 steps 3–6. It also applies Toolbox-side expiry,
-resolves stale `claimed` rows through `findByExternalId` (adopt or `send_failed`). A separate
-bounded sweep runs `findByExternalId` for recent `send_failed` requests and for requests with
+and moves stale `claimed` rows (the process died between claim and the create call's outcome)
+to `create_unconfirmed`, which is then reconciled under §5.1a. A separate
+bounded sweep runs `findByExternalId` for `send_failed` requests from the last 7 days and for requests with
 recorded duplicates, and archives **only envelopes that are not the request's adopted
 envelope**. The adopted envelope of an `accepted`, `declined` or `needs_review` request is
 never archived.
 
-**Trigger in the pilot.** Vercel cron runs on Production deployments only, and the pilot runs on
-Preview. PR7 therefore ships the route (with `CRON_SECRET` bearer auth and the middleware
-matcher exclusion, both shared-infrastructure changes for owner approval) **and** an
-owner-triggered invocation for Preview. G3 and G4 must show convergence through both the webhook
-and a manual poller run. The `vercel.json` cron entry is added only at the production gate.
+**Authentication: dedicated and scoped. `CRON_SECRET` is never accepted.** `CRON_SECRET` is
+shared by every existing cron route; anyone holding it could already trigger sync and deletion
+jobs, so the e-sign route must neither reuse it nor widen what it unlocks.
+
+- **Credential.** A dedicated `ESIGN_RECONCILE_SECRET` (≥ 32 random bytes), server-only,
+  branch-scoped in Preview, with a key ID so two keys can be live during rotation. Used by
+  nothing else.
+- **Request signing, not a bearer token.** The caller sends `X-Esign-Key-Id`,
+  `X-Esign-Timestamp`, `X-Esign-Nonce` (128-bit random) and
+  `X-Esign-Signature = hex(HMAC-SHA256(secret, "POST\n/api/esign/reconcile\n<ts>\n<nonce>\n<sha256(body)>"))`.
+  The route accepts only `POST` with an empty body, checks ±60 s skew, compares in constant
+  time, and inserts the nonce into `esign_reconcile_nonces` (unique; rows expire after
+  10 minutes). A replayed nonce is refused.
+- **Scope.** The route does one thing: run one bounded reconciliation batch. It takes no
+  parameters (no org, request or provider ID can be named by the caller), returns only counts,
+  and cannot send, create, cancel or accept anything that the state machine would not already
+  do. A run lock (advisory lock or lease row) stops overlapping runs.
+- **Failure behaviour.** Any authentication failure → 401 with no body and no database write
+  except the nonce insert, which happens only after the signature verifies.
+- **Path and middleware.** `/api/esign/reconcile` is added to the middleware matcher exclusion
+  (shared infrastructure; included in PR7's review).
+
+**Triggers.**
+
+- **Pilot (Preview):** an owner/admin "Reconcile now" action in the Toolbox UI (PR8). It calls
+  the reconciliation **function** directly, server-side, under the user's session and role
+  check, with a per-org cooldown. It never goes through the HTTP route and needs no secret.
+- **Scheduled, at the production gate:** Vercel cron can only send `Authorization: Bearer
+  $CRON_SECRET`, so it **cannot** be the scheduler for this route. The scheduler must be one
+  that can sign requests, for example Supabase `pg_cron` + `pg_net` with the secret in Supabase
+  Vault, or a scheduled GitHub Actions workflow with the secret in an environment secret. This
+  is chosen and approved at the production gate (O17). No `vercel.json` change is made in the
+  pilot.
+
+G3 and G4 must show convergence through both the webhook and a manual reconciliation run, plus
+route tests: missing, stale, wrong and replayed signatures refused, and `CRON_SECRET` refused.
 
 ## 6. State machine
 
 | State | Terminal | Meaning |
 |---|---|---|
-| `claimed` | no | Row reserved; envelope not yet confirmed |
+| `claimed` | no | Row reserved; create call not yet answered |
+| `create_unconfirmed` | no | Create call failed ambiguously; envelope may or may not exist; under reconciliation (§5.1a); no token issued |
 | `sent` | no | Envelope exists; Toolbox link emailed |
 | `viewed` | no | The provider reports the signer viewed the form (not a page GET; §5.2 step 4) |
 | `completed_pending_recheck` | no | Provider reports signer completion; Cin7 re-check and evidence pending |
@@ -376,14 +433,15 @@ and a manual poller run. The `vercel.json` cron entry is added only at the produ
 | `archived` | **yes** | Cancelled by a Toolbox user |
 | `superseded` | **yes** | Cin7 quote changed after send |
 | `rejected_api_completion` | **yes** | Provider completion whose source is not positively the signer |
-| `send_failed` | **yes** | Envelope creation failed with no envelope found; the user may send again |
+| `send_failed` | **yes** | Definite create refusal, or no envelope found across the whole reconciliation window; the user may send a new request |
 | `needs_review` | **yes** | Anything inconsistent. Never becomes `accepted` (see "Review" below) |
 
 Allowed transitions (anything not listed is refused):
 
 | From | To |
 |---|---|
-| `claimed` | `sent`, `send_failed`, `needs_review` |
+| `claimed` | `sent`, `send_failed` (definite refusal only), `create_unconfirmed`, `needs_review` |
+| `create_unconfirmed` | `sent` (envelope adopted), `send_failed` (only after the full window), `needs_review` |
 | `sent` | `viewed`, `completed_pending_recheck`, `rejected_api_completion`, `declined`, `expired`, `archived`, `superseded`, `needs_review` |
 | `viewed` | `completed_pending_recheck`, `rejected_api_completion`, `declined`, `expired`, `archived`, `superseded`, `needs_review` |
 | `completed_pending_recheck` | `accepted`, `rejected_api_completion`, `needs_review` |
@@ -441,10 +499,26 @@ private bucket `esign-documents/{org_id}/{request_id}/…`; `storage.objects` po
 anon or authenticated access at all (downloads are served by the server after the org check,
 §8 T18); objects are written with no-upsert.
 
-**Module visibility.** PR3's migration seeds the e-sign module href into every existing org's
-`disabled_modules`. Orgs created later get the module on by default (the column defaults to
-`'{}'`), so **`ESIGN_ENABLED` and `esign_org_settings.enabled` are the real gates**, not module
-visibility.
+**Module visibility: opt-in, default hidden for every org, existing and new.** The existing
+`disabled_modules` mechanism is opt-*out* (default `'{}'` = every module on), so seeding it
+would hide e-sign only for orgs that exist when the migration runs. E-sign does not use it as
+its gate. Instead:
+
+- The e-sign `MODULES` entry is marked **opt-in**. The nav shows it only when the org has an
+  `esign_org_settings` row with `enabled = true`. No row (the state of every existing org and
+  every org created later) means hidden. No column default or org-creation trigger has to be
+  remembered, because absence is the hidden state.
+- `esign_org_settings.enabled` is written only by the service role through a Spark super-admin
+  action (PR8). Org admins cannot enable it themselves, and removing e-sign from
+  `disabled_modules` in the existing module settings has no effect.
+- Every e-sign server action, route and page calls `requireEsignAccess` (PR4): the existing
+  `requireModuleAccess`/`requireModuleWrite`, **plus** the opt-in row check, **plus**
+  `ESIGN_ENABLED`. So hiding is enforced on the server, not only in the nav.
+- Tests (PR3/PR8): a newly created org cannot see or call e-sign; an existing org without a row
+  cannot; an org with `enabled = false` cannot; clearing `disabled_modules` does not reveal it.
+
+The change to `module-nav.tsx` (an opt-in filter for one entry) touches shared navigation and is
+kept to that one filter.
 
 **Retention and deletion.** Evidence must not be destroyed silently. Proposed: evidence rows
 use `ON DELETE RESTRICT` against the org, so organisation deletion
@@ -473,15 +547,17 @@ anything further.
 | T10 | Forwarded or intercepted signing link | Email 2FA required by default | PR4, PR5 | 2FA gate shown; wrong code rejected |
 | T11 | Provider API key or webhook secret leak | `server-only`; Preview env only; never logged; error bodies redacted; no key in client bundles | PR1 | Bundle grep; redaction unit test |
 | T12 | CSS or HTML injection through org branding | Colour tokens validated as `#RRGGBB` and rendered into a fixed CSS template; no free-form CSS | PR3, PR8 | Injection strings rejected |
-| T13 | Widening the Toolbox CSP or framing policy | Toolbox CSP unchanged; signing CSP lives on the signing origin (option A/C) or a `/sign/*`-only override appended after the unchanged global rule (option B); `frame-ancestors 'none'` kept | PR5 | Toolbox routes return the unchanged policy; signing page returns exactly one CSP header |
-| T14 | New public route exposes more than intended (option B only) | `"/sign/"` (trailing slash) in `PUBLIC_PATHS`; MFA redirect excludes it; middleware-matcher test | PR5 | `/signup` behaviour unchanged; `/signx` not public |
+| T13 | Widening the Toolbox CSP or framing policy | Toolbox CSP unchanged; the signing app has its own strict CSP (SA-1); `frame-ancestors 'none'` on both | PR5 | Toolbox routes return the unchanged policy; signing app returns its own policy |
+| T14 | New unauthenticated Toolbox surface exposes more than intended | No new public Toolbox page; the only new unauthenticated Toolbox routes are the signed internal API (SA-2..SA-4), the signed reconcile route (§5.4) and the provider webhook, each with its own authentication and matcher exclusion | PR5–PR7 | Each route refuses unauthenticated, Toolbox-session and other-secret requests |
 | T15 | Server-action module fails at runtime (`"use server"` non-function export) | Async-only exports; production-start request check | PR4, PR8 | `next build && next start` + real request |
 | T16 | Sandbox build reaches real customers or uses a live key | Sandbox guards (§10) | PR1, PR4 | Non-allowlisted recipient refused; non-Demo instance refused |
 | T17 | Internal cost data reaches the customer or the provider | Snapshot allow-list drops `AverageCost`, COGS; matcher reads only allow-listed fields | PR2 | Normaliser unit test |
 | T18 | Provider evidence URL leaked to the browser | Evidence fetched server-side and copied to the private bucket; downloads streamed or 60 s signed URLs after org check | PR6, PR8 | Response bodies contain no provider URL |
 | T19 | Personal data processed by an offshore operator | Out of pilot scope: POPIA operator agreement and cross-border basis are production-gate items | — | — |
-| T20 | Vendor script (supply-chain compromise or component XSS) runs with a Toolbox user's session, reading the JS-readable Supabase cookies or calling server actions | Per O11 (§9.2). A: separate app, no Toolbox cookies or actions. B: host-only cookies, plus host routing. C: no vendor script, iframe only. The Toolbox origin keeps "no third-party scripts" in every option | PR5 | A: signing app has no Toolbox cookies, secrets or actions. B: Toolbox cookies absent on the signing host; Toolbox routes refuse that host. C: no third-party `script-src` anywhere |
-| T24 | Abuse of the internal signing API (option A): forged calls, replay, or scope creep beyond token resolution | Dedicated secret held only by the signing app; signed requests with a short window; single-purpose endpoints; same rate limits as T9 | PR5 | Unsigned, stale and wrongly signed calls refused; no other route accepts the secret |
+| T20 | Vendor script (supply-chain compromise or component XSS) runs with a Toolbox user's session, reading the JS-readable Supabase cookies or calling server actions | Separately deployed signing app on a different registrable domain, with no Toolbox cookies, secrets, actions or Supabase client (SA-1); the Toolbox origin keeps "no third-party scripts" | PR5 | Signing app sets no cookies and references no forbidden secret; Toolbox origin CSP unchanged; internal API refuses session cookies and `Origin`-bearing requests |
+| T24 | Abuse of the internal signing API: forged calls, replay, scope creep, token enumeration, or a compromised signing app | SA-2 request and response signing with a dedicated rotatable key; SA-3 ±60 s window and stored nonces; SA-4 single operation, caller cannot name any ID, minimal output, uniform refusals, per-token/IP/key rate limits | PR5 | SA-6 test list |
+| T25 | Reconciliation route abuse, or reuse of the shared `CRON_SECRET` | Dedicated signed `ESIGN_RECONCILE_SECRET`, nonce replay store, no parameters, bounded batch, run lock; `CRON_SECRET` refused (§5.4) | PR7 | Missing, stale, wrong, replayed and `CRON_SECRET` requests refused |
+| T26 | Duplicate or orphan envelopes after an ambiguous create | `create_unconfirmed` holds the sale; reconciliation window before `send_failed`; no automatic re-create; tokens only for adopted envelopes; late envelopes archived (§5.1a) | PR4, PR7 | Timeout after a successful create → one envelope adopted, one email; empty first lookup does not end the request |
 | T21 | Insider records acceptance on the customer's behalf (sends to their own address) | Recipient from Cin7 customer contacts by default; manual address recorded and shown in UI and evidence; pilot send restricted to owner/admin roles | PR4, PR8 | Manual address is flagged; member role refused |
 | T22 | Shared-account side effects: account-level settings (completion or copy emails to signers bypassing `send_email:false`, retention), console users seeing all tenants, webhooks for submissions Toolbox did not create | Account settings reviewed and recorded in PR1; console access limited to 2 MFA admins (**to be verified**, O13); foreign submissions ignored (§5.3 step 4) | PR1, PR6 | Account-settings checklist in PR1; foreign-submission webhook ignored |
 | T23 | Preview deployment protection blocks signers and webhooks; a bypass token placed in the webhook URL becomes a secret held by the provider | Reachability mechanism chosen in PR5/PR6 with the owner; any bypass token treated as a secret (§9.4), scoped to the pilot branch, rotated at pilot end | PR5, PR6 | Signer and webhook reach the Preview; token absent from logs |
@@ -490,7 +566,7 @@ anything further.
 
 ### 9.1 Signing tokens
 
-32 random bytes, base64url, in the path `/sign/<token>`. Only `SHA-256(token)` is stored. A
+32 random bytes, base64url, in the signing app's URL path. Only `SHA-256(token)` is stored. A
 token is bound to one request, expires with it, and stops working once the request is terminal.
 It is not single-use, because the signer may reload during the 2FA step.
 
@@ -503,46 +579,113 @@ scripts" property (`next.config.ts:4-9`) is a recorded security decision. A rout
 alone does not address this: it limits *which* scripts run, not *what they can reach* once
 running.
 
-**Options (owner decision O11, needed before PR5; PR1–PR4 and PR6 are unaffected):**
-
-| Option | What it is | Assessment |
-|---|---|---|
-| **A. Separate signing app (recommended)** | A minimal, separately deployed app (own Vercel project) on its own origin, e.g. a dedicated subdomain. It holds no Toolbox auth, only the signing-page loader, and reaches Toolbox data through narrow server-side calls. Precedent: the separately deployed NewQuip customer portal | Strongest isolation; still "Toolbox-hosted" (decision 3). Costs a new Vercel project and domain: infrastructure approval |
-| B. Host-routed subdomain on the same deployment | Same Next.js app answers a signing subdomain; host-only Supabase cookies are never sent to it | No cookie exposure, but server actions and every other route still answer on that host; needs host-based routing in middleware. The subdomain is **same-site** with Toolbox, so a script there can make same-site requests that carry `SameSite=Lax` Toolbox cookies. Weaker than A |
-| C. Iframe-only embed | Embed the provider signing URL in an iframe, needing only `frame-src`, no `script-src` | Removes the script entirely, but DocuSeal iframe embedding and whether per-client CSS still works there are **unverified**; would need a Phase 0-style check |
-
-**What the signing page needs server-side**, whichever option: token lookup, a Cin7 `GET /sale`
-(decrypted instance credentials), `getEmbed` (the DocuSeal key), and writes for `superseded`
-plus an envelope archive. Under option A these must **not** be copied into the signing app.
-The signing app holds only a credential for a **narrow internal API** on Toolbox
-(`resolve-signing-token`, returning branding and an `EmbedDescriptor` or a refusal); Toolbox
-performs every Cin7, DocuSeal and database call. That API's authentication (a signing-app-only
-secret, request signing with a short timestamp window, no other scope) is threat T24 and is
-part of PR5's security review. O11's decision includes approving this boundary.
+**Decision (owner, PR #305 review, 2026-12-03): option A, a separately deployed signing
+application, is the approved architectural direction.** Planning is authorised. **Creating the
+new Vercel project, domain or any production infrastructure still needs separate owner
+approval** (O11). The alternatives considered were B (a host-routed subdomain on the Toolbox
+deployment: rejected, because every Toolbox route and server action still answers on that host
+and it is same-site with Toolbox) and C (iframe-only embed: unverified, not pursued).
 
 Subresource integrity on the CDN script is **not** an acceptable sole control: the script is
 unversioned, so a pinned hash breaks on every vendor release.
 
-**CSP on the signing origin.** Whichever option is chosen, the signing page's CSP adds only the
-origins in the adapter's `EmbedDescriptor` (observed in PR5, O7) and keeps
-`frame-ancestors 'none'` and `X-Frame-Options: DENY`. The Toolbox origin's CSP is unchanged.
-If option B is chosen, the route-scoped header mechanism below applies.
+### 9.2a Signing application security contract
 
-The Next.js 16.3.0 docs (`node_modules` in the main checkout; `package.json` pins 16.4.3, to be
-re-verified in PR5) document that when two `headers()` rules match the same path
-and set the same key, **the last rule's value overrides** the earlier one
-(`next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/headers.md`, "Header
-Overriding Behavior"). Under option B, PR5 therefore:
+**Components.**
 
-- leaves the global `/:path*` rule unchanged;
-- appends, **after** it, a `/sign/:path*` rule that sets `Content-Security-Policy` only. The value
-  is the global policy built by `src/lib/csp.ts` plus only the DocuSeal origins the embed is
-  observed to need (O7). `frame-ancestors 'none'` and `X-Frame-Options: DENY` stay;
-- adds a test asserting that `/sign/x` returns **exactly one** CSP header with the DocuSeal
-  origins, and that any other route returns the unchanged global policy.
+```
+customer browser ──HTTPS──> Signing app (separate Vercel project, own origin)
+                              │  server-side only, signed request (SA-1..SA-4)
+                              ▼
+                            Toolbox internal API  /api/esign/internal/*  ──> Supabase, Cin7 (GET), DocuSeal
+```
 
-The ordering fails safe: if the rules were ever reordered, the global policy would win on
-`/sign/*` and the embed would be blocked, not the rest of the app loosened.
+**SA-1 Separation from authenticated Toolbox sessions.**
+
+- **Origin.** The signing app runs on a **different registrable domain** from Toolbox (not a
+  Toolbox subdomain), so it is cross-site. Toolbox cookies, `SameSite=Lax` or not, are never
+  attached to requests the signing page's scripts make to Toolbox, and the browser treats the
+  two as unrelated sites. (If the owner chooses a Toolbox subdomain when approving the
+  infrastructure, this record must be amended: same-site requests would then carry Lax cookies.)
+- **No Toolbox code paths.** The signing app is a separate, minimal codebase or entry point. It
+  contains no Supabase client, no Toolbox middleware, no server actions, no Toolbox UI and no
+  login. It sets **no cookies** at all; any state lives in the token in the path.
+- **No Toolbox secrets.** It holds exactly one secret: its key for the internal API (SA-2). It
+  holds no Supabase URL or keys, no Cin7 credentials, no DocuSeal key, no `CRON_SECRET`, no
+  `ESIGN_RECONCILE_SECRET` and no email credentials. A test in its repo or entry point fails the
+  build if any other secret-shaped environment variable is referenced.
+- **Toolbox side.** The internal API refuses any request that carries a Toolbox session cookie
+  or an `Origin` header (browsers send one; server-to-server calls do not). It is excluded from
+  the user-session middleware (matcher exclusion, shared infrastructure) and authenticates only
+  by SA-2. It is not reachable through, and does not accept, any Toolbox user credential.
+- **Browser hardening on the signing origin.** CSP: `default-src 'none'`, plus only the
+  `EmbedDescriptor` origins (O7) and `'self'`; `frame-ancestors 'none'`; `X-Frame-Options:
+  DENY`; `Referrer-Policy: no-referrer`; `Cache-Control: no-store`; `X-Robots-Tag: noindex`;
+  `Permissions-Policy` denying camera, microphone, geolocation, payment and USB.
+
+**SA-2 Internal API authentication.**
+
+- **Key.** `ESIGN_SIGNING_APP_KEY` (≥ 32 random bytes), held by the signing app and by Toolbox
+  only, with a key ID so two keys can be live during rotation. Rotated at the end of the pilot
+  and whenever a holder changes. Branch-scoped in Preview. Distinct from every other secret,
+  including `ESIGN_RECONCILE_SECRET`; neither key is accepted by the other's route.
+- **Request signing.** Every call sends `X-Esign-App-Key-Id`, `X-Esign-App-Timestamp`,
+  `X-Esign-App-Nonce` (128-bit random) and
+  `X-Esign-App-Signature = hex(HMAC-SHA256(key, "<METHOD>\n<path>\n<ts>\n<nonce>\n<hex sha256(body)>"))`.
+  Toolbox verifies in constant time over the exact bytes received.
+- **Response integrity.** Toolbox signs its response the same way (timestamp + body hash) and
+  the signing app refuses an unsigned or stale response, so a misrouted or spoofed upstream
+  cannot feed it a different embed.
+- **Transport.** HTTPS only; the signing app calls one configured Toolbox origin, follows no
+  redirects and has a short timeout.
+
+**SA-3 Replay protection.**
+
+- Timestamp skew ±60 s; outside it → refused.
+- Nonce stored in `esign_internal_nonces` (unique on key ID + nonce, rows expire after
+  10 minutes, i.e. longer than the skew window). A repeated nonce → refused. The nonce is
+  inserted only after the signature verifies, so unauthenticated traffic writes nothing.
+- The operations are also designed to be safe if replayed: resolving the same token twice
+  returns the same result or a refusal, and the only write they can cause is the
+  compare-and-set to `superseded`, which is idempotent.
+
+**SA-4 Scope restriction.** The internal API has exactly these operations, and no other route
+accepts `ESIGN_SIGNING_APP_KEY`:
+
+| Operation | Input | Output | Server-side effects |
+|---|---|---|---|
+| `POST /api/esign/internal/resolve` | signing token (as received), client IP, user agent | Either `{ branding, embed: EmbedDescriptor, expiresAt }` or one generic refusal code | Token lookup by hash; rate-limit counters (per token, per IP, per key); Cin7 re-check under the cooldown (§5.2); `superseded` + envelope archive if the quote changed |
+
+- The input is validated with a strict schema; unknown fields are refused. **No org ID, request
+  ID, sale ID, provider ID or URL can be supplied by the caller**: everything is derived from the
+  token on the Toolbox side.
+- The output contains only what the page renders: org display name, logo URL from `org-logos`,
+  colour tokens, the `EmbedDescriptor`, and the expiry. It never contains the Cin7 snapshot,
+  prices, hashes, internal IDs, customer email (other than what the embed itself requires),
+  evidence or provider download URLs.
+- Refusals are uniform (same status, body and timing class) for unknown, expired, terminal and
+  rate-limited tokens, so the signing app cannot be used as an oracle.
+- Toolbox rate-limits per token, per client IP (as reported in the signed request) and per key,
+  so a compromised signing app key cannot enumerate tokens at speed. 256-bit tokens make
+  enumeration infeasible in any case.
+- A compromised signing app can therefore, at worst, resolve tokens it is given, which it would
+  see anyway as the page host. It cannot read evidence, list requests, send, cancel, accept or
+  reach Cin7 or DocuSeal directly.
+
+**SA-5 Logging.** Neither side logs the token, the embed URL, the signature headers or the
+request body. Toolbox logs the token's hash prefix, the outcome code and the key ID.
+
+**SA-6 Tests and review (PR5).** Unsigned, stale, future-dated, wrong-key, wrong-signature,
+replayed-nonce and tampered-body requests refused; `CRON_SECRET`, `ESIGN_RECONCILE_SECRET` and
+a Toolbox session cookie refused on the internal API; `Origin`-bearing requests refused; the
+signing app's build fails on a forbidden environment variable; signing-origin headers as above;
+uniform refusals; the signing app sets no cookies. Mandatory independent security review before
+any deployment.
+
+**CSP on the Toolbox origin is unchanged.** Because the signing page no longer lives on Toolbox,
+no `/sign/*` route, `PUBLIC_PATHS` entry or route-scoped Toolbox CSP is needed. (The
+header-override behaviour noted in r2 — in Next.js the last matching `headers()` rule wins —
+no longer applies.)
 
 ### 9.3 Branding
 
@@ -564,8 +707,8 @@ rotated at the end of the pilot. Activity logging uses explicit allow-listed fie
 
 - `ESIGN_ENABLED` defaults off. Off means: actions refuse, the signing page and webhook return
   404, the poller does nothing. This flag and `esign_org_settings.enabled` are the real gates.
-- The module is hidden for existing orgs by a `disabled_modules` seed in PR3; new orgs see it
-  but cannot use it while the gates are off (§7).
+- The module is opt-in and hidden for every org, existing and new, unless Spark enables it for
+  that org; the check is enforced server-side (§7).
 - While the pilot is sandbox-only, sending additionally requires all of:
   - the Cin7 instance is the Spark Demo instance (checked by stored instance ID, not by name);
   - every recipient is on `ESIGN_RECIPIENT_ALLOWLIST`;
@@ -586,15 +729,15 @@ One branch and one worktree per PR (`~/dev/cin7core-feeder-esign-NN-<slug>`). PR
 can run in parallel after G0. Every PR stops at PR-ready; nothing is merged or deployed without
 the owner's approval. Reviews required: PR1 independent integration; PR2 financial correctness;
 PR3 RLS and storage security; PR4, PR5, PR6 independent security (each crosses a credential or
-public boundary); PR7 integration plus owner approval of the middleware-matcher exclusion
-(shared infrastructure; the `vercel.json` cron waits for the production gate); PR8 UI and
-download security.
+public boundary); PR7 integration and security review of the dedicated reconciliation
+authentication, plus owner approval of the middleware-matcher exclusion (shared
+infrastructure; no `vercel.json` change in the pilot); PR8 UI and download security.
 
 ## 12. Gates
 
 | Gate | After | Must hold |
 |---|---|---|
-| **G0** | PR0 | This record approved. Before PR3: migration number reserved (O2) and the deletion behaviour decided (O10). Before PR4: sandbox template (O3) and recipients (O4). Before PR5: signing-origin option (O11) and Preview reachability (O12) |
+| **G0** | PR0 | Architecture approved in principle (owner, 2026-12-03); PR1 and PR2 authorised; corrections r4 under review. Before PR3: migration number coordinated with the migration owner (O2) and the deletion behaviour decided (O10). Before PR4: sandbox template (O3) and recipients (O4). Before PR5: infrastructure approval for the signing app (O11) and Preview reachability (O12) |
 | **G1** | PR1, PR2 | Live DocuSeal test-mode contract check passes, including a 2FA-passed event observable through the API (O15); live read-only Cin7 check passes on ≥ 5 Spark Demo quotes (discount, additional charge, No-VAT line); both synthetic defective fixtures FAIL |
 | **G2** | PR3 | RLS and storage review signed off on the isolated branch database |
 | **G3** | PR4, PR5, PR6 | Independent security reviews done; live sandbox run end to end with email 2FA and a genuine webhook |
@@ -615,11 +758,12 @@ a provider.
 | O4 | Sandbox recipient allowlist | PR4 | Owner |
 | O5 | Wrong 2FA code rejection not evidenced by the API | G3 | PR5 re-test |
 | O6 | Whether DocuSeal intends `data-logo` on the signing and completion screens | Cosmetic; Toolbox header covers it | Owner with DocuSeal |
-| O7 | Exact DocuSeal origins for the `/sign/*` CSP | PR5 | PR5 (observed, not assumed) |
+| O7 | Exact DocuSeal origins for the signing app's CSP | PR5 | PR5 (observed, not assumed) |
 | O8 | Signer-verification policy for production (email OTP, SMS OTP with South Africa delivery unconfirmed, or other) | Production gate | Owner |
 | O9 | POPIA operator agreement, cross-border transfer basis, DocuSeal Pro terms, licensing | Production gate | Owner |
 | O10 | Evidence vs organisation deletion: `ON DELETE RESTRICT` (blocks org deletion and trial cleanup for orgs with evidence) or another rule; retention period. If RESTRICT: the evidence check must run **before** any side effect in `src/lib/delete-organization.ts` (it deletes `org-logos` objects first), or deletion leaves a half-deleted org | PR3 (rule); production (period) | Owner |
-| O11 | Signing origin: option A, B or C (§9.2). Recommended: A | PR5 | Owner (security and infrastructure boundary) |
+| O11 | Option A **approved** as direction. Still open: approval to create the signing app's Vercel project and its domain (a different registrable domain from Toolbox, SA-1) | PR5 deployment | Owner (infrastructure) |
+| O17 | Scheduler for the signed reconcile route at the production gate (Vercel cron cannot sign; e.g. Supabase `pg_cron` + `pg_net` with Vault, or a scheduled GitHub Actions workflow) | Production gate | Owner |
 | O12 | How sandbox signers and DocuSeal webhooks reach a protected Preview (protection off for the pilot branch, or a bypass token handled as a secret) | PR5, PR6 live runs | Owner |
 | O13 | DocuSeal account-level settings that apply to every tenant (signer completion/copy emails, retention, decline) reviewed and recorded | PR1 | PR1 (engineering), owner confirms |
 | O14 | Whether DocuSeal's **automatic** webhook retries carry a fresh timestamp (the manual Resend does) | PR6 | PR6 (engineering) |
@@ -638,3 +782,4 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r1 | Initial record. |
 | r2 | After independent review. **Blockers:** (B1) vendor script must not run on the authenticated Toolbox origin → signing origin decision O11, T20; (B2) acceptance now requires positive signer completion, a passed 2FA event and the session chain, with `unknown` failing closed. **Should-fix:** symbol-level Cin7 import boundary; complete transition table with `send_failed` and no exit from `needs_review`; full policy re-check and "GET failure ≠ changed"; dedup by processing state; poller trigger on Preview; Preview reachability (O12); insider and role controls (T21); PDF hygiene for uploads (T1a); rate limiter, Cin7 cooldown, `viewed` from provider events; insert-only evidence, storage policies, original PDF stored, deletion rule (O10); module-visibility gap; adapter-owned embed, evidence and dedup key; shared-account risks (T22). **Nits:** section reference, Next version, O3 scope, index columns, MFA redirect, provider expiry, server-only wording, retry timestamp (O14), no unauthenticated writes, orphan archiving. |
 | r3 | After re-review (no blockers) and the Phase 0 session's handover. Signing-app credential scope and internal API (T24) under O11; option B same-site note; T20 per option; transient I/O failures stay in `completed_pending_recheck` (never `needs_review`); `passedAt` never inferred from configuration, 2FA event observability as G1 check (O15); poller never archives an adopted envelope; PDF hygiene on every PDF, attachment download limits; §3.2 late-completion wording aligned with §6; synthetic committed fixtures; late flag on every non-accepted terminal state and named as the trigger's only terminal-row update; stuck-state resolution; plan gate (O16); O10 deletion ordering. Handover facts: base64url audit hashes, `api_complete_form` marker, `GET /submitters?external_id=`, no webhook event ID, 40-minute download URLs, verified Cin7 contract, sale-status vs quote-status, Exclusive/ZAR-only coverage, matcher lessons. |
+| r4 | Owner review of PR #305. (1) Reconciliation route uses a dedicated signed `ESIGN_RECONCILE_SECRET` with nonce replay store and no parameters; `CRON_SECRET` refused; pilot trigger is a session-authenticated UI action; production scheduler O17 (T25). (2) Ambiguous create → non-terminal `create_unconfirmed`; reconciliation window before `send_failed`; no automatic re-create; tokens only for adopted envelopes (§5.1a, T26). (3) E-sign module is opt-in: hidden for existing and new orgs, enforced server-side by `requireEsignAccess`. (4) Option A recorded as approved direction, with the signing app security contract SA-1..SA-6: session separation on a different registrable domain, signed internal API with response signing, replay protection, single-operation scope (§9.2a, T24). |
