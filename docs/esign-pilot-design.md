@@ -830,7 +830,7 @@ infrastructure; no `vercel.json` change in the pilot); PR8 UI and download secur
 |---|---|---|
 | **G0** | PR0 | Architecture approved in principle (owner, 2026-12-03); PR1 and PR2 authorised; corrections r4 under review. Before PR3: migration number coordinated with the migration owner (O2) and the deletion behaviour decided (O10). Before PR4: sandbox template (O3) and recipients (O4). Before PR5: infrastructure approval for the signing app (O11) and Preview reachability (O12) |
 | **G1** | PR1, PR2 | Live DocuSeal test-mode contract check passes, including a 2FA-passed event observable through the API (O15); live read-only Cin7 check passes on ≥ 5 Spark Demo quotes (discount, additional charge, No-VAT line); both synthetic defective fixtures FAIL |
-| **G2** | PR3 | RLS and storage review signed off on the isolated branch database |
+| **G2** | PR3 | RLS and storage review signed off on the isolated branch database. **Met 2026-12-03 (§16.4)** |
 | **G3** | PR4, PR5, PR6 | Independent security reviews done; live sandbox run end to end with email 2FA and a genuine webhook |
 | **G4** | PR9 | Acceptance pack with two-org isolation and every lifecycle case |
 | **Production** | separate | Legal, POPIA and commercial sign-off; live keys; production email enabled; a customer-approved template per client; explicit owner merge and deploy approval |
@@ -878,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r10 | §16.4 G2 signed off on a reconciled isolated database. |
 | r9 | §16.3 PR3 amendments after two independent security reviews. |
 | r8 | §17 PR3 plan added. O15 resolved with browser-signed evidence (§16.1). O10 decided by the owner as a retention-aware hold (§7): no blanket `RESTRICT`, database backstop, pre-check before side effects, cron skips held orgs. O2: `0131` provisional (`0130` taken by NewQuip); delete guard mirrors the `0107`/`0129` append-only cascade precedent. |
 | r7 | §16.2 records PR2 implementation amendments and the complete T1/T1a residual list (accepted for the sandbox only, with conditions); O18 hyperlinks; production-gate re-assessment of residuals. |
@@ -1057,3 +1058,21 @@ needs the owner's approval.
   members; `PGRST202` is treated as "migration not applied" (the database backstop still
   prevents loss); the orphan sweep is only listed, not run, until PR7.
 - **Zod row schemas** (`src/esign/db/`) move to PR4, where they are first used.
+
+### 16.4 G2 (2026-12-03): RLS and storage review signed off on a reconciled isolated database
+
+- **Environment caveat resolved.** The first branch run differed from production in three ways:
+  - 10 newest migrations missing (not 17; production records 143);
+  - 8 NewQuip portal tables whose history rows carry no SQL;
+  - restrictive default privileges and missing grants.
+
+  The branch was reconciled to production on every security-relevant object outside e-sign
+  (catalog comparison identical: tables, RLS, policies, storage policies, buckets, triggers,
+  foreign keys, function bodies and permissions, table grants, default privileges). `0131` was
+  re-applied under production's permissive default privileges, and the full SQL suite passed.
+  Evidence: PR #308 comments.
+- **Material lesson:** a fresh Supabase branch uses restrictive default privileges, while
+  production grants everything to `anon`/`authenticated` by default. Every e-sign migration must
+  revoke explicitly, and its catalog assertions must run under production's defaults.
+- The branch `esign-pr3-g2` was deleted after the evidence was captured.
+- **G1 remains open** for the live read-only Cin7 check (Spark Demo credentials).
