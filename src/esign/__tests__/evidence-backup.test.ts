@@ -24,7 +24,7 @@ function source(objects: Record<string, Buffer>, rows: { storage_path: string; s
       return new Response(JSON.stringify(rows.slice(off, off + 500)), { status: 200 });
     }
     const m = url.match(/\/storage\/v1\/object\/esign-documents\/(.+)$/);
-    if (m && objects[m[1]]) return new Response(objects[m[1]], { status: 200 });
+    if (m && objects[m[1]]) return new Response(new Uint8Array(objects[m[1]]), { status: 200 });
     return new Response(null, { status: 404 });
   }) as unknown as typeof fetch;
   return { f, calls };
