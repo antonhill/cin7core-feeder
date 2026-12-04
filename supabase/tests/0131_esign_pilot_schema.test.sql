@@ -265,7 +265,9 @@ begin
   perform pg_temp.expect_error(format('update esign_requests set evidence_retain_until = now() where id = %L', r1), 'hold_admin for another request', 'cannot be shortened');
   perform set_config('esign.hold_admin', '', true);
 
-  -- live mode: indefinite hold
+  -- live mode: indefinite hold (0131's own default; later migrations such as 0133 set a period, so
+  -- this section pins live_mode_days to null inside the test transaction)
+  update esign_retention_policy set live_mode_days = null where id;
   r6 := pg_temp.req(oA, iA, 'sale-6', 'live');
   insert into ids values ('r6', r6);
   update esign_requests set state = 'sent', provider_envelope_id = 'env-6' where id = r6;

@@ -13,7 +13,7 @@ import "server-only";
 import type { CreateEnvelopeInput, EnvelopeField, EnvelopeRef, EnvelopeSnapshot, SigningProvider } from "@/esign/provider";
 import { ProviderError, missingCapabilities } from "@/esign/provider";
 import type { EsignConfig } from "@/esign/send/config";
-import { providerModeRefusals, staticSandboxRefusals } from "@/esign/send/guards";
+import { configuredModeRefusals, providerModeRefusalsFor, sendGuardRefusals } from "@/esign/send/guards";
 import { signingLink, type SigningToken } from "@/esign/send/tokens";
 import type { PdfInspection } from "@/esign/quote/pdf-hygiene";
 import type { PdfMatchReport } from "@/esign/quote/pdf-match";
@@ -132,19 +132,21 @@ const failedCodes = (checks: { name: string; status: string; reason?: string }[]
 export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): Promise<SendOutcome> {
   const recipientEmail = input.recipient.email.trim().toLowerCase();
 
-  // 1. Sandbox guards: static first, then the provider heuristic (O1).
-  const staticRefusals = staticSandboxRefusals(deps.config, input.instanceId, recipientEmail);
+  // 1. Profile guards (sandbox pilot or production, PR9): static first, then the provider heuristic (O1).
+  const staticRefusals = sendGuardRefusals(deps.config, input.instanceId, recipientEmail, input.recipient.source);
   if (staticRefusals.length) return { status: "refused", stage: "guard", codes: staticRefusals };
   if (missingCapabilities(deps.provider.capabilities).length) return { status: "refused", stage: "guard", codes: ["PROVIDER_CAPABILITY_MISSING"] };
-  // The sandbox pilot only ever runs on a test-mode provider configuration (retention depends on it).
-  if (deps.providerMode !== "test") return { status: "refused", stage: "guard", codes: ["PROVIDER_MODE_NOT_TEST"] };
+  // The provider mode must match the profile (sandbox: test; production: live). Retention depends on it.
+  if (deps.providerMode !== deps.config.providerMode) return { status: "refused", stage: "guard", codes: ["PROVIDER_MODE_MISMATCH"] };
+  const configured = configuredModeRefusals(deps.config);
+  if (configured.length) return { status: "refused", stage: "guard", codes: configured };
   let markers;
   try {
     markers = await deps.provider.detectTestModeMarkers();
   } catch {
     return { status: "refused", stage: "guard", codes: ["PROVIDER_MODE_CHECK_FAILED"] };
   }
-  const modeRefusals = providerModeRefusals(markers);
+  const modeRefusals = providerModeRefusalsFor(deps.config, markers);
   if (modeRefusals.length) return { status: "refused", stage: "guard", codes: modeRefusals };
 
   // 2. Fresh Cin7 read + quote contract and status policy (PR2).
@@ -330,7 +332,7 @@ export async function reconcileUnconfirmed(
 ): Promise<SendOutcome> {
   const row = await deps.repo.loadRequest(ids.orgId, ids.requestId);
   if (!row || row.state !== "create_unconfirmed") return { status: "refused", stage: "state", codes: ["NOT_UNCONFIRMED"] };
-  const refusals = staticSandboxRefusals(deps.config, row.instanceId, row.recipientEmail);
+  const refusals = sendGuardRefusals(deps.config, row.instanceId, row.recipientEmail);
   if (refusals.length) return { status: "refused", stage: "guard", codes: refusals };
   const req = { orgId: ids.orgId, requestId: ids.requestId, recipientEmail: row.recipientEmail, expiresAt: row.expiresAt, orderNumber: row.orderNumber };
 

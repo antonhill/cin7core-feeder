@@ -6,7 +6,7 @@ import "server-only";
 // returned only for a valid token, which the holder already possesses (256-bit).
 import type { BrandingTokens, EmbedDescriptor, EnvelopeRef, SigningProvider } from "@/esign/provider";
 import type { EsignConfig } from "@/esign/send/config";
-import { staticSandboxRefusals } from "@/esign/send/guards";
+import { sendGuardRefusals } from "@/esign/send/guards";
 import { hashSigningToken } from "@/esign/send/tokens";
 import type { QuoteValidationReport } from "@/esign/quote/validate";
 import type { QuoteSnapshot } from "@/esign/quote/normalize";
@@ -50,6 +50,8 @@ export interface ResolvableRequest {
   recipientEmail: string;
   commercialSha256: string;
   provider: string;
+  /** The request's own provider mode (stored at send); must match the configured profile (PR9). */
+  providerMode: "test" | "live";
   envelopeId: string | null;
   signerId: string | null;
   expiresAt: Date;
@@ -125,7 +127,10 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
   if (!org || !org.enabled) return UNAVAILABLE;
   // The same kill switches as sending (§10): disabled, production, non-Demo instance, recipient
   // no longer allow-listed, attestation or signing origin withdrawn.
-  if (staticSandboxRefusals(deps.config, req.instanceId, req.recipientEmail).length) return UNAVAILABLE;
+  if (sendGuardRefusals(deps.config, req.instanceId, req.recipientEmail).length) return UNAVAILABLE;
+  // PR9: a request is only ever served under the profile it was sent with (a test-mode request is
+  // never signable under the production profile, nor a live one under the sandbox).
+  if (req.providerMode !== deps.config.providerMode) return UNAVAILABLE;
 
   // Cin7 re-check, at most once per token per cooldown window. The window is fixed when the request
   // starts (this server's clock) and is part of both subjects, so a check is only ever credited to

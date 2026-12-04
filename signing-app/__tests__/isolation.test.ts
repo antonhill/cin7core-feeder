@@ -98,6 +98,12 @@ describe("deployment-target guard (owner directive 2026-12-04)", () => {
     expect(deployTargetViolation({ VERCEL_ENV: "production" })).toBeNull();
     expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "preview" })).toBeNull();
   });
+  it("PR9: a production build passes only on a project that opts in with ESIGN_SIGNING_APP_PRODUCTION=true", () => {
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "production", ESIGN_SIGNING_APP_PRODUCTION: "true" })).toBeNull();
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "production", ESIGN_SIGNING_APP_PRODUCTION: "TRUE" })).toMatch(/Preview only/);
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "staging", ESIGN_SIGNING_APP_PRODUCTION: "true" })).toMatch(/Preview only/);
+  });
+
   it.each([["production"], ["staging"], [""], [undefined]])("refuses a Vercel build for VERCEL_ENV=%s", (target) => {
     expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: target })).toMatch(/Preview only/);
   });

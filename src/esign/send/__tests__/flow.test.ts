@@ -12,6 +12,7 @@ const REQ = "44444444-4444-4444-8444-444444444444";
 const RECIPIENT = "signer@sparkconsulting.co.za";
 
 const ENV = {
+  ESIGN_PROVIDER_MODE: "test",
   ESIGN_ENABLED: "true",
   VERCEL_ENV: "preview",
   ESIGN_SANDBOX_CIN7_INSTANCE_ID: INST,
@@ -328,7 +329,7 @@ describe("reconcileUnconfirmed (§5.1a)", () => {
 describe("review follow-ups", () => {
   it("refuses a provider missing a required capability, a non-test provider mode, and a failing mode check", async () => {
     expect(await sendQuoteForSignature(harness({ capabilityMissing: true }).deps, input())).toMatchObject({ codes: ["PROVIDER_CAPABILITY_MISSING"] });
-    expect(await sendQuoteForSignature(harness({ providerMode: "live" }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_NOT_TEST"] });
+    expect(await sendQuoteForSignature(harness({ providerMode: "live" }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_MISMATCH"] });
     expect(await sendQuoteForSignature(harness({ markersThrow: true }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_CHECK_FAILED"] });
   });
 
@@ -391,5 +392,80 @@ describe("review follow-ups", () => {
     expect(safeOrderNumber("http://x")).toBeNull();
     expect(safeOrderNumber("a\nb")).toBeNull();
     expect(safeOrderNumber(null)).toBeNull();
+  });
+});
+
+// ── PR9: production profile ────────────────────────────────────────────────────────────────────
+const PROD = {
+  ESIGN_PROFILE: "production",
+  ESIGN_PROVIDER_MODE: "live",
+  ESIGN_ENABLED: "true",
+  VERCEL_ENV: "production",
+  ESIGN_SANDBOX_CIN7_INSTANCE_ID: undefined,
+  ESIGN_RECIPIENT_ALLOWLIST: undefined,
+  ESIGN_SANDBOX_ATTESTATION: undefined,
+  ESIGN_SIGNING_APP_ORIGIN: "https://sign.example.test",
+};
+
+describe("PR9 production profile: disabled by default, fails closed", () => {
+  it("the default (no ESIGN_PROFILE) is the unchanged sandbox profile; production deployments stay refused", async () => {
+    expect(readEsignConfig({}).profile).toBe("sandbox");
+    expect(await sendQuoteForSignature(harness({ env: { VERCEL_ENV: "production" } }).deps, input())).toMatchObject({ codes: expect.arrayContaining(["PRODUCTION_DEPLOYMENT"]) });
+  });
+
+  it.each([["prod"], ["Production"], ["live"], [" production-ish"]])("an unrecognised ESIGN_PROFILE (%s) refuses everything", async (p) => {
+    expect(readEsignConfig({ ESIGN_PROFILE: p }).profile).toBe("invalid");
+    expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_PROFILE: p }, providerMode: "live", markers: "not_proven" }).deps, input())).toEqual({ status: "refused", stage: "guard", codes: ["INVALID_PROFILE"] });
+  });
+
+  it("production on a Production deployment with a LIVE key and the Cin7 contact proceeds past every guard to the Cin7 read", async () => {
+    const h = harness({ env: PROD, providerMode: "live", markers: "not_proven" });
+    const out = await sendQuoteForSignature(h.deps, input());
+    expect(out.status).toBe("sent");
+    expect(h.log[0]).toBe("claim:cin7_contact:cin7_attachment:live");
+  });
+
+  it("a TEST-mode DocuSeal key under the production profile is refused before any Cin7 read, claim or provider write", async () => {
+    const h = harness({ env: PROD, providerMode: "live", markers: "test_markers_present" });
+    expect(await sendQuoteForSignature(h.deps, input())).toEqual({ status: "refused", stage: "guard", codes: ["PROVIDER_IN_TEST_MODE"] });
+    expect(h.log).toEqual([]);
+  });
+
+  it("production needs ESIGN_PROVIDER_MODE=live; a failing mode check refuses", async () => {
+    expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_PROVIDER_MODE: "test" }, providerMode: "test", markers: "test_markers_present" }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_NOT_LIVE"] });
+    expect(await sendQuoteForSignature(harness({ env: PROD, providerMode: "live", markersThrow: true }).deps, input())).toMatchObject({ codes: ["PROVIDER_MODE_CHECK_FAILED"] });
+  });
+
+  it("any sandbox-only setting on a Production deployment refuses (a sandbox config can never leak into production)", async () => {
+    for (const extra of [{ ESIGN_SANDBOX_ATTESTATION: "owner-attestation-2026-12-03" }, { ESIGN_SANDBOX_CIN7_INSTANCE_ID: INST }, { ESIGN_RECIPIENT_ALLOWLIST: RECIPIENT }]) {
+      expect(await sendQuoteForSignature(harness({ env: { ...PROD, ...extra }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["SANDBOX_CONFIG_IN_PRODUCTION"] });
+    }
+  });
+
+  it("a manual recipient is refused in production unless ESIGN_ALLOW_MANUAL_RECIPIENTS=true", async () => {
+    const manual = input({ recipient: { email: "someone.else@example.com", name: "X", source: "manual" } });
+    expect(await sendQuoteForSignature(harness({ env: PROD, providerMode: "live", markers: "not_proven" }).deps, manual)).toMatchObject({ codes: ["RECIPIENT_MANUAL_NOT_APPROVED"] });
+    const allowed = await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_ALLOW_MANUAL_RECIPIENTS: "true" }, providerMode: "live", markers: "not_proven" }).deps, manual);
+    expect(allowed.status).toBe("sent");
+  });
+
+  it("production on a Preview is refused unless it is an explicit drill; a drill on Production is refused", async () => {
+    expect(await sendQuoteForSignature(harness({ env: { ...PROD, VERCEL_ENV: "preview" }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["PRODUCTION_PROFILE_ON_PREVIEW"] });
+    expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_PRODUCTION_DRILL: "true" }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["DRILL_ON_PRODUCTION"] });
+    for (const v of ["development", undefined]) {
+      expect((await sendQuoteForSignature(harness({ env: { ...PROD, VERCEL_ENV: v }, providerMode: "live", markers: "not_proven" }).deps, input())).status).toBe("refused");
+    }
+  });
+
+  it("a drill keeps the sandbox limits: Spark Demo instance and allow-listed recipient only", async () => {
+    const drill = { ...PROD, VERCEL_ENV: "preview", ESIGN_PRODUCTION_DRILL: "true", ESIGN_SANDBOX_CIN7_INSTANCE_ID: INST, ESIGN_RECIPIENT_ALLOWLIST: RECIPIENT };
+    expect(await sendQuoteForSignature(harness({ env: drill, providerMode: "live", markers: "test_markers_present" }).deps, input())).toMatchObject({ codes: ["PROVIDER_IN_TEST_MODE"] });
+    expect(await sendQuoteForSignature(harness({ env: { ...drill, ESIGN_RECIPIENT_ALLOWLIST: "x@y.zz" }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["RECIPIENT_NOT_ALLOWLISTED"] });
+    expect(await sendQuoteForSignature(harness({ env: { ...drill, ESIGN_SANDBOX_CIN7_INSTANCE_ID: "99999999-9999-4999-8999-999999999999" }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["NOT_SANDBOX_INSTANCE"] });
+  });
+
+  it("missing secrets and the kill switch refuse in production", async () => {
+    expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_ENABLED: undefined }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: expect.arrayContaining(["ESIGN_DISABLED"]) });
+    expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_SIGNING_APP_ORIGIN: undefined }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["SIGNING_APP_ORIGIN_MISSING"] });
   });
 });

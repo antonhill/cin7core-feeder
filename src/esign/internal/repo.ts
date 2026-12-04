@@ -34,7 +34,7 @@ export function supabaseResolveRepo(db: SupabaseClient): ResolveRepo {
     async loadRequest(orgId, requestId): Promise<ResolvableRequest | null> {
       const { data, error } = await db
         .from("esign_requests")
-        .select("state, cin7_instance_id, sale_id, recipient_email, commercial_sha256, provider, provider_envelope_id, provider_signer_id, expires_at")
+        .select("state, cin7_instance_id, sale_id, recipient_email, commercial_sha256, provider, provider_mode, provider_envelope_id, provider_signer_id, expires_at")
         .eq("id", requestId)
         .eq("org_id", orgId)
         .maybeSingle();
@@ -47,6 +47,7 @@ export function supabaseResolveRepo(db: SupabaseClient): ResolveRepo {
         recipient_email: string;
         commercial_sha256: string;
         provider: string;
+        provider_mode: string;
         provider_envelope_id: string | null;
         provider_signer_id: string | null;
         expires_at: string;
@@ -58,6 +59,7 @@ export function supabaseResolveRepo(db: SupabaseClient): ResolveRepo {
         recipientEmail: r.recipient_email,
         commercialSha256: r.commercial_sha256,
         provider: r.provider,
+        providerMode: r.provider_mode === "live" ? "live" : "test",
         envelopeId: r.provider_envelope_id,
         signerId: r.provider_signer_id,
         expiresAt: new Date(r.expires_at),

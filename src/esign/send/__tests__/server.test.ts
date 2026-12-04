@@ -133,7 +133,7 @@ describe("e-sign server wiring", () => {
     expect(buildSendDeps(fakeDb([]), ORG, ENV).providerMode).toBe("test");
     expect(buildSendDeps(fakeDb([]), ORG, { ...ENV, ESIGN_PROVIDER_MODE: "TEST" }).providerMode).toBe("live");
     const out = await sendForOrg(current, form(), { ...ENV, ESIGN_PROVIDER_MODE: undefined }, fakeDb([[ORG, INST, true]]));
-    expect(out).toEqual({ status: "refused", stage: "guard", codes: ["PROVIDER_MODE_NOT_TEST"] });
+    expect(out).toEqual({ status: "refused", stage: "guard", codes: ["PROVIDER_NOT_TEST_MODE"] });
   });
 
   it("Cin7 adapters: credentials loaded once; every attachment row kept (so PDF ambiguity counts all); downloads via PR2's checked downloader", async () => {
