@@ -39,7 +39,7 @@ function deps(over: Partial<HandlerDeps> & { replay?: boolean; result?: ResolveR
     insertNonce: async (k, n) => (calls.insert.push(`${k}:${n}`), !over.replay),
     resolve: async (input) => {
       calls.resolved.push(input);
-      if (over.resolveThrows) throw new Error("db down");
+      if (over.resolveThrows) throw new Error("esign resolve token read failed: 08006");
       return over.result ?? { ok: false, code: "unavailable" };
     },
     log: (f) => void calls.logs.push(f),
@@ -137,7 +137,7 @@ describe("internal resolve handler (SA-6 refusal list)", () => {
     const { req } = signed(goodBody);
     const res = await handleResolve(req, deps({ resolveThrows: true }, calls));
     expect(JSON.parse(await res.text())).toEqual({ ok: false, code: "unavailable" });
-    expect(calls.logs[0]).toEqual({ keyId: "k1", error: "db down" });
+    expect(calls.logs[0]).toEqual({ keyId: "k1", error: "esign resolve token read failed: 08006" });
     expect(JSON.stringify(calls.logs)).not.toContain(TOKEN);
   });
 

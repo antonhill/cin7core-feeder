@@ -1,4 +1,5 @@
-// SA-1 / SA-6 isolation check. Runs before every `npm run build` of the signing app (prebuild), so
+// SA-1 / SA-6 isolation check. A guard against drift and accidental widening, not against a
+// deliberately obfuscated change (code review is that control). Runs before every `npm run build` of the signing app (prebuild), so
 // the app's own build fails on a violation, and from the Toolbox test suite.
 //   - environment: only lib/env.ts may touch process.env, and only three named variables;
 //     no `process[...]`, no destructuring of process.env, no other `env.X` names in env.ts;
@@ -14,10 +15,10 @@ const ENV_FILE = join("lib", "env.ts");
 
 function sources(root, dir = root, out = []) {
   for (const e of readdirSync(dir)) {
-    if (e === "node_modules" || e === ".next" || e === "__tests__") continue;
+    if (e === "node_modules" || e === ".next" || (dir === root && e === "__tests__")) continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) sources(root, p, out);
-    else if (/\.(ts|tsx|mjs|cjs|js)$/.test(e) && e !== "next-env.d.ts" && p !== fileURLToPath(import.meta.url)) out.push(p);
+    else if (/\.(?:c|m)?(?:j|t)sx?$/.test(e) && !/\.d\.m?ts$/.test(e) && e !== "next-env.d.ts" && p !== fileURLToPath(import.meta.url)) out.push(p);
   }
   return out;
 }
@@ -36,8 +37,8 @@ export function isolationViolations(root) {
         const name = m[1] ?? m[2];
         if (!ALLOWED_ENV.has(name)) v.push(`${rel}: reads env.${name}`);
       }
-    } else if (/process\s*\.\s*env/.test(src)) {
-      v.push(`${rel}: reads process.env (only ${ENV_FILE} may)`);
+    } else if (/\bprocess\b/.test(src)) {
+      v.push(`${rel}: references process (only ${ENV_FILE} may)`);
     }
     for (const m of src.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g)) {
       const spec = m[1];
@@ -45,7 +46,7 @@ export function isolationViolations(root) {
         if (!resolve(dirname(f), spec).startsWith(root + "/")) v.push(`${rel}: imports ${spec} outside the app root`);
       } else if (!ALLOWED_PACKAGES.test(spec)) v.push(`${rel}: imports ${spec}`);
     }
-    if (/\brequire\s*\(/.test(src) && !/\brequire\s*\(\s*["']/.test(src)) v.push(`${rel}: non-literal require`);
+    if (/\brequire\s*\(\s*[^"'\s]/.test(src)) v.push(`${rel}: non-literal require`);
     if (/\bimport\s*\(\s*[^"'\s]/.test(src)) v.push(`${rel}: non-literal dynamic import`);
     if (/cookies\(|set-cookie|\.cookies\b|["']use server["']|@supabase/i.test(src)) v.push(`${rel}: cookies, server action or Supabase`);
   }

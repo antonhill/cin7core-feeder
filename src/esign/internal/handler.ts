@@ -89,8 +89,10 @@ export async function handleResolve(req: Request, deps: HandlerDeps): Promise<Re
     try {
       result = await deps.resolve(parsed, v.keyId);
     } catch (e) {
-      // The message is a fixed "<what> failed: <code>" string (repo.ts); never input or tokens.
-      deps.log({ keyId: v.keyId, error: e instanceof Error ? e.message.slice(0, 120) : "unknown" });
+      // Only a fixed "esign resolve <what> failed: <code>" message (repo.ts) is logged as-is;
+      // anything else is logged by error class only, never its text, input or tokens.
+      const m = e instanceof Error ? /^esign resolve [a-z ]+ failed: [A-Za-z0-9_]+$/.exec(e.message)?.[0] : undefined;
+      deps.log({ keyId: v.keyId, error: m ?? (e instanceof Error ? e.name : "unknown") });
       result = UNAVAILABLE;
     }
   }

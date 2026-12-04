@@ -46,6 +46,10 @@ describe("signing app isolation (SA-1)", () => {
     ["a require of another package", { "lib/a.ts": 'const s = require("@supabase/supabase-js");' }],
     ["a non-literal dynamic import", { "lib/a.ts": "const m = await import(name);" }],
     ["cookies", { "app/a.tsx": 'import { cookies } from "next/headers"; export const c = () => cookies();' }],
+    ["a .jsx file reading the environment", { "lib/x.jsx": "export const k = process.env.SUPABASE_SERVICE_ROLE_KEY;" }],
+    ["a nested __tests__ folder imported by app code", { "lib/__tests__/x.ts": "export const k = process.env.CRON_SECRET;" }],
+    ["indirect process access", { "lib/a.ts": "const p = process; export const k = p.env.X;" }],
+    ["a non-literal require next to a literal one", { "lib/a.ts": 'const n = require("next"); const m = require(`${x}`);' }],
     ["a server action", { "app/a.ts": '"use server";\nexport async function f() {}' }],
   ])("detects %s", (_l, files) => {
     expect(isolationViolations(fakeApp(files)).length).toBeGreaterThan(0);
