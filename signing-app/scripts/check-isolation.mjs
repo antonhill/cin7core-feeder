@@ -53,7 +53,24 @@ export function isolationViolations(root) {
   return v;
 }
 
+
+// Deployment-target guard (owner directive 2026-12-04). This app must only ever be built as a Vercel Preview.
+// Vercel assigns a project's FIRST CLI deployment to production even with `--target preview` (the CLI sends
+// no target for preview), and the project's deployment policy did not stop it. So any build on Vercel whose
+// VERCEL_ENV is not "preview" (production, a custom environment, or a missing value) fails here and is never
+// served. Local and CI builds (VERCEL unset) are unaffected. The platform control is the project's firewall
+// rule denying all production traffic; this is the in-repo second layer.
+export function deployTargetViolation(env) {
+  if (env.VERCEL !== "1") return null;
+  return env.VERCEL_ENV === "preview" ? null : `refusing to build for VERCEL_ENV=${JSON.stringify(env.VERCEL_ENV ?? null)}: Preview only`;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const target = deployTargetViolation(process.env);
+  if (target) {
+    console.error("signing-app deployment-target guard FAILED: " + target);
+    process.exit(1);
+  }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const v = isolationViolations(root);
   if (v.length) {
