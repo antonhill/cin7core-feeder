@@ -8,6 +8,12 @@ export const EMBED_ELEMENT = "docuseal-form";
 export const SCRIPT_ORIGINS = ["https://cdn.docuseal.com"] as const;
 /** Pinned to the pilot account's region (DOCUSEAL_API_BASE = api.docuseal.com). */
 export const APP_ORIGINS = ["https://docuseal.com"] as const;
+/**
+ * O7, observed on the live sandbox run (2026-12-04): the embed renders each document page as an
+ * <img> served from DocuSeal's file bucket on this exact host. Without it the pages loaded with
+ * zero width and the signer saw a blank document. Images only: no script, connect or frame access.
+ */
+export const PAGE_IMAGE_ORIGINS = ["https://docuseal.s3.amazonaws.com"] as const;
 
 /**
  * The element's attributes are built HERE, never copied from the descriptor (§9.3, T12): data-src
@@ -34,7 +40,7 @@ export function buildCsp(nonce: string): string {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${script}`,
     // Inline styles: the vendor web component and the colour-token header. No script capability.
     `style-src 'self' 'unsafe-inline' ${script}`,
-    `img-src 'self' data: blob: ${script} ${app}`,
+    `img-src 'self' data: blob: ${script} ${app} ${PAGE_IMAGE_ORIGINS.join(" ")}`,
     `font-src 'self' data: ${script}`,
     `connect-src 'self' ${script} ${app}`,
     `frame-src ${app}`,
