@@ -59,6 +59,7 @@
     "src/app/templates/actions.ts",
     "src/app/warehouse-performance/actions.ts",
     "src/cin7/rate-limit.ts",
+    "src/esign/internal/server.ts",
     "src/esign/send/access.ts",
     "src/esign/send/server.ts",
     "src/lib/authorization.ts",

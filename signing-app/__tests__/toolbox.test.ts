@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { createHmac, createHash } from "node:crypto";
+import { clientIpFrom, resolveForPage, toPageModel, RESOLVE_PATH } from "../lib/toolbox";
+import { REQ_HEADERS, RESP_HEADERS, requestSigningString } from "../lib/protocol";
+
+const key = Buffer.alloc(32, 9);
+const env = { toolboxOrigin: "https://toolbox.example.test", keyId: "k1", key };
+const TOKEN = "T".repeat(43);
+const NOW = 1_796_000_000;
+
+const goodOk = {
+  ok: true,
+  branding: { orgName: "Fictitious Trading", primary: "#112233", primaryText: "#FFFFFF" },
+  embed: {
+    scriptSrc: "https://cdn.docuseal.com/js/form.js",
+    element: "docuseal-form",
+    attributes: { "data-src": "https://docuseal.com/s/AbCdEf123456", "data-custom-css": ":root{--x:#112233}", "data-with-title": "false" },
+    cspOrigins: { script: [], connect: [], img: [], frame: [], style: [] },
+  },
+  expiresAt: "2026-12-11T10:00:00.000Z",
+};
+
+/** A fake Toolbox: checks the request is correctly signed, answers with `json`, signed as told. */
+function fakeToolbox(json: unknown, opts: { sign?: "ok" | "none" | "otherNonce" | "stale"; status?: number; throws?: boolean } = {}) {
+  const seen: { url: string; init: RequestInit }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    seen.push({ url, init });
+    if (opts.throws) throw new TypeError("redirect mode is set to error");
+    const h = new Headers(init.headers as Record<string, string>);
+    const body = init.body as Buffer;
+    const expected = createHmac("sha256", key).update(requestSigningString("POST", RESOLVE_PATH, h.get(REQ_HEADERS.timestamp)!, h.get(REQ_HEADERS.nonce)!, body)).digest("hex");
+    if (expected !== h.get(REQ_HEADERS.signature)) return new Response(null, { status: 401 });
+    const out = Buffer.from(JSON.stringify(json));
+    const nonce = opts.sign === "otherNonce" ? "e".repeat(32) : h.get(REQ_HEADERS.nonce)!;
+    const ts = String(opts.sign === "stale" ? NOW - 120 : NOW);
+    const sig = createHmac("sha256", key).update(`esign-resp-v1\n${nonce}\n${ts}\n${createHash("sha256").update(out).digest("hex")}`).digest("hex");
+    const headers: Record<string, string> = opts.sign === "none" ? {} : { [RESP_HEADERS.timestamp]: ts, [RESP_HEADERS.signature]: sig };
+    return new Response(out, { status: opts.status ?? 200, headers });
+  }) as unknown as typeof fetch;
+  return { f, seen };
+}
+
+const run = (fake: ReturnType<typeof fakeToolbox>, token = TOKEN) => resolveForPage(token, "203.0.113.9", "ua", { env, fetchImpl: fake.f, nowSeconds: () => NOW });
+
+describe("resolveForPage", () => {
+  it("signs the request, posts only token/IP/UA to the one configured path with no redirects, and renders a verified embed", async () => {
+    const t = fakeToolbox(goodOk);
+    const m = await run(t);
+    expect(m).toMatchObject({ kind: "sign", orgName: "Fictitious Trading", element: "docuseal-form" });
+    expect(t.seen[0].url).toBe("https://toolbox.example.test/api/esign/internal/resolve");
+    expect(t.seen[0].init.redirect).toBe("error");
+    expect(JSON.parse(String(t.seen[0].init.body))).toEqual({ token: TOKEN, clientIp: "203.0.113.9", userAgent: "ua" });
+  });
+
+  it.each([
+    ["an unsigned response", { sign: "none" as const }],
+    ["a response signed for another request", { sign: "otherNonce" as const }],
+    ["a stale response", { sign: "stale" as const }],
+  ])("refuses %s", async (_l, opts) => {
+    expect(await run(fakeToolbox(goodOk, opts))).toEqual({ kind: "unavailable" });
+  });
+
+  it("Toolbox unreachable (network, timeout, redirect) or 5xx -> try again; 4xx -> unavailable", async () => {
+    expect(await run(fakeToolbox(goodOk, { throws: true }))).toEqual({ kind: "retry_later" });
+    expect(await run(fakeToolbox(goodOk, { status: 503 }))).toEqual({ kind: "retry_later" });
+    expect(await run(fakeToolbox(goodOk, { status: 401 }))).toEqual({ kind: "unavailable" });
+  });
+
+  it("never sends a token that cannot be ours, and refuses with no configuration", async () => {
+    const t = fakeToolbox(goodOk);
+    expect(await run(t, "short")).toEqual({ kind: "unavailable" });
+    expect(await run(t, "x".repeat(42) + "/")).toEqual({ kind: "unavailable" });
+    expect(t.seen).toHaveLength(0);
+    expect(await resolveForPage(TOKEN, "ip", "ua", { env: null })).toEqual({ kind: "unavailable" });
+  });
+
+  it("passes the two valid-token refusals through", async () => {
+    expect(await run(fakeToolbox({ ok: false, code: "quote_changed" }))).toEqual({ kind: "quote_changed" });
+    expect(await run(fakeToolbox({ ok: false, code: "retry_later" }))).toEqual({ kind: "retry_later" });
+    expect(await run(fakeToolbox({ ok: false, code: "anything else" }))).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("toPageModel: a descriptor can never widen what the page renders", () => {
+  const withEmbed = (e: object) => ({ ...goodOk, embed: { ...goodOk.embed, ...e } });
+  it.each([
+    ["another script", withEmbed({ scriptSrc: "https://evil.example/x.js" })],
+    ["another element", withEmbed({ element: "script" })],
+    ["an unknown attribute", withEmbed({ attributes: { ...goodOk.embed.attributes, onload: "alert(1)" } })],
+    ["a data-src on another origin", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-src": "https://evil.example/s/AbCdEf123456" } })],
+    ["a data-src with a query", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-src": "https://docuseal.com/s/AbCdEf123456?x=1" } })],
+    ["a non-colour token", { ...goodOk, branding: { ...goodOk.branding, primary: "red;}" } }],
+    ["an over-long org name", { ...goodOk, branding: { ...goodOk.branding, orgName: "x".repeat(121) } }],
+    ["a bad expiry", { ...goodOk, expiresAt: "soon" }],
+  ])("refuses %s", (_l, json) => {
+    expect(toPageModel(json)).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("clientIpFrom", () => {
+  it("prefers x-real-ip, else the first x-forwarded-for hop", () => {
+    expect(clientIpFrom(new Headers({ "x-real-ip": "198.51.100.1", "x-forwarded-for": "1.1.1.1" }))).toBe("198.51.100.1");
+    expect(clientIpFrom(new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1" }))).toBe("203.0.113.5");
+    expect(clientIpFrom(new Headers())).toBe("unknown");
+  });
+});

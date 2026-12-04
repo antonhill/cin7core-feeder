@@ -1,0 +1,43 @@
+// What this app will render and allow (design record §9.2a SA-1; O7). The CSP is built from these
+// constants and every embed descriptor from Toolbox is checked against them, so a descriptor can
+// never widen the page's policy. PROVISIONAL until O7: the origins are the Phase 0 set
+// (cdn.docuseal.com script, docuseal.com/.eu app); the live sandbox run records what the
+// component actually loads and this file is amended from that observation, not assumed.
+export const EMBED_SCRIPT_SRC = "https://cdn.docuseal.com/js/form.js";
+export const EMBED_ELEMENT = "docuseal-form";
+export const SCRIPT_ORIGINS = ["https://cdn.docuseal.com"] as const;
+export const APP_ORIGINS = ["https://docuseal.com", "https://docuseal.eu"] as const;
+/** Attributes the element may carry; anything else in a descriptor is refused. */
+export const EMBED_ATTRIBUTES = new Set(["data-src", "data-custom-css", "data-with-title", "data-email", "data-logo", "data-language"]);
+
+export function buildCsp(nonce: string): string {
+  const app = APP_ORIGINS.join(" ");
+  const script = SCRIPT_ORIGINS.join(" ");
+  return [
+    "default-src 'none'",
+    // Nonce + strict-dynamic: Next's own scripts and the nonced vendor loader only; anything the
+    // loader adds inherits trust (no 'unsafe-inline' for scripts on this origin).
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${script}`,
+    // Inline styles: the vendor web component and the colour-token header. No script capability.
+    `style-src 'self' 'unsafe-inline' ${script}`,
+    `img-src 'self' data: blob: ${script} ${app}`,
+    `font-src 'self' data: ${script}`,
+    `connect-src 'self' ${script} ${app}`,
+    `frame-src ${app}`,
+    `form-action ${app}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "upgrade-insecure-requests",
+  ].join("; ");
+}
+
+/** True for a signing URL on an allowed app origin, path /s/<slug>, no credentials or query. */
+export function allowedEmbedSrc(src: string): boolean {
+  try {
+    const u = new URL(src);
+    return (APP_ORIGINS as readonly string[]).includes(u.origin) && /^\/s\/[A-Za-z0-9_-]{8,64}$/.test(u.pathname) && !u.search && !u.hash && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
