@@ -6,7 +6,7 @@ import "server-only";
 //
 // Fail-closed rules (§6):
 //   * Terminal states never change. A provider completion for a terminal request other than
-//     `accepted` only sets late_completion_flag.
+//     `accepted` only sets late_completion_flag, and its signed evidence is copied and retained (#315).
 //   * `accepted` is reachable only from completed_pending_recheck, only when ALL five acceptance
 //     conditions hold on a provider re-read at that moment.
 //   * A failure to OBTAIN an input (provider read, evidence fetch, bucket write, Cin7 GET) is
@@ -129,13 +129,9 @@ export async function applyProviderState(deps: LifecycleDeps, req: LifecycleRequ
 
   if (TERMINAL.has(req.state)) {
     // Late = the provider completed a request that went terminal WITHOUT ever reaching
-    // completed_pending_recheck (e.g. superseded, expired). A completion that was evaluated and
-    // rejected (rejected_api_completion, needs_review from the re-check) is not late.
-    if (snap.status === "completed" && req.state !== "accepted" && !req.lateCompletionFlag && req.completedAt === null) {
-      await deps.repo.flagLate(req.id);
-      deps.log("late_completion", { requestId: req.id, state: req.state });
-      return { result: "late_flagged" };
-    }
+    // completed_pending_recheck (e.g. superseded, expired, cancelled). A completion that was
+    // evaluated and rejected (rejected_api_completion, needs_review from the re-check) is not late.
+    if (snap.status === "completed" && req.state !== "accepted" && req.completedAt === null) return retainLateCompletion(deps, req, snap);
     return unchanged("terminal");
   }
 
@@ -168,6 +164,49 @@ export async function applyProviderState(deps: LifecycleDeps, req: LifecycleRequ
       return evaluateAcceptance(deps, current, snap);
     }
   }
+}
+
+/**
+ * A late completion is NEVER accepted, but its signed evidence is never lost either (#315): the
+ * request is flagged first, then the signed PDF and audit log are copied into the private bucket
+ * (insert-only rows, retention hold) while the provider still serves them. Copying is idempotent,
+ * so a re-delivery or a repeated cancel only confirms what is stored. A transient failure to
+ * obtain or store the evidence is a retry (the webhook answers 503 and the provider re-delivers).
+ * Evidence is copied only for an envelope whose echoed tenancy names this org and request.
+ */
+async function retainLateCompletion(deps: LifecycleDeps, req: LifecycleRequest, snap: EnvelopeSnapshot): Promise<ApplyOutcome> {
+  if (!req.lateCompletionFlag) {
+    await deps.repo.flagLate(req.id);
+    deps.log("late_completion", { requestId: req.id, state: req.state });
+  }
+  if (!tenancyMatches(req, snap)) {
+    deps.log("security_tenancy_mismatch", { requestId: req.id });
+    return { result: "late_flagged" };
+  }
+  const ref: EnvelopeRef = { provider: deps.provider.id, envelopeId: req.envelopeId as string, signerId: req.signerId as string };
+  let ev: NormalisedEvidence;
+  try {
+    ev = await deps.provider.fetchEvidence(ref);
+  } catch {
+    deps.log("late_evidence_pending", { requestId: req.id, reason: "fetch_failed" });
+    return retry("late_evidence_fetch_failed");
+  }
+  let signed: StoreResult;
+  let audit: StoreResult;
+  try {
+    signed = await deps.repo.storeEvidence(req, "signed_pdf", ev.signedPdf, ev.signedSha256, ev.signatureValid);
+    audit = await deps.repo.storeEvidence(req, "audit_log", ev.auditLog, deps.sha256(ev.auditLog), null);
+  } catch {
+    deps.log("late_evidence_pending", { requestId: req.id, reason: "store_failed" });
+    return retry("late_evidence_store_failed");
+  }
+  // Definite outcomes are not retried; they are logged for the operator (never silently dropped).
+  if (signed === "unstorable" || audit === "unstorable" || signed === "exists_different" || audit === "exists_different") {
+    deps.log("late_evidence_problem", { requestId: req.id, signed, audit });
+  } else {
+    deps.log("late_evidence_retained", { requestId: req.id, signed, audit });
+  }
+  return { result: "late_flagged" };
 }
 
 /**

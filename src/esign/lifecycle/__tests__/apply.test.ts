@@ -223,11 +223,15 @@ describe("other provider states", () => {
 });
 
 describe("terminal states never change (§6 late events)", () => {
-  it.each(["declined", "expired", "archived", "superseded", "send_failed", "needs_review"])("completion for a %s request that never reached the re-check only sets the late flag", async (state) => {
+  it.each(["declined", "expired", "archived", "superseded", "send_failed", "needs_review"])("completion for a %s request that never reached the re-check: flagged late, never accepted, evidence retained (#315)", async (state) => {
     const h = harness();
     expect(await applyProviderState(h.deps, baseReq({ state }))).toEqual({ result: "late_flagged" });
     expect(casOnly(h.log)).toEqual([]);
-    expect(h.log).toContain("late");
+    expect(h.log.indexOf("late")).toBeLessThan(h.log.indexOf("evidence"));
+    expect(h.log).toContain("store:signed_pdf");
+    expect(h.log).toContain("store:audit_log");
+    expect(h.log).toContain("log:late_evidence_retained");
+    expect(h.log).not.toContain("cin7");
   });
 
   it.each(["rejected_api_completion", "needs_review"])("a %s request whose completion WAS evaluated is not flagged late", async (state) => {
@@ -240,18 +244,44 @@ describe("terminal states never change (§6 late events)", () => {
     expect(await applyProviderState(harness({ readThrows: k }).deps, baseReq({ state: "superseded" }))).toEqual({ result: "unchanged", reason: "terminal" });
   });
 
-  it("accepted is never flagged; an already-flagged request is not flagged again; non-completion events move nothing", async () => {
+  it("accepted is never flagged; non-completion events move nothing", async () => {
     const acc = harness();
     expect(await applyProviderState(acc.deps, baseReq({ state: "accepted" }))).toEqual({ result: "unchanged", reason: "terminal" });
-    expect(await applyProviderState(harness().deps, baseReq({ state: "declined", lateCompletionFlag: true }))).toEqual({ result: "unchanged", reason: "terminal" });
+    expect(acc.log).not.toContain("evidence");
     expect(await applyProviderState(harness({ snap: { status: "viewed" } }).deps, baseReq({ state: "superseded" }))).toEqual({ result: "unchanged", reason: "terminal" });
   });
 
-  it("a terminal request is never re-checked against Cin7 or the evidence", async () => {
+  it("an already-flagged request is not flagged again, but its evidence copy is (idempotently) confirmed", async () => {
+    const h = harness({ store: "exists_same" });
+    expect(await applyProviderState(h.deps, baseReq({ state: "archived", lateCompletionFlag: true }))).toEqual({ result: "late_flagged" });
+    expect(h.log).not.toContain("late");
+    expect(h.log).toContain("store:signed_pdf");
+  });
+
+  it("evidence that cannot be fetched yet is a retry AFTER the flag is set (the webhook re-delivers)", async () => {
+    const h = harness({ evidenceThrows: true });
+    expect(await applyProviderState(h.deps, baseReq({ state: "archived" }))).toEqual({ result: "retry", reason: "late_evidence_fetch_failed" });
+    expect(h.log).toContain("late");
+  });
+
+  it("a storage failure is a retry; definite storage problems are logged, not looped", async () => {
+    expect(await applyProviderState(harness({ store: "throws" }).deps, baseReq({ state: "archived" }))).toEqual({ result: "retry", reason: "late_evidence_store_failed" });
+    const h = harness({ store: "exists_different" });
+    expect(await applyProviderState(h.deps, baseReq({ state: "archived" }))).toEqual({ result: "late_flagged" });
+    expect(h.log).toContain("log:late_evidence_problem");
+  });
+
+  it("evidence is never copied from an envelope whose echoed tenancy is not this request", async () => {
+    const h = harness({ snap: { metadata: { org_id: ORG, request_id: "55555555-5555-4555-8555-555555555555" } } });
+    expect(await applyProviderState(h.deps, baseReq({ state: "archived" }))).toEqual({ result: "late_flagged" });
+    expect(h.log).not.toContain("evidence");
+    expect(h.log).toContain("log:security_tenancy_mismatch");
+  });
+
+  it("a terminal request is never re-checked against Cin7", async () => {
     const h = harness();
     await applyProviderState(h.deps, baseReq({ state: "superseded" }));
     expect(h.log).not.toContain("cin7");
-    expect(h.log).not.toContain("evidence");
   });
 });
 
