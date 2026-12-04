@@ -268,3 +268,22 @@ Prices are from vendor pages read on 2026-12-04. **CONFIRMED** means stated by t
 - Vercel and Supabase: dashboard support on Pro.
 - Record incidents in the repo's incident log; for a security incident, follow the existing incident-record practice.
 
+
+## 7. Mandatory pre-activation checks (owner directive 2026-12-04)
+
+E-sign stays **disabled in production** (no `ESIGN_*` or DocuSeal variables exist there; `main` has no e-sign code) until separate written activation approval. Held until final approval: #318 and 0132; 0131, 0133 and the e-sign stack #305–#314 and #320. DocuSeal procurement is on hold until live OTP, the DPA and data residency are confirmed. Seven-year retention (0133) is provisional pending legal review.
+
+Activation may be approved only when **every** check below has passed in production. Each needs recorded evidence: screenshot, log line or run URL.
+
+| # | Check | Pass criterion |
+|---|---|---|
+| M1 | Log drain delivers | A test event from the production Toolbox appears in the alerting service within 5 minutes |
+| M2 | P1 alert reaches people | A forged webhook to the production route (expect 401) raises the `webhook_rejected` alert. Primary and backup both receive email and push. Acknowledged within 1 business hour |
+| M3 | Scheduler alert | `esign-reconcile` run green with counts. A deliberately wrong key in a manual run fails, and GitHub's failure email reaches both |
+| M4 | Heartbeat | Disable the scheduler for 35 minutes; the "no successful reconcile in 30 minutes" alert fires; re-enable |
+| B1 | Backup copies | After the first internal live signing, `esign-evidence-backup` copies the 3 objects; the manifest lists them |
+| B2 | Object Lock holds | Deleting or overwriting a backed-up object in S3 is refused (compliance mode) |
+| B3 | Restore drill | Download from S3; `shasum -a 256 -c` passes; the signed PDF verifies with the PDF-signature checker; hashes equal `esign_documents` |
+| B4 | Integrity alert | Backup run against a deliberately mismatched test row (on a Supabase branch, not production) exits 4 and alerts |
+| B5 | PITR (if purchased) | Restore to a branch at a time after the first evidence row; counts match |
+| D1 | DocuSeal live account | EU account; DPA signed; email OTP proven on one internal live submission (the acceptance re-check records `email_otp` passed) |
