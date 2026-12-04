@@ -82,6 +82,14 @@ describe("cancelRequest", () => {
     expect(steps.slice(steps.indexOf("archive"))).toEqual(["archive", "read", "log:cancel_completed_during_archive", "apply", "log:cancelled"]);
   });
 
+  it("review S1: a repeat cancel of an already-archived envelope that shows a completion hands it to the engine (evidence copy)", async () => {
+    const h = harness({ row: req("archived"), snapshot: snap({ status: "completed", archived: true, completedAt: "2026-12-04T10:00:00Z" }) });
+    expect(await cancelRequest(h.deps, input)).toEqual({ status: "already_cancelled", providerArchived: true });
+    expect(h.log).toContain("log:cancel_completed_during_archive");
+    expect(h.log).toContain("apply");
+    expect(h.log).not.toContain("archive");
+  });
+
   it("#315: a failed post-archive read does not undo the cancel (the completion webhook still runs the engine)", async () => {
     const h = harness({ snapshots: [snap(), snap(), new ProviderError("ambiguous", "timeout")] });
     expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: true });
