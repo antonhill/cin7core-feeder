@@ -64,9 +64,14 @@ describe("requireEsignAccess", () => {
     await expect(requireEsignAccess("read", ON)).rejects.toThrow(ESIGN_UNAVAILABLE);
   });
 
-  it("read: member + opt-in; no admin or plan check", async () => {
+  it("read: member -> opt-in -> owner/admin; no plan check (review S3)", async () => {
     await expect(requireEsignAccess("read", ON)).resolves.toMatchObject({ orgId: "org-1" });
-    expect(calls).toEqual(["member", "settings:esign_org_settings:org-1"]);
+    expect(calls).toEqual(["member", "settings:esign_org_settings:org-1", "admin"]);
+  });
+
+  it("read: a plain member is refused with the generic message (review S3)", async () => {
+    state.admin = false;
+    await expect(requireEsignAccess("read", ON)).rejects.toThrow(ESIGN_UNAVAILABLE);
   });
 
   it("write: member -> opt-in -> owner/admin -> plan", async () => {

@@ -517,7 +517,7 @@ function columnAt(cols: Column[], cx: number): number {
 /** Column headings under which a line's own all-digit SKU may be printed (see rowFitsItem). */
 const IDENT_COLUMN = /^(?:sku|code|item|item\s+code|product|product\s+code|stock\s+code|description|desc\.?)$/i;
 
-function rowFitsItem(r: ParsedRow, it: Item, header: Header | null, wrapped: string | null = null): boolean {
+function rowFitsItem(r: ParsedRow, it: Item, header: Header | null, identByWrap = false): boolean {
   // An all-digit SKU (e.g. "2222", common in real Cin7 data) parses as a number. With cell
   // positions it is treated as the line's identifier ONLY when it equals this line's own Cin7 SKU
   // exactly AND sits in a column with no numeric role (the SKU/description column); every amount
@@ -532,11 +532,9 @@ function rowFitsItem(r: ParsedRow, it: Item, header: Header | null, wrapped: str
   };
   const skuCells = r.cells.filter(skuCandidate);
   const skuCell = (c: Cell) => skuCells.length === 1 && skuCells[0] === c;
-  // `wrapped`: the identifier-column text of this row joined with its continuation lines (a long
-  // name that the template wrapped over several baselines); see wrappedIdentText. It is used ONLY to
-  // find the line's name: every number must still sit on THIS row, in its role column.
-  const identText = [...r.text, ...r.cells.filter(skuCell).map((c) => c.text), ...(wrapped ? [wrapped] : [])];
-  if (!it.ident.some((id) => cellContainsPhrase(identText, id))) return false;
+  const identText = [...r.text, ...r.cells.filter(skuCell).map((c) => c.text)];
+  // identByWrap: the caller already proved this row's name EXACTLY from its wrapped lines (wrapMatch).
+  if (!identByWrap && !it.ident.some((id) => cellContainsPhrase(identText, id))) return false;
   // Digits in text cells must be part of the SKU or name, except a pack size in a positioned UOM column
   // (real Cin7/Aspose templates print e.g. "Pack of 10" there). UOM text is not validated against Cin7.
   const inUom = (c: Cell) => !!header?.positioned && c.cx !== null && header.columns[columnAt(header.columns, c.cx)].uom && UOM_CELL.test(c.text);
@@ -607,28 +605,39 @@ const WRAP_MAX_GAP = 16;
 const WRAP_MAX_LINES = 3;
 
 /**
- * A long product name that the quote template wrapped onto further baselines (found testing real
- * Cin7 prints, 2026-12-04). Continuation lines are text-only rows directly above and/or below the
- * row, on the same page, each within WRAP_MAX_GAP of its neighbour, below the header, not summary
- * rows, whose every cell sits in a positioned column with no numeric role and no UOM role. Returns
- * the identifier-column text in reading order, or null when there is no continuation.
+ * A long product name that the quote template wrapped onto further baselines (Cin7 prints do this).
+ * Only when a row cannot be identified on its own: the row's identifier-column text plus SOME of its
+ * continuation lines, in reading order, must equal the line's Cin7 name (or a charge's description)
+ * EXACTLY. Continuation lines are text-only rows directly above/below, same page, within
+ * WRAP_MAX_GAP per step, below the header, not summary rows, every cell under an identifier
+ * heading (SKU / Code / Item / Product / Description), and not already claimed by another item.
+ * Returns the continuation row indices used, or null. Independent review (W1): a row that prints
+ * another product's name, or two items sharing one continuation, must never pass.
  */
-function wrappedIdentText(i: number, rows: ParsedRow[], lines: string[], aligned: RowLayout[] | null, header: Header | null, skip: Set<number>, isSummaryRow: (line: string) => boolean): string | null {
+function wrapMatch(i: number, it: Item, rows: ParsedRow[], lines: string[], aligned: RowLayout[] | null, header: Header | null, skip: Set<number>, claimed: Set<number>, isSummaryRow: (line: string) => boolean): number[] | null {
   if (!aligned || !header?.positioned) return null;
-  const textCol = (c: Cell) => {
-    if (c.num !== null || c.cx === null) return false;
-    const col = header.columns[columnAt(header.columns, c.cx)];
-    return col.role === null && !col.uom;
-  };
+  const identCol = (c: Cell) => c.cx !== null && IDENT_COLUMN.test(header.columns[columnAt(header.columns, c.cx)].label.replace(/\s+/g, " ").trim());
   const continuation = (j: number, from: number) =>
-    j > header.index && j < rows.length && !skip.has(j) && !isSummaryRow(lines[j]) && aligned[j].page === aligned[from].page &&
-    Math.abs(aligned[j].y - aligned[from].y) <= WRAP_MAX_GAP && rows[j].cells.length > 0 && rows[j].cells.every(textCol);
-  const above: string[] = [];
-  for (let j = i - 1, from = i; above.length < WRAP_MAX_LINES && continuation(j, from); from = j, j--) above.unshift(rows[j].cells.map((c) => c.text).join(" "));
-  const below: string[] = [];
-  for (let j = i + 1, from = i; below.length < WRAP_MAX_LINES && continuation(j, from); from = j, j++) below.push(rows[j].cells.map((c) => c.text).join(" "));
-  if (above.length === 0 && below.length === 0) return null;
-  return [...above, rows[i].cells.filter(textCol).map((c) => c.text).join(" "), ...below].filter((x) => x !== "").join(" ");
+    j > header.index && j < rows.length && !skip.has(j) && !claimed.has(j) && !isSummaryRow(lines[j]) && aligned[j].page === aligned[from].page &&
+    Math.abs(aligned[j].y - aligned[from].y) <= WRAP_MAX_GAP && rows[j].cells.length > 0 && rows[j].cells.every((c) => c.num === null && identCol(c));
+  const above: number[] = [];
+  for (let j = i - 1, from = i; above.length < WRAP_MAX_LINES && continuation(j, from); from = j, j--) above.push(j);
+  const below: number[] = [];
+  for (let j = i + 1, from = i; below.length < WRAP_MAX_LINES && continuation(j, from); from = j, j++) below.push(j);
+  if (!above.length && !below.length) return null;
+  // The row's own identifier text, minus a cell that is exactly this line's SKU (its own column).
+  const own = rows[i].cells.filter((c) => c.num === null && identCol(c) && (it.sku === null || flat(c.text) !== flat(it.sku))).map((c) => c.text);
+  const names = it.ident.filter((id) => it.sku === null || flat(id) !== flat(it.sku)).map(flat);
+  const textOf = (j: number) => rows[j].cells.filter((c) => it.sku === null || flat(c.text) !== flat(it.sku)).map((c) => c.text).join(" ");
+  for (let a = 0; a <= above.length; a++) {
+    for (let b = 0; b <= below.length; b++) {
+      if (a + b === 0) continue;
+      const used = [...above.slice(0, a).reverse(), ...below.slice(0, b)];
+      const joined = flat([...above.slice(0, a).reverse().map(textOf), ...own, ...below.slice(0, b).map(textOf)].join(" "));
+      if (names.includes(joined)) return used;
+    }
+  }
+  return null;
 }
 
 function matchRows(lines: string[], snapshot: QuoteSnapshot, isSummaryRow: (line: string) => boolean, aligned: RowLayout[] | null, hi: HeaderInfo): RowReport {
@@ -641,11 +650,25 @@ function matchRows(lines: string[], snapshot: QuoteSnapshot, isSummaryRow: (line
   ].map((it, i) => ({ ...it, no: i + 1 }));
   const skip = hi.skip;
   const used = new Set<number>();
+  /** Continuation lines of wrapped names, each owned by exactly one item. */
+  const claimed = new Set<number>();
   let linesOk = headerOk;
   let chargesOk = headerOk;
   if (headerOk) {
     for (const it of items) {
-      const idx = rows.findIndex((r, i) => !skip.has(i) && !used.has(i) && (!header || i > header.index) && rowFitsItem(r, it, header, wrappedIdentText(i, rows, lines, aligned, header, skip, isSummaryRow)));
+      const eligible = (i: number) => !skip.has(i) && !used.has(i) && !claimed.has(i) && (!header || i > header.index);
+      let idx = rows.findIndex((r, i) => eligible(i) && rowFitsItem(r, it, header));
+      if (idx === -1) {
+        // A wrapped long name (wrapMatch): exact name from the row plus continuation lines, amounts on the row.
+        for (let i = 0; i < rows.length && idx === -1; i++) {
+          if (!eligible(i) || rows[i].nums.length === 0) continue;
+          const cont = wrapMatch(i, it, rows, lines, aligned, header, skip, new Set([...claimed, ...used]), isSummaryRow);
+          if (cont && rowFitsItem(rows[i], it, header, true)) {
+            idx = i;
+            for (const j of cont) claimed.add(j);
+          }
+        }
+      }
       if (idx === -1) {
         if (it.kind === "line") linesOk = false;
         else chargesOk = false;

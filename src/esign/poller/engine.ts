@@ -40,6 +40,8 @@ export const POLLER = {
   sweepDays: 7,
   sweepFailedLimit: 12,
   sweepDuplicateLimit: 13,
+  /** #315 backstop: terminal requests re-read per sweep for a late completion with no evidence. */
+  sweepLateLimit: 10,
   /** The sweep (paid provider lookups) runs at most this often per scope. */
   sweepEverySeconds: 15 * 60,
   /** "Reconcile now" at most this often per org. */
@@ -74,6 +76,12 @@ export interface PollerRepo {
   sweepFailed(opts: { orgId: string | null; since: Date; limit: number }): Promise<PollerRequest[]>;
   /** Adopted requests with a recorded 'many' lookup since `since`, most recent first. */
   sweepDuplicates(opts: { orgId: string | null; since: Date; limit: number }): Promise<PollerRequest[]>;
+  /**
+   * #315 backstop: archived/superseded/expired requests with an adopted envelope, terminal since
+   * `since`, never completed in Toolbox, with NO signed evidence stored (a random subset of at most
+   * `limit`). The lifecycle engine re-reads each: a late completion is flagged and its evidence copied.
+   */
+  sweepLate(opts: { orgId: string | null; since: Date; limit: number }): Promise<PollerRequest[]>;
   /** Compare-and-set. Returns false when the row was not in `from`; throws when the 0131 trigger refuses. */
   transition(requestId: string, from: string, to: string): Promise<boolean>;
 }
@@ -121,6 +129,23 @@ async function archiveQuietly(provider: SigningProvider, ref: EnvelopeRef): Prom
     return true;
   } catch {
     return false; // a later run retries
+  }
+}
+
+/**
+ * #315: one read after an archive. A signature that landed just before it (the provider keeps an
+ * archived submission's documents and refuses form completion once archived) is handed to the
+ * engine, which flags it late and copies the evidence. A failed read is left to the webhook and the
+ * late sweep.
+ */
+async function retainIfCompletedDuringArchive(deps: PollerDeps, req: LifecycleRequest, ref: EnvelopeRef, counts: PollerCounts): Promise<void> {
+  try {
+    const after = await deps.provider.getEnvelope(ref);
+    if (after.status !== "completed") return;
+    deps.log("completed_during_archive", { requestId: req.id });
+    if ((await deps.apply(req)).result === "late_flagged") counts.lateFlagged++;
+  } catch {
+    /* the completion webhook and the late sweep retry */
   }
 }
 
@@ -182,7 +207,8 @@ async function processOne(deps: PollerDeps, req: PollerRequest, now: Date, count
       counts.expired++;
       deps.log("expired", { requestId: req.id });
       if (req.envelopeId && req.signerId && req.provider === deps.provider.id) {
-        await archiveQuietly(deps.provider, { provider: deps.provider.id, envelopeId: req.envelopeId, signerId: req.signerId });
+        const ref = { provider: deps.provider.id, envelopeId: req.envelopeId, signerId: req.signerId };
+        if (await archiveQuietly(deps.provider, ref)) await retainIfCompletedDuringArchive(deps, { ...req, state: "expired" }, ref, counts);
       }
     }
     return;
@@ -252,21 +278,48 @@ async function sweep(deps: PollerDeps, orgId: string | null, now: Date, counts: 
       counts.budgetExhausted = true;
       return;
     }
-    let matches;
+    await archiveOrphans(deps, req, counts);
+  }
+  // #315 backstop: a late completion whose single webhook was lost still has its evidence copied.
+  let late: PollerRequest[];
+  try {
+    late = await deps.repo.sweepLate({ orgId, since, limit: POLLER.sweepLateLimit });
+  } catch {
+    counts.errors++;
+    return;
+  }
+  for (const req of late) {
+    if (overBudget()) {
+      counts.budgetExhausted = true;
+      return;
+    }
     try {
-      matches = await deps.provider.findByExternalId(req.id);
+      const out = await deps.apply(req);
+      if (out.result === "late_flagged") {
+        counts.lateFlagged++;
+        deps.log("late_sweep_retained", { requestId: req.id });
+      }
     } catch {
       counts.errors++;
-      continue;
     }
-    for (const m of matches) {
-      const ours = m.externalId === req.id && m.metadata.request_id === req.id && m.metadata.org_id === req.orgId;
-      const adopted = req.envelopeId !== null && m.ref.envelopeId === req.envelopeId;
-      if (!ours || adopted || m.archived) continue;
-      if (await archiveQuietly(deps.provider, m.ref)) {
-        counts.archivedOrphans++;
-        deps.log("orphan_archived", { requestId: req.id });
-      }
+  }
+}
+
+async function archiveOrphans(deps: PollerDeps, req: PollerRequest, counts: PollerCounts): Promise<void> {
+  let matches;
+  try {
+    matches = await deps.provider.findByExternalId(req.id);
+  } catch {
+    counts.errors++;
+    return;
+  }
+  for (const m of matches) {
+    const ours = m.externalId === req.id && m.metadata.request_id === req.id && m.metadata.org_id === req.orgId;
+    const adopted = req.envelopeId !== null && m.ref.envelopeId === req.envelopeId;
+    if (!ours || adopted || m.archived) continue;
+    if (await archiveQuietly(deps.provider, m.ref)) {
+      counts.archivedOrphans++;
+      deps.log("orphan_archived", { requestId: req.id });
     }
   }
 }

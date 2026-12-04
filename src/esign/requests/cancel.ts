@@ -52,7 +52,19 @@ async function archiveIfStillOpen(deps: CancelDeps, req: LifecycleRequest, ref: 
   } catch {
     return false;
   }
-  if (snap.archived) return true;
+  if (snap.archived) {
+    // Review S1: a repeat cancel after a failed post-archive read must still catch a completion
+    // that raced the archive (the provider keeps the archived submission's evidence).
+    if (snap.status === "completed") {
+      deps.log("cancel_completed_during_archive", { requestId: req.id });
+      try {
+        await deps.apply({ ...req, state: "archived" });
+      } catch {
+        /* the completion webhook and the poller's late sweep retry */
+      }
+    }
+    return true;
+  }
   if (!tenancyMatches(req, snap)) {
     deps.log("cancel_archive_skipped", { requestId: req.id, reason: "tenancy" });
     return false;
