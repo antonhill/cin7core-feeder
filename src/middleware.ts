@@ -256,7 +256,14 @@ export async function middleware(request: NextRequest) {
   // silently discard the org name they typed and reuse their existing
   // membership instead — confusing either way. You can't have two accounts
   // in one session; sign out first to genuinely start a second trial.
-  if (userId && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup"))) {
+  //
+  // Page visits only (GET/HEAD). /signup's own Server Action (createSelfServeOrgAction) POSTs
+  // back to /signup immediately AFTER verifyOtp has signed the new user in; redirecting that
+  // POST to / meant the organisation was never created and the page hung on "Verifying…"
+  // ("An unexpected response was received from the server"). Seen live on the e-sign sandbox
+  // Preview, 2026-12-04.
+  const isPageVisit = request.method === "GET" || request.method === "HEAD";
+  if (userId && isPageVisit && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup"))) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     return NextResponse.redirect(homeUrl);
