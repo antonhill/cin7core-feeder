@@ -4,6 +4,10 @@ import { createSessionClient } from "@/supabase/server-session";
 import { SendForm } from "./send-form";
 import { ReconcileButton } from "./reconcile-button";
 
+// The "Reconcile now" action runs here: one poller batch is time-budgeted to ~200 s, under the
+// 360 s lease (src/esign/poller/engine.ts).
+export const maxDuration = 300;
+
 // Sandbox-pilot send form (design record §5.1). Deliberately not in MODULES, the tour or any nav:
 // e-sign is hidden by default (§7). Anyone who fails the write gate gets a plain 404, so the page
 // does not reveal that e-sign exists. The full Toolbox UI is PR8.

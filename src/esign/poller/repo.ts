@@ -1,9 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
 import { LIFECYCLE_COLUMNS, toRequest, type LifecycleRow } from "@/esign/lifecycle/repo";
 import type { PollerRepo, PollerRequest } from "@/esign/poller/engine";
 
-const NON_TERMINAL = ["claimed", "create_unconfirmed", "sent", "viewed", "completed_pending_recheck"];
 const COLS = `${LIFECYCLE_COLUMNS}, created_at`;
 const fail = (what: string, code?: string): never => {
   throw new Error(`esign poller ${what} failed: ${code ?? "unknown"}`);
@@ -26,29 +26,60 @@ export function supabasePollerRepo(db: SupabaseClient): PollerRepo {
       const { error } = await db.rpc("esign_cleanup_expired", { p_limit: 500 });
       if (error) fail("cleanup", error.code);
     },
-    async candidates({ orgId, olderThan, limit }) {
-      let q = db.from("esign_requests").select(COLS).in("state", NON_TERMINAL).lt("updated_at", olderThan.toISOString()).order("updated_at", { ascending: true }).limit(limit);
+    async cooldown(subject, windowSeconds) {
+      // Domain-separated, hashed subject in the 0131 counter table (scope 'key'); max 1 per window.
+      const hash = createHash("sha256").update(`esign-poller-v1:${subject}`).digest("hex");
+      const { data, error } = await db.rpc("esign_rate_limit_hit", { p_scope: "key", p_subject_hash: hash, p_window_seconds: windowSeconds, p_max: 1 });
+      if (error) fail("cooldown", error.code);
+      return data === true;
+    },
+    async dueForExpiry({ orgId, before, limit }) {
+      let q = db.from("esign_requests").select(COLS).in("state", ["sent", "viewed"]).lte("expires_at", before.toISOString());
       if (orgId) q = q.eq("org_id", orgId);
-      const { data, error } = await q;
-      if (error) fail("candidates", error.code);
+      const { data, error } = await q.order("expires_at", { ascending: true }).limit(limit);
+      if (error) fail("due", error.code);
       return map(data ?? []);
     },
-    async sweepCandidates({ orgId, since, limit }) {
-      let failed = db.from("esign_requests").select(COLS).eq("state", "send_failed").gte("terminal_at", since.toISOString()).order("terminal_at", { ascending: false }).limit(limit);
-      if (orgId) failed = failed.eq("org_id", orgId);
-      let dupes = db.from("esign_create_lookups").select("request_id").eq("outcome", "many").gte("looked_up_at", since.toISOString()).limit(limit);
-      if (orgId) dupes = dupes.eq("org_id", orgId);
-      const [f, d] = await Promise.all([failed, dupes]);
-      if (f.error) fail("sweep send_failed", f.error.code);
+    async inProgress({ orgId, olderThan, limit }) {
+      let q = db.from("esign_requests").select(COLS).in("state", ["claimed", "create_unconfirmed", "completed_pending_recheck"]).lt("updated_at", olderThan.toISOString());
+      if (orgId) q = q.eq("org_id", orgId);
+      const { data, error } = await q.order("updated_at", { ascending: true }).limit(limit);
+      if (error) fail("in progress", error.code);
+      return map(data ?? []);
+    },
+    async waiting({ orgId, olderThan, limit, step }) {
+      // Stable order (created_at, id) and an offset that advances every step, wrapping at the count,
+      // so every waiting request is visited in turn without a schema change.
+      let head = db.from("esign_requests").select("id", { count: "exact", head: true }).in("state", ["sent", "viewed"]).lt("updated_at", olderThan.toISOString());
+      if (orgId) head = head.eq("org_id", orgId);
+      const counted = await head;
+      if (counted.error) fail("waiting count", counted.error.code);
+      const total = counted.count ?? 0;
+      if (total === 0) return [];
+      const offset = total <= limit ? 0 : (step * limit) % total;
+      let q = db.from("esign_requests").select(COLS).in("state", ["sent", "viewed"]).lt("updated_at", olderThan.toISOString());
+      if (orgId) q = q.eq("org_id", orgId);
+      const { data, error } = await q.order("created_at", { ascending: true }).order("id", { ascending: true }).range(offset, offset + limit - 1);
+      if (error) fail("waiting", error.code);
+      return map(data ?? []);
+    },
+    async sweepFailed({ orgId, since, limit }) {
+      let q = db.from("esign_requests").select(COLS).or("state.eq.send_failed,and(state.eq.needs_review,provider_envelope_id.is.null)").gte("terminal_at", since.toISOString());
+      if (orgId) q = q.eq("org_id", orgId);
+      const { data, error } = await q.order("terminal_at", { ascending: false }).limit(limit);
+      if (error) fail("sweep failed", error.code);
+      return map(data ?? []);
+    },
+    async sweepDuplicates({ orgId, since, limit }) {
+      let dq = db.from("esign_create_lookups").select("request_id, looked_up_at").eq("outcome", "many").gte("looked_up_at", since.toISOString());
+      if (orgId) dq = dq.eq("org_id", orgId);
+      const d = await dq.order("looked_up_at", { ascending: false }).limit(limit * 4);
       if (d.error) fail("sweep duplicates", d.error.code);
       const ids = [...new Set(((d.data ?? []) as { request_id: string }[]).map((r) => r.request_id))].slice(0, limit);
-      let adopted: PollerRequest[] = [];
-      if (ids.length) {
-        const a = await db.from("esign_requests").select(COLS).in("id", ids).not("provider_envelope_id", "is", null);
-        if (a.error) fail("sweep adopted", a.error.code);
-        adopted = map(a.data ?? []);
-      }
-      return [...map(f.data ?? []), ...adopted].slice(0, limit);
+      if (!ids.length) return [];
+      const a = await db.from("esign_requests").select(COLS).in("id", ids).not("provider_envelope_id", "is", null);
+      if (a.error) fail("sweep adopted", a.error.code);
+      return map(a.data ?? []);
     },
     async transition(requestId, from, to) {
       const { data, error } = await db.from("esign_requests").update({ state: to }).eq("id", requestId).eq("state", from).select("id");

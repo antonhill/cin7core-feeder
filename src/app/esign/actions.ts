@@ -75,10 +75,11 @@ export async function reconcileOrgNowAction(_prev: { ok: boolean; message: strin
   try {
     const c = await runReconcile(process.env, current.orgId);
     console.info("[esign] reconcile now", { examined: String(c.examined), skipped: c.skipped ?? "-" });
-    if (c.skipped) return { ok: false, message: "A reconciliation is already running. Try again in a few minutes." };
+    // Neutral: never says whether another org's run holds the lease.
+    if (c.skipped) return { ok: false, message: "Reconciliation ran recently. Try again in a few minutes." };
     return {
       ok: true,
-      message: `Checked ${c.examined} open request(s): ${c.transitioned} updated, ${c.expired} expired, ${c.sendFailed} marked send failed, ${c.recheckTimeouts} sent for review, ${c.retries} to retry, ${c.archivedOrphans} orphan envelope(s) archived.`,
+      message: `Checked ${c.examined} open request(s): ${c.transitioned} updated, ${c.expired} expired, ${c.sendFailed} marked send failed, ${c.timeouts} sent for review, ${c.retries} to retry, ${c.archivedOrphans} orphan envelope(s) archived.`,
     };
   } catch (e) {
     unstable_rethrow(e);

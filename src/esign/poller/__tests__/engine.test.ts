@@ -40,19 +40,40 @@ const env = (id: string, reqId: string, over: Partial<EnvelopeSnapshot> = {}): E
   ...over,
 });
 
-function harness(o: { rows?: PollerRequest[]; sweep?: PollerRequest[]; lease?: boolean; outcome?: ApplyOutcome; casRefuses?: string[]; matches?: EnvelopeSnapshot[]; applyThrows?: boolean } = {}) {
+type H = {
+  due?: PollerRequest[];
+  work?: PollerRequest[];
+  waiting?: PollerRequest[];
+  failed?: PollerRequest[];
+  dupes?: PollerRequest[];
+  lease?: boolean;
+  cooldownDenied?: string[];
+  outcome?: ApplyOutcome | ((r: PollerRequest) => ApplyOutcome);
+  casRefuses?: string[];
+  matches?: EnvelopeSnapshot[];
+  applyThrows?: boolean;
+  clockStep?: number;
+};
+
+function harness(o: H = {}) {
   const log: string[] = [];
+  let t = 0;
   const deps: PollerDeps = {
     holder: "h1",
     now: () => NOW,
+    clockMs: () => (t += o.clockStep ?? 0),
     log: (e) => void log.push(`log:${e}`),
     repo: {
       takeLease: async (h, ttl) => (log.push(`lease:${h}:${ttl}`), o.lease ?? true),
       releaseLease: async () => void log.push("release"),
       cleanup: async () => void log.push("cleanup"),
-      candidates: async (q) => (log.push(`candidates:${q.orgId ?? "all"}:${q.limit}`), o.rows ?? []),
-      sweepCandidates: async () => o.sweep ?? [],
-      transition: async (id, from, to) => {
+      cooldown: async (subject) => (log.push(`cooldown:${subject}`), !(o.cooldownDenied ?? []).some((d) => subject.startsWith(d))),
+      dueForExpiry: async (q) => (log.push(`due:${q.orgId ?? "all"}:${q.before.toISOString()}`), o.due ?? []),
+      inProgress: async () => o.work ?? [],
+      waiting: async (q) => (log.push(`waiting:step=${q.step}`), o.waiting ?? []),
+      sweepFailed: async (q) => (log.push(`sweepFailed:${q.limit}`), o.failed ?? []),
+      sweepDuplicates: async (q) => (log.push(`sweepDupes:${q.limit}`), o.dupes ?? []),
+      transition: async (_id, from, to) => {
         log.push(`cas:${from}->${to}`);
         if ((o.casRefuses ?? []).includes(to)) throw new Error("esign_requests: send_failed needs at least 3 empty lookups");
         return true;
@@ -65,93 +86,145 @@ function harness(o: { rows?: PollerRequest[]; sweep?: PollerRequest[]; lease?: b
       findByExternalId: async () => (log.push("find"), o.matches ?? []),
     } as unknown as SigningProvider,
     apply: async (r) => {
-      log.push(`apply:${r.state}`);
+      log.push(`apply:${r.id.slice(-4)}:${r.state}`);
       if (o.applyThrows) throw new Error("x");
-      return o.outcome ?? { result: "unchanged", reason: "pending" };
+      const out = o.outcome ?? { result: "unchanged", reason: "pending" };
+      return typeof out === "function" ? out(r as PollerRequest) : out;
     },
   };
   return { deps, log };
 }
 const cas = (log: string[]) => log.filter((l) => l.startsWith("cas:"));
+const GRACE = POLLER.expiryGraceSeconds * 1000;
 
 describe("poller batch (§5.4)", () => {
-  it("runs under a lease, cleans up, releases the lease even on errors; a busy lease skips the run", async () => {
-    const h = harness({ rows: [req()], applyThrows: true });
+  it("runs under a lease, cleans up, always releases; a busy lease skips the run", async () => {
+    const h = harness({ work: [req({ state: "completed_pending_recheck", completedAt: NOW })], applyThrows: true });
     const c = await runReconcileBatch(h.deps);
     expect(c.errors).toBe(1);
     expect(h.log[0]).toBe(`lease:h1:${POLLER.leaseSeconds}`);
     expect(h.log).toContain("cleanup");
     expect(h.log.at(-1)).toBe("release");
-    const busy = harness({ lease: false, rows: [req()] });
-    expect(await runReconcileBatch(busy.deps)).toMatchObject({ skipped: "lease_busy", examined: 0 });
+    const busy = harness({ lease: false, work: [req()] });
+    expect(await runReconcileBatch(busy.deps)).toMatchObject({ skipped: "busy", examined: 0 });
     expect(busy.log).not.toContain("release");
   });
 
-  it("Toolbox expiry of sent/viewed happens WITHOUT a provider read, then archives the envelope", async () => {
-    for (const state of ["sent", "viewed"]) {
-      const h = harness({ rows: [req({ state, expiresAt: new Date("2026-12-05T11:59:59Z") })] });
-      expect(await runReconcileBatch(h.deps)).toMatchObject({ expired: 1 });
-      expect(cas(h.log)).toEqual([`cas:${state}->expired`]);
-      expect(h.log).toContain("archive:123");
-      expect(h.log.some((l) => l.startsWith("apply"))).toBe(false);
-    }
+  it("B1: unchanged waiting rows can never starve overdue or in-progress work (prioritised queries)", async () => {
+    const waiting = Array.from({ length: 30 }, () => req());
+    const overdue = req({ expiresAt: new Date(NOW.getTime() - GRACE - 1000) });
+    const completed = req({ state: "completed_pending_recheck", completedAt: NOW });
+    const h = harness({ due: [overdue], work: [completed], waiting: waiting.slice(0, POLLER.rotationLimit) });
+    const c = await runReconcileBatch(h.deps);
+    expect(c.expired).toBe(1);
+    expect(h.log).toContain(`apply:${completed.id.slice(-4)}:completed_pending_recheck`);
+    expect(c.examined).toBe(2 + POLLER.rotationLimit);
+    // The expiry query looks for rows overdue by MORE than the grace period.
+    expect(h.log).toContain(`due:all:${new Date(NOW.getTime() - GRACE).toISOString()}`);
   });
 
-  it("a not-yet-expired request goes through the shared lifecycle engine", async () => {
-    const h = harness({ rows: [req()], outcome: { result: "transitioned", from: "sent", to: "viewed" } });
-    expect(await runReconcileBatch(h.deps)).toMatchObject({ transitioned: 1, expired: 0 });
-    expect(h.log).toContain("apply:sent");
+  it("B1: the waiting window rotates every step", async () => {
+    const h = harness();
+    await runReconcileBatch(h.deps);
+    expect(h.log).toContain(`waiting:step=${Math.floor(NOW.getTime() / 1000 / POLLER.rotationStepSeconds)}`);
   });
 
-  it("a stale claim (> create timeout + margin) becomes create_unconfirmed; a fresh one is left alone", async () => {
-    const stale = harness({ rows: [req({ state: "claimed", envelopeId: null, signerId: null, createdAt: new Date(NOW.getTime() - POLLER.staleClaimSeconds * 1000) })] });
+  it("a row returned by two queries is processed once", async () => {
+    const r = req({ state: "completed_pending_recheck", completedAt: NOW });
+    const h = harness({ work: [r], waiting: [r] });
+    expect((await runReconcileBatch(h.deps)).examined).toBe(1);
+  });
+
+  it("S1: expiry (no provider read) only after the grace; inside it the request is re-read first", async () => {
+    const late = harness({ due: [req({ state: "viewed", expiresAt: new Date(NOW.getTime() - GRACE) })] });
+    expect(await runReconcileBatch(late.deps)).toMatchObject({ expired: 1 });
+    expect(cas(late.log)).toEqual(["cas:viewed->expired"]);
+    expect(late.log).toContain("archive:123");
+    expect(late.log.some((l) => l.startsWith("apply"))).toBe(false);
+    const justExpired = harness({ waiting: [req({ expiresAt: new Date(NOW.getTime() - 1000) })] });
+    expect(await runReconcileBatch(justExpired.deps)).toMatchObject({ expired: 0 });
+    expect(justExpired.log.some((l) => l.startsWith("apply"))).toBe(true);
+  });
+
+  it("N4: no archive for a request of another provider", async () => {
+    const h = harness({ due: [req({ provider: "other", expiresAt: new Date(0) })] });
+    await runReconcileBatch(h.deps);
+    expect(h.log.some((l) => l.startsWith("archive"))).toBe(false);
+  });
+
+  it("stale claims become create_unconfirmed; fresh ones are left alone", async () => {
+    const stale = harness({ work: [req({ state: "claimed", envelopeId: null, signerId: null, createdAt: new Date(NOW.getTime() - POLLER.staleClaimSeconds * 1000) })] });
     expect(await runReconcileBatch(stale.deps)).toMatchObject({ staleClaims: 1 });
-    expect(cas(stale.log)).toEqual(["cas:claimed->create_unconfirmed"]);
-    const fresh = harness({ rows: [req({ state: "claimed", envelopeId: null, signerId: null, createdAt: new Date(NOW.getTime() - 60_000) })] });
+    const fresh = harness({ work: [req({ state: "claimed", envelopeId: null, signerId: null, createdAt: new Date(NOW.getTime() - 60_000) })] });
     await runReconcileBatch(fresh.deps);
     expect(cas(fresh.log)).toEqual([]);
   });
 
-  it("create_unconfirmed: reconciliation runs, then send_failed is attempted and the 0131 trigger decides", async () => {
-    const allowed = harness({ rows: [req({ state: "create_unconfirmed", envelopeId: null, signerId: null })] });
-    expect(await runReconcileBatch(allowed.deps)).toMatchObject({ sendFailed: 1 });
-    expect(allowed.log).toContain("apply:create_unconfirmed");
-    const refused = harness({ rows: [req({ state: "create_unconfirmed", envelopeId: null, signerId: null })], casRefuses: ["send_failed"] });
-    expect(await runReconcileBatch(refused.deps)).toMatchObject({ sendFailed: 0, errors: 0 });
-    const adopted = harness({ rows: [req({ state: "create_unconfirmed", envelopeId: null, signerId: null })], outcome: { result: "transitioned", from: "create_unconfirmed", to: "sent" } });
-    await runReconcileBatch(adopted.deps);
-    expect(cas(adopted.log)).toEqual([]);
+  it("S3: send_failed is attempted ONLY after a clean empty reconciliation, and the trigger decides", async () => {
+    const u = () => req({ state: "create_unconfirmed", envelopeId: null, signerId: null });
+    const clean = harness({ work: [u()], outcome: { result: "unchanged", reason: "reconcile_create_unconfirmed" } });
+    expect(await runReconcileBatch(clean.deps)).toMatchObject({ sendFailed: 1 });
+    const refusedByTrigger = harness({ work: [u()], outcome: { result: "unchanged", reason: "reconcile_create_unconfirmed" }, casRefuses: ["send_failed"] });
+    expect(await runReconcileBatch(refusedByTrigger.deps)).toMatchObject({ sendFailed: 0, errors: 0 });
+    for (const outcome of [{ result: "unchanged", reason: "reconcile_refused" } as ApplyOutcome, { result: "retry", reason: "reconcile_failed" } as ApplyOutcome]) {
+      const h = harness({ work: [u()], outcome });
+      await runReconcileBatch(h.deps);
+      expect(cas(h.log)).toEqual([]);
+    }
   });
 
-  it("a re-check that keeps failing past the age bound escalates to needs_review; a recent one just retries", async () => {
-    const old = harness({ rows: [req({ state: "completed_pending_recheck", completedAt: new Date(NOW.getTime() - POLLER.recheckTimeoutSeconds * 1000) })], outcome: { result: "retry", reason: "cin7_read_failed" } });
-    expect(await runReconcileBatch(old.deps)).toMatchObject({ recheckTimeouts: 1, retries: 1 });
-    expect(cas(old.log)).toEqual(["cas:completed_pending_recheck->needs_review"]);
-    const recent = harness({ rows: [req({ state: "completed_pending_recheck", completedAt: new Date(NOW.getTime() - 3600_000) })], outcome: { result: "retry", reason: "cin7_read_failed" } });
-    expect(await runReconcileBatch(recent.deps)).toMatchObject({ recheckTimeouts: 0, retries: 1 });
-    const accepted = harness({ rows: [req({ state: "completed_pending_recheck", completedAt: new Date(0) })], outcome: { result: "transitioned", from: "completed_pending_recheck", to: "accepted" } });
+  it("S2: create_unconfirmed that never resolves escalates to needs_review after its age bound", async () => {
+    const h = harness({ work: [req({ state: "create_unconfirmed", envelopeId: null, signerId: null, createdAt: new Date(NOW.getTime() - POLLER.unconfirmedTimeoutSeconds * 1000) })], outcome: { result: "retry", reason: "reconcile_failed" } });
+    expect(await runReconcileBatch(h.deps)).toMatchObject({ timeouts: 1 });
+    expect(cas(h.log)).toEqual(["cas:create_unconfirmed->needs_review"]);
+  });
+
+  it("re-check age bound: failing past 24 h -> needs_review (also when the engine threw, N3); recent -> retry only", async () => {
+    const old = { state: "completed_pending_recheck", completedAt: new Date(NOW.getTime() - POLLER.recheckTimeoutSeconds * 1000) };
+    const r1 = harness({ work: [req(old)], outcome: { result: "retry", reason: "cin7_read_failed" } });
+    expect(await runReconcileBatch(r1.deps)).toMatchObject({ timeouts: 1, retries: 1 });
+    const r2 = harness({ work: [req(old)], applyThrows: true });
+    expect(await runReconcileBatch(r2.deps)).toMatchObject({ timeouts: 1, errors: 1 });
+    const recent = harness({ work: [req({ state: "completed_pending_recheck", completedAt: new Date(NOW.getTime() - 3600_000) })], outcome: { result: "retry", reason: "x" } });
+    expect(await runReconcileBatch(recent.deps)).toMatchObject({ timeouts: 0, retries: 1 });
+    const accepted = harness({ work: [req(old)], outcome: { result: "transitioned", from: "completed_pending_recheck", to: "accepted" } });
     await runReconcileBatch(accepted.deps);
     expect(cas(accepted.log)).toEqual([]);
   });
 
-  it("an org-scoped run (Reconcile now) asks only for that org", async () => {
-    const h = harness();
-    await runReconcileBatch(h.deps, { orgId: ORG });
-    expect(h.log).toContain(`candidates:${ORG}:${POLLER.batchSize}`);
+  it("B2: an org-triggered run is rate-limited per org BEFORE taking the global lease", async () => {
+    const h = harness({ cooldownDenied: [`reconcile-now:${ORG}`] });
+    expect(await runReconcileBatch(h.deps, { orgId: ORG })).toMatchObject({ skipped: "busy" });
+    expect(h.log.some((l) => l.startsWith("lease:"))).toBe(false);
+    const ok = harness();
+    await runReconcileBatch(ok.deps, { orgId: ORG });
+    expect(ok.log).toContain(`cooldown:reconcile-now:${ORG}`);
+    expect(ok.log).toContain(`due:${ORG}:${new Date(NOW.getTime() - GRACE).toISOString()}`);
+    const global = harness();
+    await runReconcileBatch(global.deps);
+    expect(global.log.some((l) => l.startsWith("cooldown:reconcile-now"))).toBe(false);
+  });
+
+  it("S4: the time budget stops new rows but still releases the lease", async () => {
+    const h = harness({ work: Array.from({ length: 5 }, () => req()), clockStep: POLLER.budgetMs });
+    const c = await runReconcileBatch(h.deps);
+    expect(c.budgetExhausted).toBe(true);
+    expect(c.examined).toBeLessThan(5);
+    expect(h.log.at(-1)).toBe("release");
   });
 });
 
 describe("orphan and duplicate sweep", () => {
   it("send_failed: every one of OUR matches is archived (none was ever adopted)", async () => {
     const r = req({ state: "send_failed", envelopeId: null, signerId: null });
-    const h = harness({ sweep: [r], matches: [env("900", r.id), env("901", r.id)] });
+    const h = harness({ failed: [r], matches: [env("900", r.id), env("901", r.id)] });
     expect(await runReconcileBatch(h.deps)).toMatchObject({ archivedOrphans: 2 });
   });
 
   it("duplicates: the adopted envelope is NEVER archived; already-archived and foreign matches are skipped", async () => {
     const r = req({ state: "accepted", envelopeId: "123" });
     const h = harness({
-      sweep: [r],
+      dupes: [r],
       matches: [
         env("123", r.id),
         env("124", r.id),
@@ -162,5 +235,15 @@ describe("orphan and duplicate sweep", () => {
     });
     expect(await runReconcileBatch(h.deps)).toMatchObject({ archivedOrphans: 1 });
     expect(h.log.filter((l) => l.startsWith("archive:"))).toEqual(["archive:124"]);
+  });
+
+  it("S5: the sweep splits its slots between failed and duplicate requests, and is throttled", async () => {
+    const h = harness();
+    await runReconcileBatch(h.deps);
+    expect(h.log).toContain(`sweepFailed:${POLLER.sweepFailedLimit}`);
+    expect(h.log).toContain(`sweepDupes:${POLLER.sweepDuplicateLimit}`);
+    const throttled = harness({ cooldownDenied: ["sweep:"] });
+    expect(await runReconcileBatch(throttled.deps)).toMatchObject({ swept: false });
+    expect(throttled.log.some((l) => l.startsWith("sweep"))).toBe(false);
   });
 });

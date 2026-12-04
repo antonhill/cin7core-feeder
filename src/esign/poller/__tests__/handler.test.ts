@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { handleReconcile, RECONCILE_HEADERS, RECONCILE_PATH, signReconcile, type ReconcileHandlerDeps } from "@/esign/poller/handler";
 import { REQ_HEADERS, signRequestForTest } from "@/esign/internal/protocol";
 
@@ -7,7 +7,7 @@ const KEY = Buffer.alloc(32, 3);
 const APP_KEY = Buffer.alloc(32, 7);
 const NOW = 1_796_000_000;
 const ENV = { ESIGN_ENABLED: "true", ESIGN_RECONCILE_KEYS: `r1:${KEY.toString("base64url")}`, ESIGN_SIGNING_APP_KEYS: `k1:${APP_KEY.toString("base64url")}`, CRON_SECRET: "cron-secret-value" };
-const counts = { examined: 2, expired: 1, staleClaims: 0, sendFailed: 0, transitioned: 1, lateFlagged: 0, retries: 0, recheckTimeouts: 0, archivedOrphans: 0, errors: 0 };
+const counts = { examined: 2, expired: 1, staleClaims: 0, sendFailed: 0, transitioned: 1, lateFlagged: 0, retries: 0, timeouts: 0, archivedOrphans: 0, errors: 0, budgetExhausted: false, swept: true };
 
 function signed(o: { key?: Buffer; kid?: string; ts?: number; body?: string; extra?: Record<string, string> } = {}) {
   const ts = String(o.ts ?? NOW);
@@ -62,10 +62,22 @@ describe("signed reconcile endpoint (§5.4)", () => {
     ["a non-empty body (no parameters can be passed)", () => signed({ body: '{"orgId":"x"}' })],
     ["a browser Origin", () => signed({ extra: { origin: "https://x.test" } })],
     ["a session cookie", () => signed({ extra: { cookie: "sb=1" } })],
+    ["an unknown key id", () => signed({ kid: "r9" })],
+    ["a chunked body", () => signed({ extra: { "transfer-encoding": "chunked" } })],
+    ["the old unprefixed signing string", () => {
+      const ts = String(NOW);
+      const nonce = randomBytes(16).toString("hex");
+      const legacy = createHmac("sha256", KEY).update(`POST\n${RECONCILE_PATH}\n${ts}\n${nonce}\n${createHash("sha256").update("").digest("hex")}`).digest("hex");
+      return new Request(`https://toolbox.test${RECONCILE_PATH}`, { method: "POST", headers: { [RECONCILE_HEADERS.keyId]: "r1", [RECONCILE_HEADERS.timestamp]: ts, [RECONCILE_HEADERS.nonce]: nonce, [RECONCILE_HEADERS.signature]: legacy } });
+    }],
   ])("refuses %s with 401 and no database write", async (_l, make) => {
     const res = await handleReconcile(make(), deps());
     expect(res.status).toBe(401);
     expect(calls).toEqual([]);
+  });
+
+  it("GET is 405", async () => {
+    expect((await handleReconcile(new Request(`https://toolbox.test${RECONCILE_PATH}`), deps())).status).toBe(405);
   });
 
   it("a replayed nonce is refused and runs nothing", async () => {
