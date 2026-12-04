@@ -271,3 +271,26 @@ Re-verified on the live branch data. Write tests ran inside rolled-back transact
 
 - `2336c18d`: `/login` answers an unknown email exactly like a sent code ("If an account exists for …, we've sent it a 6-digit code"); any code then gets the standard "incorrect or expired" refusal.
 - Live on the sandbox Preview `ee744e95` with a fictitious address: neutral code step, then the standard refusal. No email was sent, because no account exists.
+
+## Live Cin7 validation: discount, zero-VAT, wrapped name (2026-12-04, late)
+
+Spark Demo only. New fictitious customer "E-sign Test Customer (Fictitious)" (email: the allow-listed testing address). Cin7 writes: the customer and two quotes, each quote authorised and printed. No order, approval or email.
+
+| Quote | Content | Live Cin7 | Printed PDF |
+|---|---|---|---|
+| SO-00812 `2422815d…` | 2 × Clos Malverne Sparkling Sauvignon Blanc Brut at 822.00 **less 10%** = 1,479.60; 1 × The Cipher Red Blend 2020 - Stellenbosch 1,122.00 | ESTIMATED, quote AUTHORISED, exclusive; tax 390.24, total 2,991.84 | "Sale Quote" (Cin7 default) and "CR Sale Quote" |
+| SO-00813 `42481de0…` | 1 × Pinotage Reserve 2021 at 762.00 standard VAT; 2 × Syrah Reserve 2020 at 762.00 **Zero Rate** (tax 0.00) | ESTIMATED, quote AUTHORISED; tax 114.30, total 2,400.30 | both templates |
+
+The printed PDFs are byte-identical to Cin7's attachments (SHA-256 checked). Toolbox's own validation, PDF hygiene and matcher were run on the real prints.
+
+| Check | Default "Sale Quote" template | "CR Sale Quote" template |
+|---|---|---|
+| Quote validation (live data) | PASS (both) | PASS (both) |
+| PDF hygiene | PASS (both) | PASS (both) |
+| Match, before fix | BLOCKED: the three-column totals block was misread | BLOCKED |
+| Match, after fix `9f2c1b59` + review fix `1c0ed742` | **PASS** for discount (SO-00812) and zero-VAT (SO-00813) | **BLOCKED, correctly**: the template labels the line-total column "Price Incl VAT" but prints VAT-exclusive amounts, and it omits the payment terms |
+| Wrapped long name | not wrapped in this template | Wraps for real: "…Sauvignon Blanc" / "Brut" 11 units below. The row is identified (via the printed code), and the continuation is neither an item nor a contradiction. With the column-label issue isolated, line rows, table header and item count all PASS |
+
+**Defect found and fixed:** Cin7's default template could never pass. The totals block (Quote Lines / Additional Cost / Total Quote, Prepayments Total, Due / (Credit)) is now verified column by column, and those labels are checked wherever they appear. Independent review: no blocker; its should-fix items are fixed. Tests: quote suite 599, full suite 5758.
+
+**Template finding:** "CR Sale Quote" prints a different company's letterhead and bank details. Its PDFs are kept local only, never committed or shared.
