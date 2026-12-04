@@ -11,9 +11,10 @@ export const ESIGN_UNAVAILABLE = "E-signing is not available for this organisati
 
 /**
  * The e-sign gate (design record §7, §10). `requireModuleAccess` is NOT the gate: e-sign is not
- * in MODULES and that check allows unknown hrefs. Read: an authenticated org member + the
- * org's opt-in row + ESIGN_ENABLED. Write additionally: owner/admin (pilot) + the plan's write
- * check. Every read fails closed.
+ * in MODULES and that check allows unknown hrefs. Read: an org OWNER/ADMIN + the org's opt-in
+ * row + ESIGN_ENABLED (independent review S3: matches the 0131 RLS; requests carry commercial
+ * snapshots, recipients and signed evidence). Write additionally: the plan's write check. Every
+ * refusal fails closed with one message.
  */
 export async function requireEsignAccess(mode: "read" | "write", env: Record<string, string | undefined> = process.env): Promise<CurrentOrg> {
   if (!readEsignConfig(env).enabled) throw new Error(ESIGN_UNAVAILABLE);
@@ -25,9 +26,9 @@ export async function requireEsignAccess(mode: "read" | "write", env: Record<str
     const db = createServiceRoleClient();
     const { data, error } = await db.from("esign_org_settings").select("enabled").eq("org_id", current.orgId).maybeSingle();
     if (error || !data || data.enabled !== true) throw new Error("not opted in");
-    if (mode === "read") return current;
-    const admin = await requireOrgAdmin("send quotes for e-signature");
+    const admin = await requireOrgAdmin("use e-signature");
     if (admin.orgId !== current.orgId || admin.userId !== current.userId) throw new Error("session changed");
+    if (mode === "read") return current;
     await requireWriteAllowed(current.orgId);
     return current;
   } catch (e) {
