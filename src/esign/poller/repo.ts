@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 import { LIFECYCLE_COLUMNS, toRequest, type LifecycleRow } from "@/esign/lifecycle/repo";
-import type { PollerRepo, PollerRequest } from "@/esign/poller/engine";
+import { windowRanges, type PollerRepo, type PollerRequest } from "@/esign/poller/engine";
 
 const COLS = `${LIFECYCLE_COLUMNS}, created_at`;
 const fail = (what: string, code?: string): never => {
@@ -40,28 +40,11 @@ export function supabasePollerRepo(db: SupabaseClient): PollerRepo {
       if (error) fail("due", error.code);
       return map(data ?? []);
     },
-    async inProgress({ orgId, olderThan, limit }) {
-      let q = db.from("esign_requests").select(COLS).in("state", ["claimed", "create_unconfirmed", "completed_pending_recheck"]).lt("updated_at", olderThan.toISOString());
-      if (orgId) q = q.eq("org_id", orgId);
-      const { data, error } = await q.order("updated_at", { ascending: true }).limit(limit);
-      if (error) fail("in progress", error.code);
-      return map(data ?? []);
+    async inProgress({ orgId, state, olderThan, createdBefore, limit }) {
+      return randomWindow(db, { orgId, states: [state], olderThan, createdBefore, limit });
     },
-    async waiting({ orgId, olderThan, limit, step }) {
-      // Stable order (created_at, id) and an offset that advances every step, wrapping at the count,
-      // so every waiting request is visited in turn without a schema change.
-      let head = db.from("esign_requests").select("id", { count: "exact", head: true }).in("state", ["sent", "viewed"]).lt("updated_at", olderThan.toISOString());
-      if (orgId) head = head.eq("org_id", orgId);
-      const counted = await head;
-      if (counted.error) fail("waiting count", counted.error.code);
-      const total = counted.count ?? 0;
-      if (total === 0) return [];
-      const offset = total <= limit ? 0 : (step * limit) % total;
-      let q = db.from("esign_requests").select(COLS).in("state", ["sent", "viewed"]).lt("updated_at", olderThan.toISOString());
-      if (orgId) q = q.eq("org_id", orgId);
-      const { data, error } = await q.order("created_at", { ascending: true }).order("id", { ascending: true }).range(offset, offset + limit - 1);
-      if (error) fail("waiting", error.code);
-      return map(data ?? []);
+    async waiting({ orgId, olderThan, limit }) {
+      return randomWindow(db, { orgId, states: ["sent", "viewed"], olderThan, limit });
     },
     async sweepFailed({ orgId, since, limit }) {
       let q = db.from("esign_requests").select(COLS).or("state.eq.send_failed,and(state.eq.needs_review,provider_envelope_id.is.null)").gte("terminal_at", since.toISOString());
@@ -87,4 +70,26 @@ export function supabasePollerRepo(db: SupabaseClient): PollerRepo {
       return (data ?? []).length === 1;
     },
   };
+}
+
+/** Random wrapping window over a stable order (created_at, id); see windowRanges. */
+async function randomWindow(
+  db: SupabaseClient,
+  o: { orgId: string | null; states: string[]; olderThan: Date; createdBefore?: Date; limit: number },
+): Promise<PollerRequest[]> {
+  let head = db.from("esign_requests").select("id", { count: "exact", head: true }).in("state", o.states).lt("updated_at", o.olderThan.toISOString());
+  if (o.createdBefore) head = head.lt("created_at", o.createdBefore.toISOString());
+  if (o.orgId) head = head.eq("org_id", o.orgId);
+  const counted = await head;
+  if (counted.error) fail("window count", counted.error.code);
+  const out: PollerRequest[] = [];
+  for (const [from, to] of windowRanges(counted.count ?? 0, o.limit, Math.random())) {
+    let q = db.from("esign_requests").select(COLS).in("state", o.states).lt("updated_at", o.olderThan.toISOString());
+    if (o.createdBefore) q = q.lt("created_at", o.createdBefore.toISOString());
+    if (o.orgId) q = q.eq("org_id", o.orgId);
+    const { data, error } = await q.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
+    if (error) fail("window", error.code);
+    out.push(...map(data ?? []));
+  }
+  return out;
 }

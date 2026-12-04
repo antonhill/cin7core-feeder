@@ -12,8 +12,9 @@ import "server-only";
 //   * age bounds: create_unconfirmed and a persistently failing completed_pending_recheck
 //     escalate to needs_review instead of retrying forever;
 //   * a bounded, throttled sweep that archives orphan or duplicate envelopes, NEVER an adopted one.
-// Candidates are PRIORITISED (overdue, then work in progress, then a rotating window over
-// waiting requests) so rows that stay unchanged can never starve the others.
+// Candidates are PRIORITISED (overdue; then each in-progress state under its own cap; then
+// waiting requests), and every non-overdue class is read as a RANDOM wrapping window, so rows that
+// stay unchanged can never starve the others and no fixed schedule can alias rows away.
 // Counts only are returned: no ids, names or amounts.
 import type { EnvelopeRef, SigningProvider } from "@/esign/provider";
 import type { ApplyOutcome, LifecycleRequest } from "@/esign/lifecycle/apply";
@@ -21,7 +22,10 @@ import type { ApplyOutcome, LifecycleRequest } from "@/esign/lifecycle/apply";
 export const POLLER = {
   /** Per-run caps for each candidate class (total <= 30). */
   dueLimit: 10,
-  workLimit: 10,
+  /** Per-state caps for in-progress work, so stuck rows of one state cannot starve another. */
+  claimedLimit: 3,
+  unconfirmedLimit: 4,
+  recheckLimit: 4,
   rotationLimit: 10,
   /** Skip rows touched this recently (a webhook is probably processing them). */
   minAgeSeconds: 60,
@@ -44,8 +48,6 @@ export const POLLER = {
   budgetMs: 200_000,
   /** Lease TTL: above the 300 s maxDuration of every entry point, with a margin. */
   leaseSeconds: 360,
-  /** Width of one rotation step, in seconds. */
-  rotationStepSeconds: 300,
 } as const;
 
 export interface PollerRequest extends LifecycleRequest {
@@ -60,10 +62,14 @@ export interface PollerRepo {
   cooldown(subject: string, windowSeconds: number): Promise<boolean>;
   /** sent/viewed whose expiry is at or before `before`. */
   dueForExpiry(opts: { orgId: string | null; before: Date; limit: number }): Promise<PollerRequest[]>;
-  /** claimed, create_unconfirmed, completed_pending_recheck not updated since `olderThan`, oldest first. */
-  inProgress(opts: { orgId: string | null; olderThan: Date; limit: number }): Promise<PollerRequest[]>;
-  /** A rotating window over sent/viewed (stable order, offset by `step`), not updated since `olderThan`. */
-  waiting(opts: { orgId: string | null; olderThan: Date; limit: number; step: number }): Promise<PollerRequest[]>;
+  /**
+   * One in-progress state, not updated since `olderThan` (and for `claimed`, created before
+   * `createdBefore`), as a window starting at a RANDOM offset that wraps: every row is reachable
+   * on every run, so no fixed schedule can systematically skip rows (no starvation, no aliasing).
+   */
+  inProgress(opts: { orgId: string | null; state: "claimed" | "create_unconfirmed" | "completed_pending_recheck"; olderThan: Date; createdBefore?: Date; limit: number }): Promise<PollerRequest[]>;
+  /** sent/viewed not updated since `olderThan`, as a random wrapping window (same as above). */
+  waiting(opts: { orgId: string | null; olderThan: Date; limit: number }): Promise<PollerRequest[]>;
   /** send_failed (and envelope-less needs_review) since `since`. */
   sweepFailed(opts: { orgId: string | null; since: Date; limit: number }): Promise<PollerRequest[]>;
   /** Adopted requests with a recorded 'many' lookup since `since`, most recent first. */
@@ -131,7 +137,6 @@ export async function runReconcileBatch(deps: PollerDeps, opts: { orgId: string 
     await deps.repo.cleanup().catch(() => undefined);
     const now = deps.now();
     const olderThan = new Date(now.getTime() - POLLER.minAgeSeconds * 1000);
-    const step = Math.floor(now.getTime() / 1000 / POLLER.rotationStepSeconds);
     const seen = new Set<string>();
     const queue: PollerRequest[] = [];
     const add = (rows: PollerRequest[]) => {
@@ -143,15 +148,21 @@ export async function runReconcileBatch(deps: PollerDeps, opts: { orgId: string 
     };
     // Priority order: overdue, then work in progress, then a rotating window of waiting requests.
     add(await deps.repo.dueForExpiry({ orgId: opts.orgId, before: new Date(now.getTime() - POLLER.expiryGraceSeconds * 1000), limit: POLLER.dueLimit }));
-    add(await deps.repo.inProgress({ orgId: opts.orgId, olderThan, limit: POLLER.workLimit }));
-    add(await deps.repo.waiting({ orgId: opts.orgId, olderThan, limit: POLLER.rotationLimit, step }));
+    add(await deps.repo.inProgress({ orgId: opts.orgId, state: "claimed", olderThan, createdBefore: new Date(now.getTime() - POLLER.staleClaimSeconds * 1000), limit: POLLER.claimedLimit }));
+    add(await deps.repo.inProgress({ orgId: opts.orgId, state: "create_unconfirmed", olderThan, limit: POLLER.unconfirmedLimit }));
+    add(await deps.repo.inProgress({ orgId: opts.orgId, state: "completed_pending_recheck", olderThan, limit: POLLER.recheckLimit }));
+    add(await deps.repo.waiting({ orgId: opts.orgId, olderThan, limit: POLLER.rotationLimit }));
     for (const req of queue) {
       if (clock() - started >= POLLER.budgetMs) {
         counts.budgetExhausted = true;
         break;
       }
       counts.examined++;
-      await processOne(deps, req, now, counts);
+      try {
+        await processOne(deps, req, now, counts);
+      } catch {
+        counts.errors++; // one bad row never abandons the rest of the batch
+      }
     }
     if (clock() - started < POLLER.budgetMs && (await deps.repo.cooldown(`sweep:${scopeKey(opts.orgId)}`, POLLER.sweepEverySeconds).catch(() => false))) {
       counts.swept = true;
@@ -258,4 +269,16 @@ async function sweep(deps: PollerDeps, orgId: string | null, now: Date, counts: 
       }
     }
   }
+}
+
+/**
+ * The ranges to read for a random wrapping window of `limit` rows out of `total`: start at a
+ * random offset, wrap to the beginning when the window runs past the end. Pure; exported for tests.
+ */
+export function windowRanges(total: number, limit: number, random: number): Array<[number, number]> {
+  if (total <= 0 || limit <= 0) return [];
+  if (total <= limit) return [[0, total - 1]];
+  const start = Math.min(total - 1, Math.floor(random * total));
+  const end = start + limit - 1;
+  return end < total ? [[start, end]] : [[start, total - 1], [0, end - total]];
 }

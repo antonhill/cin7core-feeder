@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { REQUIRED_CAPABILITIES, type EnvelopeSnapshot, type SigningProvider } from "@/esign/provider";
-import { POLLER, runReconcileBatch, type PollerDeps, type PollerRequest } from "@/esign/poller/engine";
+import { POLLER, runReconcileBatch, windowRanges, type PollerDeps, type PollerRequest } from "@/esign/poller/engine";
 import type { ApplyOutcome } from "@/esign/lifecycle/apply";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -69,8 +69,8 @@ function harness(o: H = {}) {
       cleanup: async () => void log.push("cleanup"),
       cooldown: async (subject) => (log.push(`cooldown:${subject}`), !(o.cooldownDenied ?? []).some((d) => subject.startsWith(d))),
       dueForExpiry: async (q) => (log.push(`due:${q.orgId ?? "all"}:${q.before.toISOString()}`), o.due ?? []),
-      inProgress: async () => o.work ?? [],
-      waiting: async (q) => (log.push(`waiting:step=${q.step}`), o.waiting ?? []),
+      inProgress: async (q) => (log.push(`inProgress:${q.state}:${q.limit}${q.createdBefore ? ":young-claims-excluded" : ""}`), (o.work ?? []).filter((r) => r.state === q.state)),
+      waiting: async () => o.waiting ?? [],
       sweepFailed: async (q) => (log.push(`sweepFailed:${q.limit}`), o.failed ?? []),
       sweepDuplicates: async (q) => (log.push(`sweepDupes:${q.limit}`), o.dupes ?? []),
       transition: async (_id, from, to) => {
@@ -123,10 +123,42 @@ describe("poller batch (§5.4)", () => {
     expect(h.log).toContain(`due:all:${new Date(NOW.getTime() - GRACE).toISOString()}`);
   });
 
-  it("B1: the waiting window rotates every step", async () => {
+  it("R2: each in-progress state has its own cap; young claims are excluded in the query", async () => {
     const h = harness();
     await runReconcileBatch(h.deps);
-    expect(h.log).toContain(`waiting:step=${Math.floor(NOW.getTime() / 1000 / POLLER.rotationStepSeconds)}`);
+    expect(h.log).toContain(`inProgress:claimed:${POLLER.claimedLimit}:young-claims-excluded`);
+    expect(h.log).toContain(`inProgress:create_unconfirmed:${POLLER.unconfirmedLimit}`);
+    expect(h.log).toContain(`inProgress:completed_pending_recheck:${POLLER.recheckLimit}`);
+  });
+
+  it("R1: the random wrapping window covers every row of a fixed population (no aliasing)", () => {
+    for (const [total, limit] of [[15, 10], [30, 10], [12, 10], [61, 10], [3, 10]]) {
+      const seen = new Set<number>();
+      for (let i = 0; i < 400; i++) {
+        for (const [a, b] of windowRanges(total, limit, Math.random())) for (let x = a; x <= b; x++) seen.add(x);
+      }
+      expect(seen.size).toBe(total);
+    }
+    expect(windowRanges(15, 10, 0.9)).toEqual([[13, 14], [0, 7]]);
+    expect(windowRanges(5, 10, 0.5)).toEqual([[0, 4]]);
+    expect(windowRanges(0, 10, 0.5)).toEqual([]);
+  });
+
+  it("N-b: one row that throws does not abandon the rest of the batch", async () => {
+    const a = req({ state: "completed_pending_recheck", completedAt: NOW });
+    const b = req({ state: "completed_pending_recheck", completedAt: NOW });
+    const h = harness({ work: [a, b] });
+    let first = true;
+    h.deps.log = (e) => {
+      if (first && e === "never") first = false;
+    };
+    const orig = h.deps.apply;
+    h.deps.apply = async (r) => {
+      if (r.id === a.id) throw new Error("boom");
+      return orig(r);
+    };
+    const c = await runReconcileBatch(h.deps);
+    expect(c.examined).toBe(2);
   });
 
   it("a row returned by two queries is processed once", async () => {
@@ -206,7 +238,7 @@ describe("poller batch (§5.4)", () => {
   });
 
   it("S4: the time budget stops new rows but still releases the lease", async () => {
-    const h = harness({ work: Array.from({ length: 5 }, () => req()), clockStep: POLLER.budgetMs });
+    const h = harness({ waiting: Array.from({ length: 5 }, () => req()), clockStep: POLLER.budgetMs });
     const c = await runReconcileBatch(h.deps);
     expect(c.budgetExhausted).toBe(true);
     expect(c.examined).toBeLessThan(5);
