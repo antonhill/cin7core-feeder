@@ -23,12 +23,15 @@ The sandbox rules are unchanged and remain the default. Production is reached on
 | `ESIGN_ALLOW_MANUAL_RECIPIENTS` | off | Production sends only to the quote's Cin7 contact |
 | Org opt-in row | none | Owner/admin of an opted-in organisation only (0131) |
 | Repo variable `ESIGN_RECONCILE_SCHEDULE_ENABLED` | unset | The signed reconcile workflow (every 15 min) does not run |
-| `ESIGN_SIGNING_APP_PRODUCTION` (signing app) | unset | A production signing-app build is refused |
+| `ESIGN_SIGNING_APP_PRODUCTION` (signing app) | unset | A production signing-app build is refused unless the value equals that project's own `VERCEL_PROJECT_ID` (the sandbox project can never opt in) |
 
 More production rules:
 - no sandbox-only setting may be present on Production;
-- a signing link is served only under the profile, and the provider mode, that its request was sent with;
+- a signing link is served, and an unconfirmed request reconciled, only under the profile, the provider mode and (for manual recipients) the approval it was sent with;
+- production refuses a DocuSeal key showing any test-mode signal;
 - 0133 sets live retention to 2557 days.
+
+**Independent review:** no blockers. Four should-fix items were fixed in `a4cf5758`: reconcile parity, any test signal, workflow environment guidance, and the signing-app opt-in bound to its project id.
 
 **Tests:**
 - Production-profile matrix: flow and resolve.
