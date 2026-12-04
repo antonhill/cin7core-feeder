@@ -24,6 +24,10 @@ export async function verifyEmailCode(auth: Pick<SupabaseClient["auth"], "verify
   const first = await auth.verifyOtp({ email, token, type: "magiclink" });
   if (!isWrongTypeRefusal(first.error)) return first;
   const second = await auth.verifyOtp({ email, token, type: "signup" });
-  // When both refuse, report the first refusal (the normal sign-in path).
-  return second.error ? first : second;
+  if (!second.error) return second;
+  // A rate limit or outage on the retry must be reported as such, not as a wrong code.
+  const st = second.error.status ?? 0;
+  if (st === 0 || st === 429 || st >= 500) return second;
+  // When both refuse the code, report the first refusal (the normal sign-in path).
+  return first;
 }
