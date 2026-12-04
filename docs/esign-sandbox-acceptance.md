@@ -125,3 +125,23 @@ redeploys, A0 to A13 and the evidence pack.
 - **#315:** cancellation archive race. A7 records whether evidence of an archived, completed
   DocuSeal submission is still downloadable; if it is not, a mitigation is required before
   production.
+
+## Phase A result (2026-12-04): PASS
+
+Request `472cdb1b-f116-4a66-baee-44e57be97bb5`: Spark Demo `SO-00406`, Test mode, sandbox Preview `feature/esign-sandbox-live`.
+
+| Step | Result | Evidence |
+|---|---|---|
+| A0 | PASS | Production URLs of both sandbox projects return 403. Relay: GET 405, unsigned POST 401. A forged signature reached Toolbox and was refused (Toolbox log `webhook_rejected signature_mismatch`, 401). Toolbox Preview without bypass: 302 |
+| A1 | PASS | `sent` at 16:13:35; envelope created; 1 token; original PDF stored, SHA-256 equal to the uploaded file. Exactly one email, from Toolbox (Resend) to the allow-listed address with a signing-app link; no DocuSeal invitation |
+| A3 | PASS after fix | Branded page and embed. **O7:** page images come from `https://docuseal.s3.amazonaws.com`, which the CSP blocked (blank pages). Fixed in PR5 `e1775349` (img-src only). Signing app redeployed as a Preview (`…3zm6ybpon…`) |
+| A4 | PASS | Wrong code: "Invalid code" (O5). The DocuSeal Test-mode code unlocked the form |
+| A5 | PASS | Signed by the owner (confirmed). Webhooks: `form.viewed` ×2, `form.started`, `form.completed`, all `done`. `viewed → completed_pending_recheck → accepted` at 16:16:13. `signed_pdf` (signature valid) and `audit_log` stored. Retention until 2027-01-03. No review notes, no late flag |
+| A6 | PASS (org A part) | All three documents: 200, attachment, `-TEST` filename, `no-store`, `nosniff`, CSP sandbox, SHA-256 equal to `esign_documents`. Another request's id, an unknown kind or a malformed id: empty 404. Bucket private, no policies |
+| Cin7 outcome | PASS | `SO-00406` unchanged: ESTIMATED, quote AUTHORISED, no order, last modified 2025-10-08 (decision 13: no Cin7 write) |
+
+**Defects found and fixed during the run:**
+1. PDF hygiene `PARSE_ERROR` on Vercel. pdf.js's font folder was located via `pdfjs-dist/package.json`, which the deployment bundle omitted. Fixed in PR8 (`outputFileTracingIncludes` plus a plain app-root path).
+2. O7 CSP, above.
+
+**Left for Phase B:** org B cross-org checks, the download throttle, A2 and A7 to A13, and G1 coverage.
