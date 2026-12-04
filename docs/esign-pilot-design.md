@@ -879,6 +879,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
 | r14 | §16.9 PR7 amendments to §5.4: reconcile endpoint path and credential, poller bounds and prioritisation. |
+| r15 | §16.10 Vercel production-target incident root cause and the enforced safeguards; PR8 amendments (cancel, downloads, throttles, deferrals); PR9 procedure and owner checklist in `docs/esign-sandbox-acceptance.md`. |
 | r13 | G1 gaps recorded exactly (§16.7); §16.8 live sandbox infrastructure (isolated Supabase branch, integration Preview, webhook relay instead of a URL-embedded bypass, production-target incidents); acceptance sequence in `docs/esign-sandbox-acceptance.md`. |
 | r12 | §16.7 O12 decided and live-tested on Preview; G1 Cin7 status and exact pass criteria; §16.6 extended with the full synthetic test set. |
 | r11 | §16.5 owner decisions of 2026-12-04 (O3, O4, O11, O16, O18; attestation stays mandatory) and PR4 completion; §16.6 O3 synthetic template specification. |
@@ -1271,3 +1272,51 @@ all **AUTHORISED**, tax-**exclusive**, **ZAR**, currency rate 1, each with its C
   - Age bounds: `create_unconfirmed` 7 days and failing re-checks 24 hours, each → `needs_review`.
   - Runs have a 200 s time budget and a 360 s lease.
   - The sweep is throttled to once per 15 minutes and never archives an adopted envelope.
+
+### 16.10 Deployment safety and PR8 amendments (2026-12-04)
+
+**Incident root cause (verified from the Vercel CLI 63.1 source and both projects' records).** For
+`--target preview` the CLI sends **no** target, and Vercel assigns a project's **first** deployment
+to production when no target is given (the CLI's own hint: "This is the project's first deployment,
+so it was assigned to production"). Both new sandbox projects therefore got a production-target
+first deployment (`dpl_D6cw23…`, relay, READY; signing app, ERROR). The project deployment policy
+that disables production for every source did not stop it. Missing environment variables were the
+only containment.
+
+**Enforced safeguards (no longer relying on missing variables):**
+
+| Layer | Control | Verified |
+|---|---|---|
+| Platform | Firewall custom rule on both sandbox projects: `environment eq production` → **deny** | Every production URL (both aliases and the deployment URL of the relay, the signing app's failed one) returns 403; both Previews unchanged |
+| Build | `scripts/check-isolation.mjs` (PR5 `98723d0f`, PR6 `b24b3e64`) fails any Vercel build whose `VERCEL_ENV` is not `preview` | Unit tests; a real relay Preview build passed the guard (`VERCEL_ENV` present at build) |
+| Routing | `autoAssignCustomDomains = false` on both sandbox projects | Project records |
+| Toolbox | The Toolbox project already has a production deployment, so the first-deployment rule cannot apply; it is deployed only from Git, never by CLI, in this programme | Unchanged |
+
+The failed production-labelled records are kept for audit, as directed.
+
+**PR8 (#314) amendments.**
+- **No migration.** 0131 already allows `sent`/`viewed` → `archived`, member reads and the counter.
+- **Downloads are streamed** by `GET /esign/requests/[id]/documents/[kind]` instead of 60 s signed
+  URLs, which T18 permits. They are available to members of the opted-in org (read access, matching
+  RLS); cancel and check status are owner/admin.
+- **Cancel re-reads the envelope** before and after its compare-and-set. A completed envelope is
+  never archived away; it is applied by the lifecycle engine (late flag). A failed provider archive
+  leaves the request cancelled with every link dead, and a repeat cancel retries.
+- **Throttles** (fail closed):
+
+  | Action | Limit |
+  |---|---|
+  | Send | 10 per org and 5 per user, per 15 min |
+  | Per-request reconcile | 20 per org, per 10 min |
+  | Cancel | 20 per org, per 10 min |
+  | Download | 60 per user, per 10 min |
+- **Accepted pilot behaviour:**
+  - a Spark super-admin viewing an org without membership sees an empty list (RLS), which fails
+    closed;
+  - throttles count attempts before validation.
+- **Deferred:**
+  - a nav link for opted-in orgs, because it changes shared nav;
+  - the super-admin opt-in and hold-release screens (the sandbox uses branch SQL);
+  - a poller sweep that archives the provider copy of `archived` requests (a repeat cancel covers
+    this in the pilot).
+
