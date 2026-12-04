@@ -10,18 +10,42 @@ Owner decisions recorded 2026-12-04:
 - signed evidence is retained for **seven years**, subject to legal and POPIA confirmation, with legal holds and a defined deletion process;
 - production merge, deployment and activation are **not** authorised yet.
 
-## 1. What "merged" means today
+## 1. Production enablement: PR9 #320 (built and tested, not merged)
 
-The e-sign code is a **sandbox pilot**. Merged as is, it is inert in production:
-- `ESIGN_ENABLED` is unset, so every route 404s;
-- the send guards refuse a production deployment (`PRODUCTION_DEPLOYMENT`), a provider that is not in test mode, any Cin7 instance other than the configured sandbox one, any recipient not on the allow-list, and a missing owner attestation (`src/esign/send/guards.ts`).
+The sandbox rules are unchanged and remain the default. Production is reached only through explicit settings, all off by default:
 
-**Going live requires a separate production-enablement change**, which is not written yet (no feature expansion in this round). It is a design-reviewed PR that:
-1. replaces the sandbox profile with a production profile: Production deployment and DocuSeal live mode only, any opted-in organisation's own Cin7 instance, and the recipient taken from the Cin7 customer contact with the existing manual-override audit;
-2. requires the live-mode test stamp to be **absent** (already enforced at acceptance);
-3. sets `esign_retention_policy.live_mode_days` to the approved period;
-4. adds the scheduled reconciliation caller (§2.6);
-5. updates customer-facing wording (signing email, signing page, consent text) after legal review.
+| Control | Default | Effect |
+|---|---|---|
+| `ESIGN_ENABLED` | off | Kill switch: every e-sign route 404s |
+| `ESIGN_PROFILE` | unset = sandbox | `production` enables the production rules; any other value refuses everything |
+| `ESIGN_PROVIDER_MODE` | live unless `test` | Production requires `live`, and a DocuSeal key showing test markers is refused before any Cin7 read or provider write |
+| `ESIGN_PRODUCTION_DRILL` | off | Production rules on a Preview, still limited to Spark Demo and the allow-list |
+| `ESIGN_ALLOW_MANUAL_RECIPIENTS` | off | Production sends only to the quote's Cin7 contact |
+| Org opt-in row | none | Owner/admin of an opted-in organisation only (0131) |
+| Repo variable `ESIGN_RECONCILE_SCHEDULE_ENABLED` | unset | The signed reconcile workflow (every 15 min) does not run |
+| `ESIGN_SIGNING_APP_PRODUCTION` (signing app) | unset | A production signing-app build is refused |
+
+More production rules:
+- no sandbox-only setting may be present on Production;
+- a signing link is served only under the profile, and the provider mode, that its request was sent with;
+- 0133 sets live retention to 2557 days.
+
+**Tests:**
+- Production-profile matrix: flow and resolve.
+- Scheduler caller against the real reconcile handler: accept, replay, stale, wrong key, disabled, missing settings.
+- Signing-app build guard.
+- 0133 SQL test.
+- Full suite: 5736+ passed.
+
+**Isolated Preview drill** (`feature/esign-production-drill`, Preview-only, never merged):
+
+| Stage | Configuration | Result |
+|---|---|---|
+| 1 Cold start | no settings at all | App pages 500 (the whole app needs Supabase; pre-existing, not e-sign). E-sign webhook, resolve and reconcile all 404 |
+| 2 Disabled | public settings of the isolated sandbox DB only; no service role, DocuSeal, signing or reconcile secrets | `/`, `/login`, `/signup` 200; `/esign`, `/esign/send` and the evidence download redirect to sign-in; webhook, resolve, reconcile 404 |
+| 3 Enabled, production profile, secrets missing | `ESIGN_ENABLED=true`, `ESIGN_PROFILE=production`, a reconcile key nobody holds | Webhook 404 (no provider secret); resolve 404 (no signing keys); reconcile unsigned 401, forged 401, GET 405; pages unchanged; no errors logged |
+
+Not exercised over HTTP, because each needs a live DocuSeal key (a purchase) or an owner session (email code and TOTP): a live send, and the production-profile send refusals in the UI. These are covered by the unit tests through the real send flow.
 
 ## 2. Production infrastructure
 
@@ -88,11 +112,13 @@ Rules:
 - **Secondary copy:** DocuSeal also keeps the completed submission (indefinite retention on its cloud plans). It is not relied on.
 - **Database:** enable Supabase PITR on production **[approval: plan cost]**. Weekly logical export of the `esign_*` tables to the same locked bucket.
 
-### 2.6 Scheduled reconciliation (open decision O17)
+### 2.6 Scheduled reconciliation (O17, built in PR9)
 - **Why a separate scheduler:** Vercel cron can only send `CRON_SECRET`, which the reconcile route refuses (design §5.4).
-- **Recommendation:** Supabase `pg_cron` + `pg_net` every 5 minutes, signing with `ESIGN_RECONCILE_KEYS` held in Supabase Vault.
-- **Alternative:** a scheduled GitHub Actions workflow with an environment secret.
-- This change is part of the production-enablement PR **[approval]**.
+- **Built:** `.github/workflows/esign-reconcile.yml` runs every 15 minutes, only when the repository variable `ESIGN_RECONCILE_SCHEDULE_ENABLED=true`.
+  - It calls `scripts/esign-reconcile-call.mjs`, which uses the route's own HMAC domain, sends no Origin, Cookie or Authorization header, and exits non-zero on failure.
+  - Secrets `ESIGN_RECONCILE_KEY_ID` / `ESIGN_RECONCILE_KEY` live in the protected GitHub environment `esign-production`. The same key goes into Toolbox's `ESIGN_RECONCILE_KEYS`.
+  - A failed run sends GitHub's failure email, which is the alert.
+- **Alternative**, if GitHub minutes become a cost: Supabase `pg_cron` + `pg_net` with the key in Vault (HMAC in SQL; not built).
 
 ### 2.7 Retention, legal hold and deletion (7 years, subject to legal/POPIA confirmation)
 - **Retention:** set `live_mode_days = 2557` (7 × 365 + 2 leap days) in the production-enablement migration. The hold starts at the first signed PDF or audit log. A later evidence object restarts it, and it can never be shortened (database-enforced; re-verified on the sandbox branch 2026-12-04).
@@ -134,48 +160,109 @@ Rules:
   - Resend;
   - Supabase and Vercel (existing plans).
 
-## 3. Proposed merge and migration sequence (do not execute)
+## 3. Release package (proposed; do not execute)
 
-**Every merge to `main` deploys Toolbox to production automatically**, so each step is a production change **[approval each]**.
+### 3.1 Dependencies
+```
+#319 deps ──► (CI audit green for every branch rebased after it)
+#316 auth ── independent of e-sign; after #319
+#318 0132 ── independent; function compatible with old and new code
+#305 docs
+#306 ─┐
+#307 ─┼─► #310 ─► #311 ─► #312 ─► #313 ─► #314 ─► #320 (PR9)
+#308 ─┘   (0131 schema)                         (0133 retention, needs 0131)
+```
+- **Migration numbers:**
+  - `main` holds up to 0125; NewQuip took 0130 (applied).
+  - 0131 (e-sign), 0132 (#318) and 0133 (PR9) are free today.
+  - Recheck immediately before merge, and renumber if anything else lands first.
+- **Stack mechanics:**
+  - #306–#313 target `main` with cumulative diffs; #314 targets #313's branch; #320 targets #314's.
+  - Merge bottom-up. After each merge, retarget the next PR to `main` and confirm its diff shows only its own commits.
+- **Before merging:**
+  - remove `webhook-relay/` from PR6 #312 (sandbox-only) and propagate;
+  - rebase or merge `main` into the stack after #319, #316 and #318 land, so the audit is green.
+- **Never merge:** `feature/esign-sandbox-live`, `feature/esign-production-drill`, `investigation/esign-docuseal-poc`.
+
+### 3.2 Sequence, checkpoints, validation, recovery
+**Every merge to `main` deploys Toolbox to production automatically.** Each step is a separate **[approval]**.
 
 Before each step:
-- confirm CI is green on the PR and `main` is unchanged since the check;
-- export the current production deployment id (for instant rollback);
-- before a migration, take a production backup or PITR marker.
+- CI is green and `main` is unchanged since the check;
+- record the current production deployment id;
+- before a migration, record a PITR or backup marker.
 
-| Step | Change | Verification | Rollback |
+| # | Step | Production checkpoint and validation | Rollback / forward recovery |
 |---|---|---|---|
-| 0 | **Prep, no production effect:** remove `webhook-relay/` from PR6 (commit, propagate); rebase or retarget the stack onto current `main`; renumber 0131/0132 if `main` has moved past them | Full suite and CI green on every PR | n/a |
-| 1 | Merge **#319** (dependencies; no app code) | CI green on `main`; production deploy Ready; `/login` 200; one server-action request OK; `npm audit` 0 | Vercel instant rollback to the previous deployment; revert the PR |
-| 2 | Merge **#316** (signup and sign-in) | Live on production: an unknown email gets the neutral code step and a wrong code is refused; a new signup completes; an existing user signs in; the auth logs carry no emails | Instant rollback; revert |
-| 3 | Apply migration **0132** (#318) to production, then merge #318 | `pg_get_functiondef(create_self_serve_org)` contains `pg_advisory_xact_lock`; signature, return type and grants unchanged; one test signup creates exactly one org | Re-apply 0076's function body (in `supabase/migrations/0076_atomic_self_serve_org.sql`) with the same grants; revert the PR |
-| 4 | Apply migration **0131** (e-sign schema) to production | Supabase advisors clean; `supabase/tests/0131_esign_pilot_schema.test.sql` run inside `begin … rollback` passes; bucket `esign-documents` private; trigger `esign_storage_hold_trg` present; no `esign_*` rows | Inert and empty: drop the `esign_*` objects in reverse dependency order (script to be prepared and reviewed). **Never after activation** |
-| 5 | Merge **#305** (docs), then **#306 → #307 → #308 → #310 → #311 → #312 → #313 → #314**, bottom-up, each retargeted to `main` after the previous merge | Production deploy Ready after each; with `ESIGN_ENABLED` unset, `/esign`, `/api/esign/*` and `/api/webhooks/esign-docuseal` return 404; existing modules unaffected (spot-check sync, quotes, login) | Instant rollback; revert. Inert because the kill switch is off |
-| 6 | Production-enablement PR (§1), reviewed independently | Its own acceptance in a production-like Preview against DocuSeal **live** with an internal signer | Revert |
-| 7 | **Activation [approval]:** create the production signing app, domain and secrets (§2), the DocuSeal live webhook, the alert drain, backups, PITR, the scheduler; set `ESIGN_ENABLED=true`; opt in one organisation | A first live quote to an internal recipient: send, sign, accept, evidence stored and backed up off-site, alert test fired, recovery test | Kill switch (`ESIGN_ENABLED` unset); signed evidence remains under hold |
-
-**Never merged:** `feature/esign-sandbox-live` (the integration branch, with sandbox markers) and `investigation/esign-docuseal-poc`.
+| 1 | Merge #319 | Deploy Ready; `/login` 200; one server action OK; `npm audit` 0 on `main` | Vercel instant rollback, then revert |
+| 2 | Merge #316 | Unknown email gets the neutral code step and a wrong code is refused; a new signup creates one org; an existing user signs in | Instant rollback, then revert |
+| 3 | Merge #318, then apply **0132** | `pg_get_functiondef` shows `pg_advisory_xact_lock`; grants unchanged; a test signup gives exactly one org | Re-apply the 0076 body with its grants (one statement); forward-fix preferred |
+| 4 | Merge #305, #306, #307, #308 | Deploy Ready; existing modules spot-checked; e-sign routes 404 (kill switch off) | Instant rollback, then revert (inert) |
+| 5 | Apply **0131** | Advisors clean; the 0131 SQL test passes inside `begin … rollback`; bucket private; `esign_storage_hold_trg` present; zero `esign_*` rows | Empty and inert: a reviewed drop script in reverse dependency order. **Never after any evidence exists** |
+| 6 | Merge #310, #311, #312 (relay removed), #313, #314 | Each deploy Ready; e-sign routes 404; no new cron in `vercel.json` | Instant rollback, then revert |
+| 7 | Merge #320 (PR9), then apply **0133** | `live_mode_days = 2557`; still inert (`ESIGN_ENABLED` unset); the reconcile workflow shows "skipped" runs | Set `live_mode_days` back to its previous value (existing holds are recorded per request and never shortened); revert |
+| 8 | **Activation** (separate approval, §2 infrastructure ready) | One internal live quote: send, OTP, sign, accept, evidence stored and copied off-site, alert test fired, scheduled reconcile run green | Kill switch: unset `ESIGN_ENABLED` and redeploy. Evidence stays held |
 
 **Sandbox teardown (after activation, or on the owner's request):**
 - delete the Supabase branch `amnfolaqejwbclhuuxgw`, the sandbox signing-app and relay Vercel projects, and the temporary Toolbox bypass tokens;
 - archive the DocuSeal test template "webhook-unknown-submission-test" and the test submissions;
 - remove the branch-scoped Preview variables.
 
-## 4. DocuSeal live plan: costs and requirements
+## 4. Cost estimate (USD per month, before VAT)
 
-From `docuseal.com/pricing`, `/docs/api`, `/privacy` (fetched 2026-12-04). Confirm with DocuSeal sales before purchase.
+Prices are from vendor pages read on 2026-12-04. **CONFIRMED** means stated by the vendor; **ESTIMATE** is my inference.
 
-| Item | Fact |
-|---|---|
-| Plan needed | **Pro**: API keys, embedded signing, webhooks, company logo, HTML email templates |
-| Seat | $20 per user per month, or $200 per user per year. One seat is enough for an API-only integration |
-| API / embedded documents | **$0.20 per completed submission** in production; test mode free and unlimited. Volume discounts on request |
-| Custom domain | Pro, **annual plan** only. Not needed: Toolbox embeds the form in its own signing app |
-| Signer verification | The pricing page lists SMS 2FA (Pro, 20 SMS a month then $0.20 each). **Email OTP** (`require_email_2fa`, used and verified in the sandbox) **is not listed: confirm it is available on the live Pro plan** |
-| Data residency | `docuseal.com` = AWS US (N. Virginia); `docuseal.eu` = AWS Ireland. The adapter supports both API bases |
-| Retention at DocuSeal | Indefinite, no auto-delete control stated |
-| DPA | The privacy page says DPAs with SCCs are used; request a signed DPA |
-| Support / SLA | Pro: account manager; replies "usually within a few hours"; **no SLA published** |
-| Self-host alternative | Pro on-premises $240 per user per year, plus $0.20 per completion |
+| Item | Needed? | Price basis | Monthly | Status |
+|---|---|---|---|---|
+| DocuSeal Cloud Pro, 1 seat | Yes | $20/user/month, or $200/user/year | $16.67 (annual) – $20 | CONFIRMED |
+| DocuSeal API completions | Yes | $0.20 per completed document; test mode free | $0.20 × volume (e.g. 40/month = $8) | CONFIRMED price, ESTIMATE volume |
+| Vercel production signing-app project | Yes | Pro plan; no per-project or domain fee listed | $0 incremental | ESTIMATE (assumes the team is already on Pro, which Deployment Protection and drains require) |
+| Vercel log drain | Yes (alerting) | $0.50/GB; e-sign logs are tiny | < $1 | CONFIRMED price, ESTIMATE volume |
+| Supabase Pro | Existing | $25 base | $0 incremental | CONFIRMED (org already on Pro) |
+| Supabase storage for evidence | Yes | 100 GB included; about 1 MB per request | $0 | CONFIRMED / ESTIMATE |
+| Supabase PITR, 7 days | Recommended | $100/month | $100 | CONFIRMED |
+| AWS S3 off-site evidence copy, eu-west-1, Object Lock | Yes | $0.023/GB-month; Object Lock has no feature fee; about 0.5 GB a year | < $1 | CONFIRMED price, ESTIMATE volume |
+| Alerting: Better Stack | Yes | Free tier (3 GB logs, 3-day retention, 10 monitors); paid Nano $25 (annual) – $30 | $0 – $30 | CONFIRMED |
+| Scheduler: GitHub Actions every 15 min | Yes | About 2,900 Linux minutes a month; $0.006/min beyond the plan's included minutes (~2,000 Free / ~3,000 Team) | $0 – $6 | CONFIRMED price, ESTIMATE minutes |
+| Signing domain (.co.za) | Yes | About R110/year | about $0.50 | ESTIMATE |
+| Resend (production email) | Yes | Existing account; volume small | not researched | not confirmed |
 
-Indicative cost: 1 seat at $200/year plus $0.20 × completions. For example, 500 signed quotes a year is about $300 a year, before VAT.
+**Totals, plus $0.20 per signed document:**
+- **Minimum:** no PITR, free alerting. About **$18–$27 a month**.
+- **Recommended:** PITR 7 days plus Better Stack Nano. About **$145–$160 a month**.
+
+## 5. DocuSeal live plan: OTP, DPA, residency, retention
+
+| Topic | Finding | Decision needed |
+|---|---|---|
+| **Email OTP on live** | DocuSeal's open-source code checks only the submitter's or template's `require_email_2fa`, with no plan or test-mode gate (`lib/submitters/authorized_for_form.rb`). The API spec documents it; the changelog says email 2FA is configurable per template. Only SMS 2FA is plan-gated. Verified working in our test mode | None. Re-verify on the live account at activation (step 8); the acceptance re-check refuses any signature whose OTP is not evidenced |
+| **DPA** | Signed electronically by an account admin in the DocuSeal Console (`console.docuseal.eu/dpa` or `.com/dpa`); one DPA per region account. Sub-processors include AWS, Twilio, Stripe, Google and Rollbar (some US) | **[legal]** review and sign the DPA for the chosen region |
+| **Data residency** | `docuseal.com` = AWS US-East; `docuseal.eu` = AWS Dublin, a separate account. Toolbox's database is Supabase `eu-west-1` (Ireland). The adapter supports `api.docuseal.eu` | Recommend **docuseal.eu** (same region as the database). **[legal]** POPIA s72 cross-border transfer basis for the EU and the US sub-processors |
+| **Evidence retention at DocuSeal** | Indefinite by default; no auto-delete; `DELETE /submissions/{id}?permanently=true` exists (Toolbox never calls it today) | **[legal]** keep DocuSeal's copy indefinitely (simplest), or delete it permanently N days after Toolbox stores the evidence (POPIA minimisation; a small future job) |
+| **Evidence retention at Spark** | 7 years (0133), legal holds, deletion only with the organisation and never while held; off-site copy Object-Locked for 7 years | **[legal]** confirm 7 years and the deletion process (§2.7) |
+
+## 6. Support model (small team)
+
+| Role | Who | Responsibilities |
+|---|---|---|
+| Business owner | Owner | Approves holds, deletions, production changes and kill-switch use; vendor accounts (DocuSeal, Resend, AWS, Better Stack) |
+| Primary on-call | Named Spark engineer **[to name]** | Receives alerts; first response; `needs_review` queue; quarterly recovery test |
+| Backup on-call | Owner, or a second named person **[to name]** | Takes over when the primary has not acknowledged within 1 business hour, or on leave |
+| Signer support | Spark support mailbox, in the signing email and page | Expired or changed links, "didn't receive the code"; standard replies |
+
+- **Hours:** business hours (SAST), with no 24/7 cover. E-sign isn't time-critical: links last 7 days, webhooks retry, and the poller converges.
+- **Out of hours:** the owner can use the kill switch from a phone (Vercel dashboard: unset `ESIGN_ENABLED`, redeploy).
+
+**Alert routing:** Vercel log drain → Better Stack → email and mobile push to both primary and backup. Failed GitHub workflow runs → email to both. DocuSeal status page subscription → both.
+
+| Severity | Triggers (existing log events) | Response |
+|---|---|---|
+| P1 | `security_tenancy_mismatch`, `late_evidence_problem`, evidence `exists_different`, > 5 `webhook_rejected` in 10 min, backup hash mismatch | Acknowledge within 1 business hour. Consider the kill switch. Escalate primary → backup (1 h) → owner (2 h) |
+| P2 | `late_completion`, transition to `needs_review`, `webhook_error`, scheduler failing for more than 1 hour, `create_unconfirmed` older than 1 hour | Same business day |
+| P3 | `webhook_retry`, `late_evidence_pending`, throttle 429 counts, poller `budgetExhausted` | Weekly review |
+
+**Escalation to vendors:**
+- DocuSeal: account manager on Pro; support@docuseal.com; no published SLA.
+- Vercel and Supabase: dashboard support on Pro.
+- Record incidents in the repo's incident log; for a security incident, follow the existing incident-record practice.
+
