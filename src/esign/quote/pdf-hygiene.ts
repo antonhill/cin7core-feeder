@@ -1,5 +1,4 @@
 import "./pdf-runtime-shims";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { buildRows, type TextRun, type RowLayout } from "./pdf-text";
@@ -322,8 +321,11 @@ export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: R
  * metrics for non-embedded fonts. Read from local files only; never fetched over the network.
  */
 export function standardFontDataUrl(): string {
-  const req = createRequire(import.meta.url);
-  return path.join(path.dirname(req.resolve("pdfjs-dist/package.json")), "standard_fonts") + path.sep;
+  // A plain file path under the app root, not require.resolve(): the bundler rewrites a resolve of
+  // pdfjs-dist/package.json (it threw at run time on Vercel, so every PDF failed hygiene as
+  // PARSE_ERROR on the e-sign sandbox Preview, 2026-12-04), and a resolve of a .ttf fails the
+  // build ("Unknown module type"). next.config.ts traces this folder into the e-sign routes.
+  return path.join(process.cwd(), "node_modules", "pdfjs-dist", "standard_fonts") + path.sep;
 }
 
 let opCodes: RenderOpCodes | null = null;
@@ -480,7 +482,13 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
   } catch (e) {
     if (e instanceof ParseTimeout) violations.push({ code: "PARSE_TIMEOUT", layer: "structure" });
     else if (e instanceof Error && e.name === "PasswordException") violations.push({ code: "ENCRYPTED", layer: "structure" });
-    else violations.push({ code: "PARSE_ERROR", layer: "structure" });
+    else {
+      // Error class only (never the message or any document content), so a runtime fault is
+      // diagnosable instead of looking like a bad document.
+      const kind = e instanceof Error ? e.name : typeof e;
+      console.warn("[esign] pdf parse failed", { kind });
+      violations.push({ code: "PARSE_ERROR", layer: "structure", detail: kind });
+    }
   } finally {
     if (timer) clearTimeout(timer);
     const d = doc as PdfJsDoc | null;
