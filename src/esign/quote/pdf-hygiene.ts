@@ -1,5 +1,4 @@
 import "./pdf-runtime-shims";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { buildRows, type TextRun, type RowLayout } from "./pdf-text";
@@ -322,11 +321,11 @@ export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: R
  * metrics for non-embedded fonts. Read from local files only; never fetched over the network.
  */
 export function standardFontDataUrl(): string {
-  const req = createRequire(import.meta.url);
-  // Anchor on a font file, not pdfjs-dist/package.json: the deployment bundle traces the
-  // standard_fonts files but not the package.json, so resolving package.json threw on Vercel and
-  // every PDF failed hygiene as PARSE_ERROR (e-sign sandbox Preview, 2026-12-04).
-  return path.dirname(req.resolve("pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf")) + path.sep;
+  // A plain file path under the app root, not require.resolve(): the bundler rewrites a resolve of
+  // pdfjs-dist/package.json (it threw at run time on Vercel, so every PDF failed hygiene as
+  // PARSE_ERROR on the e-sign sandbox Preview, 2026-12-04), and a resolve of a .ttf fails the
+  // build ("Unknown module type"). next.config.ts traces this folder into the e-sign routes.
+  return path.join(process.cwd(), "node_modules", "pdfjs-dist", "standard_fonts") + path.sep;
 }
 
 let opCodes: RenderOpCodes | null = null;
