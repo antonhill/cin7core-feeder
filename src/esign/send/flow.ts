@@ -89,6 +89,9 @@ export interface StoredRequest {
   recipientEmail: string;
   expiresAt: Date;
   orderNumber: string;
+  /** PR9: the mode and recipient source the request was sent with (re-checked before any email). */
+  providerMode: "test" | "live";
+  recipientSource: RecipientSource;
 }
 
 export interface SendDeps {
@@ -332,7 +335,13 @@ export async function reconcileUnconfirmed(
 ): Promise<SendOutcome> {
   const row = await deps.repo.loadRequest(ids.orgId, ids.requestId);
   if (!row || row.state !== "create_unconfirmed") return { status: "refused", stage: "state", codes: ["NOT_UNCONFIRMED"] };
-  const refusals = sendGuardRefusals(deps.config, row.instanceId, row.recipientEmail);
+  // PR9 review: the same checks as sending and resolving, before any adoption, token or email:
+  // profile guards (with the stored recipient source), configured mode, and the row's own mode.
+  const refusals = [
+    ...sendGuardRefusals(deps.config, row.instanceId, row.recipientEmail, row.recipientSource),
+    ...configuredModeRefusals(deps.config),
+    ...(row.providerMode !== deps.config.providerMode ? (["PROVIDER_MODE_MISMATCH"] as const) : []),
+  ];
   if (refusals.length) return { status: "refused", stage: "guard", codes: refusals };
   const req = { orgId: ids.orgId, requestId: ids.requestId, recipientEmail: row.recipientEmail, expiresAt: row.expiresAt, orderNumber: row.orderNumber };
 

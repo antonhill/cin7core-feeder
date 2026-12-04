@@ -52,6 +52,8 @@ export interface ResolvableRequest {
   provider: string;
   /** The request's own provider mode (stored at send); must match the configured profile (PR9). */
   providerMode: "test" | "live";
+  /** Stored recipient source (PR9: a withdrawn manual-recipient approval also withdraws the link). */
+  recipientSource: "cin7_contact" | "manual";
   envelopeId: string | null;
   signerId: string | null;
   expiresAt: Date;
@@ -127,7 +129,7 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
   if (!org || !org.enabled) return UNAVAILABLE;
   // The same kill switches as sending (§10): disabled, production, non-Demo instance, recipient
   // no longer allow-listed, attestation or signing origin withdrawn.
-  if (sendGuardRefusals(deps.config, req.instanceId, req.recipientEmail).length) return UNAVAILABLE;
+  if (sendGuardRefusals(deps.config, req.instanceId, req.recipientEmail, req.recipientSource).length) return UNAVAILABLE;
   // PR9: a request is only ever served under the profile it was sent with (a test-mode request is
   // never signable under the production profile, nor a live one under the sandbox).
   if (req.providerMode !== deps.config.providerMode) return UNAVAILABLE;

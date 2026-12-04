@@ -13,6 +13,8 @@ export interface EsignConfig {
   productionDrill: boolean;
   /** ESIGN_ALLOW_MANUAL_RECIPIENTS=true: production may send to an address that is not the quote's Cin7 contact. Off by default. */
   allowManualRecipients: boolean;
+  /** Any sandbox-only variable is set at all (raw presence, even if malformed). Refused on Production. */
+  sandboxSettingsPresent: boolean;
   /** ESIGN_PROVIDER_MODE: "test" or "live" (anything else is treated as live and refused by the sandbox). */
   providerMode: "test" | "live";
   /** VERCEL_ENV. The pilot refuses to send from production. */
@@ -59,6 +61,7 @@ export function readEsignConfig(env: Env = process.env): EsignConfig {
     productionDrill: env.ESIGN_PRODUCTION_DRILL === "true",
     allowManualRecipients: env.ESIGN_ALLOW_MANUAL_RECIPIENTS === "true",
     providerMode: env.ESIGN_PROVIDER_MODE === "test" ? "test" : "live",
+    sandboxSettingsPresent: ["ESIGN_SANDBOX_ATTESTATION", "ESIGN_SANDBOX_CIN7_INSTANCE_ID", "ESIGN_RECIPIENT_ALLOWLIST"].some((k) => (env[k] ?? "").trim() !== ""),
     deployEnv,
     sandboxInstanceId: env.ESIGN_SANDBOX_CIN7_INSTANCE_ID?.trim() || null,
     recipientAllowlist: new Set(

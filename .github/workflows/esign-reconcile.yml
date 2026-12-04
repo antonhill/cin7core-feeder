@@ -1,7 +1,8 @@
 # E-sign scheduled reconciliation (design record §5.4, O17; PR9).
 # DISABLED BY DEFAULT: runs only when the repository variable ESIGN_RECONCILE_SCHEDULE_ENABLED is
-# "true". Secrets live in the protected GitHub environment "esign-production" (required reviewers
-# recommended), never in the repository. A failed run (non-200, poller errors) triggers GitHub's
+# "true". Secrets live in the GitHub environment "esign-production", restricted to the `main`
+# branch (deployment branch rule), never in the repository. Do NOT add required reviewers to that
+# environment: every scheduled run would wait for approval and the backstop would never run. A failed run (non-200, poller errors) triggers GitHub's
 # failure notification, which is the alert path; see docs/esign-production-release-plan.md.
 name: esign-reconcile
 
@@ -24,11 +25,12 @@ jobs:
     timeout-minutes: 5
     environment: esign-production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           sparse-checkout: scripts/esign-reconcile-call.mjs
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
       - name: Signed reconcile call

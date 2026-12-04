@@ -58,7 +58,7 @@ function harness(o: Over = {}) {
       loadRequest: async (org, id) =>
         org !== ORG || id !== REQ || o.request === null
           ? null
-          : { state: ++loads > 1 && o.supersededMeanwhile ? "superseded" : "sent", instanceId: INST, saleId: SALE, recipientEmail: "testing@sparkconsulting.co.za", commercialSha256: "c".repeat(64), provider: "docuseal", providerMode: "test" as const, envelopeId: "123", signerId: "456", expiresAt: new Date("2026-12-09T00:00:00Z"), ...o.request },
+          : { state: ++loads > 1 && o.supersededMeanwhile ? "superseded" : "sent", instanceId: INST, saleId: SALE, recipientEmail: "testing@sparkconsulting.co.za", commercialSha256: "c".repeat(64), provider: "docuseal", providerMode: "test" as const, recipientSource: "cin7_contact" as const, envelopeId: "123", signerId: "456", expiresAt: new Date("2026-12-09T00:00:00Z"), ...o.request },
       orgDisplay: async () => (o.org === undefined ? { enabled: true, orgName: "Fictitious Trading (Pty) Ltd", primary: "#0A7D4F", primaryText: null } : o.org),
       supersede: async (id, from) => (log.push(`supersede:${from}`), o.casWins ?? true),
     },
@@ -213,6 +213,10 @@ describe("PR9: a request is served only under the profile it was sent with", () 
   });
   it("production with ESIGN_PROVIDER_MODE=test serves nothing, not even a matching test-mode request", async () => {
     expect(await resolveSigningToken(harness({ env: { ...PROD, ESIGN_PROVIDER_MODE: "test" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+  });
+  it("review S1: a manual-recipient link is withdrawn with ESIGN_ALLOW_MANUAL_RECIPIENTS", async () => {
+    expect(await resolveSigningToken(harness({ env: PROD, request: { providerMode: "live", recipientSource: "manual" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+    expect((await resolveSigningToken(harness({ env: { ...PROD, ESIGN_ALLOW_MANUAL_RECIPIENTS: "true" }, request: { providerMode: "live", recipientSource: "manual" } }).deps, input, "k1")).ok).toBe(true);
   });
   it("an invalid profile makes every link unavailable", async () => {
     expect(await resolveSigningToken(harness({ env: { ESIGN_PROFILE: "prod" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });

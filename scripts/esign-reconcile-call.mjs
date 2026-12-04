@@ -11,6 +11,7 @@
 //   ESIGN_RECONCILE_KEY      the base64url key (>= 32 bytes)
 //   ESIGN_VERCEL_BYPASS      optional: Vercel protection-bypass token, ONLY for a protected Preview drill
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 export const RECONCILE_PATH = "/api/esign/internal/reconcile";
 
@@ -68,4 +69,4 @@ async function main() {
   if (Number(counts.errors) > 0) process.exit(4); // surfaces poller errors as a failed run
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

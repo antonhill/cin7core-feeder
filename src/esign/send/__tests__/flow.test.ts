@@ -38,7 +38,9 @@ function snap(id: string, createdAt: string, org = ORG, req = REQ): EnvelopeSnap
   };
 }
 
-function harness(over: { capabilityMissing?: boolean; providerMode?: "test" | "live"; markersThrow?: boolean; transitionThrowsTo?: string; emailThrows?: boolean; tokenThrows?: boolean; createKind?: never; env?: Record<string, string | undefined>; create?: () => Promise<unknown>; find?: () => Promise<EnvelopeSnapshot[]>; markers?: "test_markers_present" | "not_proven"; claimConflict?: boolean; storeFails?: boolean; casLoses?: boolean; emailOk?: boolean; validateVerdict?: "PASS" | "BLOCKED"; hygiene?: "PASS" | "FAIL"; matchVerdict?: "PASS" | "BLOCKED"; quoteEmail?: string } = {}) {
+function harness(over: { signals?: string[]; storedMode?: "test" | "live"; storedSource?: "cin7_contact" | "manual"; capabilityMissing?: boolean; providerMode?: "test" | "live"; markersThrow?: boolean; transitionThrowsTo?: string; emailThrows?: boolean; tokenThrows?: boolean; createKind?: never; env?: Record<string, string | undefined>; create?: () => Promise<unknown>; find?: () => Promise<EnvelopeSnapshot[]>; markers?: "test_markers_present" | "not_proven"; claimConflict?: boolean; storeFails?: boolean; casLoses?: boolean; emailOk?: boolean; validateVerdict?: "PASS" | "BLOCKED"; hygiene?: "PASS" | "FAIL"; matchVerdict?: "PASS" | "BLOCKED"; quoteEmail?: string } = {}) {
+  const storedMode = over.storedMode ?? (over.env?.ESIGN_PROVIDER_MODE === "live" ? "live" : "test");
+  const storedSource = over.storedSource ?? "cin7_contact";
   const log: string[] = [];
   const states = new Map<string, string>();
   const repo: EsignSendRepo = {
@@ -67,7 +69,7 @@ function harness(over: { capabilityMissing?: boolean; providerMode?: "test" | "l
     },
     loadRequest: async (org, id) =>
       org === ORG && states.has(id)
-        ? { state: states.get(id) as string, instanceId: INST, recipientEmail: RECIPIENT, expiresAt: new Date("2026-12-10T10:00:00Z"), orderNumber: "SO-00785" }
+        ? { state: states.get(id) as string, instanceId: INST, recipientEmail: RECIPIENT, expiresAt: new Date("2026-12-10T10:00:00Z"), orderNumber: "SO-00785", providerMode: storedMode, recipientSource: storedSource }
         : null,
   };
   const provider = {
@@ -75,7 +77,7 @@ function harness(over: { capabilityMissing?: boolean; providerMode?: "test" | "l
     capabilities: Object.fromEntries(REQUIRED_CAPABILITIES.map((k, i) => [k, !(over.capabilityMissing && i === 0)])),
     detectTestModeMarkers: async () => {
       if (over.markersThrow) throw new Error("network");
-      return { result: over.markers ?? "test_markers_present", heuristic: true, signals: [] };
+      return { result: over.markers ?? "test_markers_present", heuristic: true, signals: over.signals ?? [] };
     },
     createEnvelope: async () => {
       log.push("create");
@@ -467,5 +469,46 @@ describe("PR9 production profile: disabled by default, fails closed", () => {
   it("missing secrets and the kill switch refuse in production", async () => {
     expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_ENABLED: undefined }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: expect.arrayContaining(["ESIGN_DISABLED"]) });
     expect(await sendQuoteForSignature(harness({ env: { ...PROD, ESIGN_SIGNING_APP_ORIGIN: undefined }, providerMode: "live", markers: "not_proven" }).deps, input())).toMatchObject({ codes: ["SIGNING_APP_ORIGIN_MISSING"] });
+  });
+});
+
+describe("PR9 review fixes", () => {
+  const ids = { orgId: ORG, requestId: REQ };
+  const LIVE = { env: PROD, providerMode: "live" as const, markers: "not_proven" as const };
+
+  it("S2: production refuses a key showing ANY test-mode signal, not only all of them", async () => {
+    const h = harness({ ...LIVE, signals: ["user_first_name_test"] });
+    expect(await sendQuoteForSignature(h.deps, input())).toMatchObject({ codes: ["PROVIDER_IN_TEST_MODE"] });
+    expect(h.log).toEqual([]);
+  });
+
+  it("S1: reconcile under production with ESIGN_PROVIDER_MODE=test adopts nothing and sends no email", async () => {
+    const h = harness({ env: { ...PROD, ESIGN_PROVIDER_MODE: "test" }, storedMode: "test", find: async () => [snap("env-1", "2026-12-03T10:00:01Z")] });
+    h.states.set(REQ, "create_unconfirmed");
+    expect(await reconcileUnconfirmed(h.deps, ids)).toMatchObject({ status: "refused", stage: "guard", codes: expect.arrayContaining(["PROVIDER_MODE_NOT_LIVE"]) });
+    expect(h.log).toEqual([]);
+  });
+
+  it("S1: reconcile refuses a stored request whose mode differs from the configured one", async () => {
+    const h = harness({ ...LIVE, storedMode: "test", find: async () => [snap("env-1", "2026-12-03T10:00:01Z")] });
+    h.states.set(REQ, "create_unconfirmed");
+    expect(await reconcileUnconfirmed(h.deps, ids)).toMatchObject({ codes: ["PROVIDER_MODE_MISMATCH"] });
+    expect(h.log).toEqual([]);
+  });
+
+  it("S1: a manual recipient approved earlier gets no email once ESIGN_ALLOW_MANUAL_RECIPIENTS is withdrawn", async () => {
+    const h = harness({ ...LIVE, storedSource: "manual", find: async () => [snap("env-1", "2026-12-03T10:00:01Z")] });
+    h.states.set(REQ, "create_unconfirmed");
+    expect(await reconcileUnconfirmed(h.deps, ids)).toMatchObject({ codes: ["RECIPIENT_MANUAL_NOT_APPROVED"] });
+    expect(h.log).toEqual([]);
+    const ok = harness({ env: { ...PROD, ESIGN_ALLOW_MANUAL_RECIPIENTS: "true" }, providerMode: "live", markers: "not_proven", storedSource: "manual", find: async () => [snap("env-1", "2026-12-03T10:00:01Z")] });
+    ok.states.set(REQ, "create_unconfirmed");
+    expect(await reconcileUnconfirmed(ok.deps, ids)).toMatchObject({ status: "sent" });
+  });
+
+  it("nit: any sandbox-only variable present at all (even malformed) refuses on Production", async () => {
+    for (const extra of [{ ESIGN_SANDBOX_ATTESTATION: "x" }, { ESIGN_RECIPIENT_ALLOWLIST: "not-an-email" }]) {
+      expect(await sendQuoteForSignature(harness({ ...LIVE, env: { ...PROD, ...extra } }).deps, input())).toMatchObject({ codes: ["SANDBOX_CONFIG_IN_PRODUCTION"] });
+    }
   });
 });

@@ -44,7 +44,7 @@ export function sendGuardRefusals(config: EsignConfig, instanceId: string, recip
   if (!config.enabled) out.push("ESIGN_DISABLED");
   if (config.deployEnv === "production") {
     if (config.productionDrill) out.push("DRILL_ON_PRODUCTION");
-    if (config.sandboxAttestation || config.sandboxInstanceId || config.recipientAllowlist.size > 0) out.push("SANDBOX_CONFIG_IN_PRODUCTION");
+    if (config.sandboxSettingsPresent) out.push("SANDBOX_CONFIG_IN_PRODUCTION");
   } else if (config.deployEnv === "preview") {
     if (!config.productionDrill) out.push("PRODUCTION_PROFILE_ON_PREVIEW");
     else {
@@ -61,7 +61,9 @@ export function sendGuardRefusals(config: EsignConfig, instanceId: string, recip
 
 /** Provider mode for the profile: sandbox = test mode with test markers; production = live mode, no test markers. */
 export function providerModeRefusalsFor(config: EsignConfig, markers: TestModeMarkers): GuardRefusal[] {
-  if (config.profile === "production") return markers.result === "test_markers_present" ? ["PROVIDER_IN_TEST_MODE"] : [];
+  // Production fails closed on ANY test-mode signal (review: the all-signals threshold was designed
+  // for the sandbox direction and would fail open here).
+  if (config.profile === "production") return markers.result === "test_markers_present" || markers.signals.length > 0 ? ["PROVIDER_IN_TEST_MODE"] : [];
   return providerModeRefusals(markers);
 }
 
