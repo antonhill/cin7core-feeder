@@ -845,22 +845,22 @@ a provider.
 |---|---|---|---|
 | O1 | **How to detect a DocuSeal test-mode key.** Phase 0 did not establish a mechanism. PR1 must find a verifiable signal (for example a documented account or mode field). If none exists, the guard falls back to Preview-only secret scoping plus a recorded owner attestation, and the design is amended to say so. Not claimed until verified | PR4 sandbox guard | PR1 (engineering) |
 | O2 | Migration number for PR3. `origin/main` ends at `0125`; `0126`–`0129` are used on NewQuip branches (PR #302). `0130` is taken (NewQuip `0130_newquip_approved_quote_billing_address_refresh`, already applied to the hosted project). The NewQuip stream plans nothing beyond `0130` and proposed **`0131`, provisional**: the NewQuip session cannot reserve numbers, so `0131` is used for PR3 unless the owner names another | PR3 | Migration-stream owner |
-| O3 | Spark-owned sandbox quote template (fictitious letterhead) in Spark Demo | PR4 (anything uploaded to DocuSeal) | Owner |
-| O4 | Sandbox recipient allowlist | PR4 | Owner |
+| O3 | **Decided (owner, 2026-12-04):** a Spark-owned synthetic template with fictitious company and customer details; no real customer information in DocuSeal. Specification in §16.6; the owner sets it up in Spark Demo | First live sandbox send | Owner (set-up) |
+| O4 | **Decided (owner, 2026-12-04):** `ESIGN_RECIPIENT_ALLOWLIST=testing@sparkconsulting.co.za` only | — | — |
 | O5 | Wrong 2FA code rejection not evidenced by the API | G3 | PR5 re-test |
 | O6 | Whether DocuSeal intends `data-logo` on the signing and completion screens | Cosmetic; Toolbox header covers it | Owner with DocuSeal |
 | O7 | Exact DocuSeal origins for the signing app's CSP | PR5 | PR5 (observed, not assumed) |
 | O8 | Signer-verification policy for production (email OTP, SMS OTP with South Africa delivery unconfirmed, or other) | Production gate | Owner |
 | O9 | POPIA operator agreement, cross-border transfer basis, DocuSeal Pro terms, licensing | Production gate | Owner |
 | O10 | **Rule decided (owner, 2026-12-03): retention-aware hold (§7)** — time-bound hold on requests with provider evidence (test mode 30 days; live mode indefinite until set), database backstop, pre-check before any deletion side effect, cron skips held orgs. **Still open:** the production retention period | Production (period) | Owner |
-| O11 | Option A **approved** as direction. Still open: approval to create the signing app's Vercel project and its domain (a different registrable domain from Toolbox, SA-1) | PR5 deployment | Owner (infrastructure) |
+| O11 | **Approved (owner, 2026-12-04):** prepare a separately deployed **Vercel Preview** signing application on its own isolated origin. No production deployment, no domain changes, no unapproved infrastructure charges. A `*.vercel.app` origin is cross-site from Toolbox (`vercel.app` is on the Public Suffix List), satisfying SA-1 | PR5 deployment (after its independent review) | — |
 | O12 | How sandbox signers reach the signing app's own (possibly protected) Preview, and how two callers reach the protected Toolbox Preview: DocuSeal webhooks and the **signing app's server calling the internal API**. Options: protection off for the pilot branch, or bypass tokens handled as secrets (§9.4, SA-1) | PR5, PR6 live runs | Owner |
 | O13 | DocuSeal account-level settings that apply to every tenant (signer completion/copy emails, retention, decline) reviewed and recorded | PR1 | PR1 (engineering), owner confirms |
 | O14 | Whether DocuSeal's **automatic** webhook retries carry a fresh timestamp (the manual Resend does) | PR6 | PR6 (engineering) |
 | O15 | **Resolved 2026-12-03 (§16.1).** The API exposes a 2FA-passed event with a timestamp on a browser-signed completion | — | — |
-| O16 | The Spark Demo org is on a write-allowed plan (`requireModuleWrite` also checks `writeAllowedFor`, `src/lib/authorization.ts:108-119`) | PR4 live run | PR4 (engineering) |
+| O16 | **Resolved 2026-12-04 (§16.5):** read-only check — the Spark Demo instance belongs to the "Spark Demo Test" org, `subscription_status = active` (the only write-allowed status) | — | — |
 | O17 | Scheduler for the signed reconcile route at the production gate (Vercel cron cannot sign; e.g. Supabase `pg_cron` + `pg_net` with Vault, or a scheduled GitHub Actions workflow) | Production gate | Owner |
-| O18 | Whether PDFs with letterhead hyperlinks may be accepted (currently refused as annotations with URI actions) | Real client templates | Owner |
+| O18 | **Decided for the sandbox (owner, 2026-12-04):** PDFs with hyperlinks stay refused. Revisit before real client templates | Real client templates | Owner |
 
 ## 14. What this record does not change
 
@@ -878,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r11 | §16.5 owner decisions of 2026-12-04 (O3, O4, O11, O16, O18; attestation stays mandatory) and PR4 completion; §16.6 O3 synthetic template specification. |
 | r10 | §16.4 G2 signed off on a reconciled isolated database. |
 | r9 | §16.3 PR3 amendments after two independent security reviews. |
 | r8 | §17 PR3 plan added. O15 resolved with browser-signed evidence (§16.1). O10 decided by the owner as a retention-aware hold (§7): no blanket `RESTRICT`, database backstop, pre-check before side effects, cron skips held orgs. O2: `0131` provisional (`0130` taken by NewQuip); delete guard mirrors the `0107`/`0129` append-only cascade precedent. |
@@ -1076,3 +1077,59 @@ needs the owner's approval.
   revoke explicitly, and its catalog assertions must run under production's defaults.
 - The branch `esign-pr3-g2` was deleted after the evidence was captured.
 - **G1 remains open** for the live read-only Cin7 check (Spark Demo credentials).
+
+### 16.5 Owner decisions (2026-12-04) and PR4 completion
+
+- **O3** synthetic template: decided; specification in §16.6.
+- **O4** recipients: `testing@sparkconsulting.co.za` only (configuration, nothing hard-coded).
+- **O11**: Vercel **Preview** signing application approved, on its own isolated origin; no production
+  deployment, domain change or unapproved charge. Deployment follows PR5's independent review.
+- **O16** resolved by a read-only production query (no credential columns): Spark Demo instance
+  `da62822d-…` → org "Spark Demo Test", `subscription_status = active`. Live-run note: owners of a
+  write-enabled org must have a verified TOTP factor (middleware redirects to enrolment).
+- **O18**: hyperlinks stay refused for the sandbox pilot.
+- **Attestation (O1)** stays mandatory before the first real sandbox send: the guard refuses without
+  `ESIGN_SANDBOX_ATTESTATION`. It is not invented or bypassed.
+- **PR4 (#310) complete** at `9249d1da`: server action and Cin7 wiring, production-start runtime
+  check, CI green apart from the pre-existing dependency audit (#309, identical on `main`),
+  independent review NO BLOCKERS. Residual (PR8): per-org throttle on the send and reconcile
+  actions. **G1** (live read-only Cin7 check) remains open.
+
+### 16.6 O3: Spark-owned synthetic sandbox quotation template (specification)
+
+**Purpose.** The corrected Spark Demo template carries a real company's VAT, registration and bank
+details (§3.3), so it must never reach DocuSeal. This template replaces it for every sandbox send.
+The owner creates it in Spark Demo through the Cin7 UI; no automation writes to Cin7.
+
+**Letterhead (all fictitious, visibly marked):**
+- Company: `Example Trading Co (Sandbox)`, with the line `Fictitious company for e-sign testing only`.
+- Address `1 Example Street, Testville, 0000`; phone `+27 00 000 0000`; email `quotes@example.com`
+  (reserved example domain).
+- Registration `0000/000000/00`, VAT number `SANDBOX-0000`. **No bank details.** No logo of a real
+  business. A white-on-dark band is acceptable (the hygiene rules accept Cin7's real band).
+
+**Customer (in Spark Demo):** `Sandbox Customer Ltd (fictitious)`, contact `Pat Sandbox`, email
+`testing@sparkconsulting.co.za` (O4), so the default recipient is the Cin7 contact
+(`recipient_source = cin7_contact`). Fictitious addresses only.
+
+**What the matcher needs (PR2), in the printed quote:**
+- The quote number merge field filled (the old template's unfilled `«QuoteNumber»` is a known FAIL).
+- One line table with a header row using recognised labels: `Code`/`SKU`, `Description`, `Qty`,
+  `Unit Price`, `Disc %`, `Tax`, `Total`. Each Cin7 line printed as one row with its SKU or name,
+  quantity, unit price, non-zero discount and line total; each additional charge as one row.
+- Summary rows `Subtotal`, `VAT` (or `Tax`) and `Total`, each with exactly one amount on the same
+  line; the printed Total equals Cin7's `Quote.Total`. Amounts in `R 1 250.00` or `1,250.00` form.
+- Tax-**exclusive**, ZAR only (anything else is refused by the contract).
+
+**Hygiene (refused otherwise):** no hyperlinks of any kind (turn off Word's automatic linking of the
+email and web addresses, O18), no form fields, comments, embedded files or layers; Cin7's own
+render only (no edited or re-saved PDF); ≤ 20 pages; ≤ 10 MB.
+
+**Test quotes (G1 coverage):** at least five AUTHORISED quotes for the synthetic customer, between
+them covering a line discount, an additional charge and a No-VAT (zero-rated) line; each with the
+printed PDF attached to the sale.
+
+**Acceptance:** the read-only contract check
+(`scripts/esign-cin7-contract-check.ts --pdf … --order …`, run by the owner with hidden credential
+input) reports PASS on the contract and `match-verdict=PASS` for each test quote. Only then is the
+template used for a sandbox send.
