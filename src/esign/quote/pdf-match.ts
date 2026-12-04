@@ -342,6 +342,8 @@ interface Item {
   /** 1-based position among all items (lines, then charges): the value of a line-number column. */
   no: number;
   ident: string[];
+  /** The line's Cin7 SKU, when it has one (charges have none). */
+  sku: string | null;
   qty: number;
   price: number;
   discount: number;
@@ -513,7 +515,14 @@ function columnAt(cols: Column[], cx: number): number {
 }
 
 function rowFitsItem(r: ParsedRow, it: Item, header: Header | null): boolean {
-  if (!it.ident.some((id) => cellContainsPhrase(r.text, id))) return false;
+  // An all-digit SKU (e.g. "2222", common in real Cin7 data) parses as a number. With cell
+  // positions it is treated as the line's identifier ONLY when it equals this line's own Cin7 SKU
+  // exactly AND sits in a column with no numeric role (the SKU/description column); every amount
+  // must still sit in, and match, its own role column. Found on the live sandbox run, 2026-12-04.
+  const skuCell = (c: Cell) =>
+    it.sku !== null && c.num !== null && flat(c.text) === flat(it.sku) && !!header?.positioned && c.cx !== null && header.columns[columnAt(header.columns, c.cx)].role === null;
+  const identText = [...r.text, ...r.cells.filter(skuCell).map((c) => c.text)];
+  if (!it.ident.some((id) => cellContainsPhrase(identText, id))) return false;
   // Digits in text cells must be part of the SKU or name, except a pack size in a positioned UOM column
   // (real Cin7/Aspose templates print e.g. "Pack of 10" there). UOM text is not validated against Cin7.
   const inUom = (c: Cell) => !!header?.positioned && c.cx !== null && header.columns[columnAt(header.columns, c.cx)].uom && UOM_CELL.test(c.text);
@@ -531,7 +540,7 @@ function rowFitsItem(r: ParsedRow, it: Item, header: Header | null): boolean {
   // Positioned: every numeric cell sits in a role column and matches it; qty, price and a total are present.
   const seen = new Set<Role>();
   for (const c of r.cells) {
-    if (c.num === null) continue;
+    if (c.num === null || skuCell(c)) continue;
     if (c.cx === null) return false;
     const role = header.columns[columnAt(header.columns, c.cx)].role;
     if (!role || seen.has(role) || !roleMatches(role, c.num, it)) return false;
@@ -584,8 +593,8 @@ function matchRows(lines: string[], snapshot: QuoteSnapshot, isSummaryRow: (line
   const header = hi.header;
   const headerOk = hi.ok;
   const items: Item[] = [
-    ...snapshot.lines.map((l): Omit<Item, "no"> => ({ kind: "line", ident: [l.sku, l.name].filter((x): x is string => !!x), qty: l.quantity, price: l.price, discount: l.discount, tax: l.tax, total: l.total })),
-    ...snapshot.additionalCharges.map((c): Omit<Item, "no"> => ({ kind: "charge", ident: c.description ? [c.description] : [], qty: c.quantity, price: c.price, discount: c.discount, tax: c.tax, total: c.total })),
+    ...snapshot.lines.map((l): Omit<Item, "no"> => ({ kind: "line", ident: [l.sku, l.name].filter((x): x is string => !!x), sku: l.sku || null, qty: l.quantity, price: l.price, discount: l.discount, tax: l.tax, total: l.total })),
+    ...snapshot.additionalCharges.map((c): Omit<Item, "no"> => ({ kind: "charge", ident: c.description ? [c.description] : [], sku: null, qty: c.quantity, price: c.price, discount: c.discount, tax: c.tax, total: c.total })),
   ].map((it, i) => ({ ...it, no: i + 1 }));
   const skip = hi.skip;
   const used = new Set<number>();
