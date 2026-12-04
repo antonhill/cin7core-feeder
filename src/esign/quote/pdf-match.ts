@@ -140,10 +140,14 @@ const GRAND = new RegExp(
 );
 /** Cells that start like a grand total but are a different quantity: never treated as one. */
 const NOT_GRAND = /^(?:sub\s*-?\s*total|total\s*(?:before|excl\.?|excluding|ex\.?(?:\s|$)|nett?|tax|vat|gst|discount|disc\.?|qty|quantity|units|items|weight|volume|cost|paid|payments?|prepaid|prepayments?|deposit)|balance\s+(?:brought|carried|b\/f|c\/f))/i;
-const SUBTOTAL = /^(?:sub\s*-?\s*total(?:\s+(?:ex\.?|excl\.?|excluding|before)\s*(?:vat|tax))?|nett?\s+total|total\s+(?:before\s+(?:tax|vat)|excl\.?(?:uding)?\s*(?:vat|tax)?|ex\.?\s*(?:vat|tax)))\s*:?/i;
+const SUBTOTAL = /^(?:before\s+(?:tax|vat)|sub\s*-?\s*total(?:\s+(?:ex\.?|excl\.?|excluding|before)\s*(?:vat|tax))?|nett?\s+total|total\s+(?:before\s+(?:tax|vat)|excl\.?(?:uding)?\s*(?:vat|tax)?|ex\.?\s*(?:vat|tax)))\s*:?/i;
 const TAX = /^(?:total\s+(?:tax|vat)|(?:vat|tax)(?:\s*(?:amount|@?\s*\(?\s*\d{1,2}(?:\.\d+)?\s*%\s*\)?))?)\s*:?/i;
 /** A document-level discount line ("Discount", "Total Discount"); must equal Cin7's total discount. */
 const DISCOUNT = /^(?:(?:total|invoice|quote|quotation|order)\s+)?disc(?:ount)?\.?(?!\s*%)\s*:?/i;
+
+/** Cin7 default-template rows (review of 9f2c1b59): checked wherever they appear, not only in the block. */
+const DUE = /^due\s*\/\s*\(credit\)\s*:?/i;
+const PREPAID = /^prepayments?\s+total\s*:?/i;
 
 /** VAT/tax words that are identifiers or descriptions, not the tax amount. */
 const NOT_TAX = /^(?:vat|tax)\s*(?:no\.?|nr\.?|num(?:ber)?|reg(?:istration|\.)?|invoice|id|ref(?:erence)?|rule|incl(?:usive)?|excl(?:usive)?|exempt|number)(?![a-z])/i;
@@ -230,6 +234,8 @@ const SUMMARY_LABELS: Array<[RegExp, RegExp | null]> = [
   [SUBTOTAL, null],
   [TAX, NOT_TAX],
   [DISCOUNT, null],
+  [DUE, null],
+  [PREPAID, null],
 ];
 
 /**
@@ -835,6 +841,18 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
   const cin7Discount = round2([...snapshot.lines, ...snapshot.additionalCharges].reduce((acc, x) => acc + (round2(x.quantity * x.price) - x.total), 0));
   const disc = labelledCheck("labelled_discount_equals_cin7", scanLabel(lines, DISCOUNT, null, labelSkip), cin7Discount, false, true);
   if (disc) checks.push(disc);
+  // Cin7's "Prepayments Total" and "Due / (Credit)" rows outside a verified block: prepayments must
+  // be 0.00 (a quote with prepayments is not supported) and the amount due must equal the total.
+  const prepaidScan = scanLabel(lines, PREPAID, null, labelSkip);
+  const dueScan = scanLabel(lines, DUE, null, labelSkip);
+  if (snapshot.prepayments.length > 0 && prepaidScan.hits + dueScan.hits > 0) {
+    checks.push(statusCheck("labelled_prepayments_equal_cin7", "UNVERIFIED", "prepayments_unsupported"));
+  } else {
+    const pre = labelledCheck("labelled_prepayments_equal_cin7", prepaidScan, 0, false);
+    if (pre) checks.push(pre);
+    const due = labelledCheck("labelled_due_equals_cin7", dueScan, snapshot.total, false);
+    if (due) checks.push(due);
+  }
 
   // 5. Quote identity: Order.SaleOrderNumber, as a whole identifier.
   if (!snapshot.orderNumber) checks.push(statusCheck("order_number_in_pdf", "UNVERIFIED", "no_order_number_in_cin7"));
