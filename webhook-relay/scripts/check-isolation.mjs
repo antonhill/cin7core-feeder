@@ -22,7 +22,9 @@ export function relayViolations(root) {
     const rel = relative(root, f);
     const src = readFileSync(f, "utf8");
     if (/process\s*\[|\{[^}]*\}\s*=\s*process\.env/.test(src)) v.push(`${rel}: indirect process.env access`);
-    for (const m of src.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)) if (!ALLOWED_ENV.has(m[1])) v.push(`${rel}: reads ${m[1]}`);
+    // Every process.env use must be `process.env.<ALLOWED>`; bare or bracket use is refused.
+    for (const m of src.matchAll(/process\s*\.\s*env(\s*\.\s*([A-Za-z0-9_]+))?/g)) if (!m[2] || !ALLOWED_ENV.has(m[2])) v.push(`${rel}: process.env use other than an allowed name`);
+    if (/globalThis\s*[.[]\s*["']?process/.test(src)) v.push(`${rel}: globalThis.process`);
     for (const m of src.matchAll(/\benv\.([A-Z][A-Za-z0-9_]+)/g)) if (!ALLOWED_ENV.has(m[1])) v.push(`${rel}: reads env.${m[1]}`);
     for (const m of src.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["']([^"']+)["']/g)) {
       const s = m[1];
