@@ -9,7 +9,7 @@ import { createSigningProvider } from "@/esign/registry";
 import { validateQuote } from "@/esign/quote/validate";
 import { commercialHash } from "@/esign/quote/canonical-hash";
 import type { ProviderEvent, SigningProvider } from "@/esign/provider";
-import { applyProviderState, type LifecycleDeps } from "@/esign/lifecycle/apply";
+import { applyProviderState, DefiniteInputFailure, type LifecycleDeps } from "@/esign/lifecycle/apply";
 import { supabaseLifecycleLookups, supabaseLifecycleRepo } from "@/esign/lifecycle/repo";
 import { buildSendDeps } from "@/esign/send/server";
 import { reconcileUnconfirmed } from "@/esign/send/flow";
@@ -26,7 +26,17 @@ export function buildLifecycleDeps(db: SupabaseClient, provider: SigningProvider
       return reconcileUnconfirmed(buildSendDeps(db, orgId, env), { orgId, requestId });
     },
     async cin7GetSale(orgId, instanceId, saleId) {
-      return fetchSaleDetail(await loadCin7Credentials(db, orgId, instanceId), saleId);
+      let creds;
+      try {
+        creds = await loadCin7Credentials(db, orgId, instanceId);
+      } catch (e) {
+        // load-credentials.ts: a missing or inactive instance is definite, not transient.
+        const m = e instanceof Error ? e.message : "";
+        if (m === "Instance is inactive") throw new DefiniteInputFailure("cin7_instance_inactive");
+        if (m === "Instance not found" || /\(or no\) rows returned/.test(m)) throw new DefiniteInputFailure("cin7_instance_missing");
+        throw e;
+      }
+      return fetchSaleDetail(creds, saleId);
     },
     validate: validateQuote,
     commercialHash,

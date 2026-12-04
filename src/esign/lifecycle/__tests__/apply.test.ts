@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { ProviderError, REQUIRED_CAPABILITIES, type EnvelopeSnapshot, type NormalisedEvidence, type SigningProvider } from "@/esign/provider";
-import { applyProviderState, type LifecycleDeps, type LifecycleRequest, type StoreResult } from "@/esign/lifecycle/apply";
+import { applyProviderState, DefiniteInputFailure, type LifecycleDeps, type LifecycleRequest, type StoreResult } from "@/esign/lifecycle/apply";
 import type { QuoteSnapshot } from "@/esign/quote/normalize";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -24,6 +24,8 @@ const baseReq = (over: Partial<LifecycleRequest> = {}): LifecycleRequest => ({
   signerId: "456",
   requiredVerification: "email_otp",
   lateCompletionFlag: false,
+  completedAt: null,
+  expiresAt: new Date("2026-12-11T00:00:00Z"),
   ...over,
 });
 
@@ -60,11 +62,12 @@ type Over = {
   evidence?: Partial<NormalisedEvidence>;
   evidenceThrows?: boolean;
   store?: StoreResult | "throws";
-  cin7Throws?: boolean;
+  cin7Throws?: boolean | "definite";
   verdict?: "PASS" | "BLOCKED";
   hash?: string;
   casWins?: boolean;
   reconcile?: string | "throws";
+  saleId?: string;
 };
 
 function harness(o: Over = {}) {
@@ -100,10 +103,11 @@ function harness(o: Over = {}) {
     },
     cin7GetSale: async () => {
       log.push("cin7");
+      if (o.cin7Throws === "definite") throw new DefiniteInputFailure("cin7_instance_inactive");
       if (o.cin7Throws) throw new Error("429");
       return {};
     },
-    validate: () => ({ verdict: o.verdict ?? "PASS", checks: [], snapshot: { saleId: SALE } as QuoteSnapshot }),
+    validate: () => ({ verdict: o.verdict ?? "PASS", checks: [], snapshot: { saleId: o.saleId ?? SALE } as QuoteSnapshot }),
     commercialHash: () => o.hash ?? HASH,
     sha256: (b) => createHash("sha256").update(b).digest("hex"),
     log: (e) => void log.push(`log:${e}`),
@@ -136,6 +140,14 @@ describe("acceptance: all five conditions, fail closed (§6)", () => {
     ["condition 5: provider signed a different original", { evidence: { originalSha256FromProvider: "b".repeat(64) } }, "needs_review", "original_hash_mismatch"],
     ["condition 5: no single provider original hash", { evidence: { originalSha256FromProvider: null } }, "needs_review", "original_hash_mismatch"],
     ["condition 5: stored evidence differs from a re-read", { store: "exists_different" }, "needs_review", "evidence_changed"],
+    ["condition 5: evidence that can never be stored", { store: "unstorable" }, "needs_review", "evidence_unstorable"],
+    ["condition 3: no user agent", { evidence: { signerSession: { ip: "1.1.1.1", userAgent: null, viewed: true, started: true, completed: true } } }, "needs_review", "session_chain_incomplete"],
+    ["condition 3: chain missing 'viewed'", { evidence: { signerSession: { ip: "1.1.1.1", userAgent: "ua", viewed: false, started: true, completed: true } } }, "needs_review", "session_chain_incomplete"],
+    ["condition 3: chain missing 'completed'", { evidence: { signerSession: { ip: "1.1.1.1", userAgent: "ua", viewed: true, started: true, completed: false } } }, "needs_review", "session_chain_incomplete"],
+    ["condition 4: Cin7 returns another sale", { saleId: "99999999-9999-4999-8999-999999999999" }, "needs_review", "quote_policy_failed"],
+    ["condition 4: the Cin7 instance is inactive or gone (definite, not transient)", { cin7Throws: "definite" }, "needs_review", "cin7_instance_inactive"],
+    ["completed after the Toolbox expiry", { snap: { completedAt: "2026-12-11T00:00:01Z" } }, "needs_review", "completed_after_expiry"],
+    ["no provider completion time", { snap: { completedAt: null } }, "needs_review", "completed_after_expiry"],
     ["sandbox request without the provider's test stamp", { evidence: { providerTestModeStamp: false } }, "needs_review", "test_mode_stamp_mismatch"],
   ])("%s -> %s", async (_l, over, to, reason) => {
     const h = harness(over);
@@ -191,26 +203,40 @@ describe("other provider states", () => {
     ["echoed org differs (another tenant)", { snap: { metadata: { org_id: "99999999-9999-4999-8999-999999999999", request_id: REQ } } }, "tenancy_mismatch"],
     ["external id differs", { snap: { externalId: "55555555-5555-4555-8555-555555555555" } }, "tenancy_mismatch"],
     ["archived at the provider while live in Toolbox", { snap: { archived: true } }, "archived_by_provider"],
-    ["adopted envelope gone", { readThrows: "not_found" }, "envelope_not_found"],
+    ["metadata names another request", { snap: { metadata: { org_id: ORG, request_id: "55555555-5555-4555-8555-555555555555" } } }, "tenancy_mismatch"],
+    ["provider status 'archived'", { snap: { status: "archived" } }, "archived_by_provider"],
     ["declined after a recorded completion", { snap: { status: "declined" } }, "declined_after_completion"],
+    ["expired after a recorded completion", { snap: { status: "expired" } }, "expired_after_completion"],
+    ["provider status went back to pending after completion", { snap: { status: "pending" } }, "status_regressed"],
+    ["provider status went back to viewed after completion", { snap: { status: "viewed" } }, "status_regressed"],
   ])("definite inconsistency -> needs_review: %s", async (_l, over, reason) => {
-    const state = reason === "declined_after_completion" ? "completed_pending_recheck" : "sent";
+    const state = ["declined_after_completion", "expired_after_completion", "status_regressed"].includes(reason) ? "completed_pending_recheck" : "sent";
     expect(await applyProviderState(harness(over).deps, baseReq({ state }))).toMatchObject({ to: "needs_review", reason });
   });
 
-  it("a lost compare-and-set changes nothing further (another process won)", async () => {
+  it("a lost compare-and-set changes nothing further and is reported as a retry, never as done", async () => {
     const h = harness({ casWins: false });
-    expect(await applyProviderState(h.deps, baseReq())).toEqual({ result: "unchanged", reason: "lost_race" });
+    expect(await applyProviderState(h.deps, baseReq())).toEqual({ result: "retry", reason: "lost_race" });
     expect(h.log).not.toContain("evidence");
   });
 });
 
 describe("terminal states never change (§6 late events)", () => {
-  it.each(["declined", "expired", "archived", "superseded", "rejected_api_completion", "send_failed", "needs_review"])("completion for a %s request only sets the late flag", async (state) => {
+  it.each(["declined", "expired", "archived", "superseded", "send_failed", "needs_review"])("completion for a %s request that never reached the re-check only sets the late flag", async (state) => {
     const h = harness();
     expect(await applyProviderState(h.deps, baseReq({ state }))).toEqual({ result: "late_flagged" });
     expect(casOnly(h.log)).toEqual([]);
     expect(h.log).toContain("late");
+  });
+
+  it.each(["rejected_api_completion", "needs_review"])("a %s request whose completion WAS evaluated is not flagged late", async (state) => {
+    const h = harness();
+    expect(await applyProviderState(h.deps, baseReq({ state, completedAt: new Date("2026-12-04T09:00:00Z") }))).toEqual({ result: "unchanged", reason: "terminal" });
+    expect(h.log).not.toContain("late");
+  });
+
+  it.each<["not_found" | "ambiguous"]>([["not_found"], ["ambiguous"]])("a provider read failure (%s) for a terminal request is unchanged, not retried", async (k) => {
+    expect(await applyProviderState(harness({ readThrows: k }).deps, baseReq({ state: "superseded" }))).toEqual({ result: "unchanged", reason: "terminal" });
   });
 
   it("accepted is never flagged; an already-flagged request is not flagged again; non-completion events move nothing", async () => {
@@ -225,6 +251,15 @@ describe("terminal states never change (§6 late events)", () => {
     await applyProviderState(h.deps, baseReq({ state: "superseded" }));
     expect(h.log).not.toContain("cin7");
     expect(h.log).not.toContain("evidence");
+  });
+});
+
+describe("an envelope the provider says does not exist", () => {
+  it("is NOT escalated by one read (a wrong or rotated API key 404s everything); logged, unchanged", async () => {
+    const h = harness({ readThrows: "not_found" });
+    expect(await applyProviderState(h.deps, baseReq())).toEqual({ result: "unchanged", reason: "envelope_not_found" });
+    expect(casOnly(h.log)).toEqual([]);
+    expect(h.log).toContain("log:envelope_not_found");
   });
 });
 

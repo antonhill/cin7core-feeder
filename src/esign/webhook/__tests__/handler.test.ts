@@ -16,6 +16,7 @@ const adapter = () => new DocusealAdapter({ apiBase: "https://api.docuseal.com",
 const request: LifecycleRequest = {
   id: REQ_ID, orgId: "11111111-1111-4111-8111-111111111111", state: "sent", instanceId: "i", saleId: "s", commercialSha256: "c".repeat(64), originalPdfSha256: "a".repeat(64),
   providerMode: "test", provider: "docuseal", envelopeId: "123", signerId: "456", requiredVerification: "email_otp", lateCompletionFlag: false,
+  completedAt: null, expiresAt: new Date("2026-12-11T00:00:00Z"),
 };
 
 const formCompleted = (over: Record<string, unknown> = {}) => JSON.stringify({ event_type: "form.completed", timestamp: "2026-12-04T09:59:58Z", data: { id: 456, external_id: REQ_ID, submission: { id: 123 }, ...over } });
@@ -138,6 +139,18 @@ describe("DocuSeal webhook (§5.3)", () => {
     const c2: Calls = { db: [], applied: [], logs: [] };
     expect((await handleWebhook(req(formCompleted()), deps({ applyThrows: true }, c2))).status).toBe(503);
     expect(c2.db.at(-1)).toMatch(/^failed:/);
+  });
+
+  it("concurrent duplicate delivery: the one that loses the compare-and-set is NOT marked done (503, provider retries)", async () => {
+    const winner: Calls = { db: [], applied: [], logs: [] };
+    const loser: Calls = { db: [], applied: [], logs: [] };
+    const [a, b] = await Promise.all([
+      handleWebhook(req(formCompleted()), deps({ outcome: { result: "transitioned", from: "sent", to: "completed_pending_recheck" } }, winner)),
+      handleWebhook(req(formCompleted()), deps({ outcome: { result: "retry", reason: "lost_race" } }, loser)),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 503]);
+    expect(loser.db.at(-1)).toBe("failed:lost_race");
+    expect(loser.db.some((d) => d.startsWith("done:"))).toBe(false);
   });
 
   it("logs never contain the body, signature or personal data", async () => {

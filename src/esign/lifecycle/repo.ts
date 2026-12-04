@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { ESIGN_BUCKET } from "@/esign/send/repo";
 
 const COLUMNS =
-  "id, org_id, state, cin7_instance_id, sale_id, commercial_sha256, original_pdf_sha256, provider_mode, provider, provider_envelope_id, provider_signer_id, required_verification, late_completion_flag";
+  "id, org_id, state, cin7_instance_id, sale_id, commercial_sha256, original_pdf_sha256, provider_mode, provider, provider_envelope_id, provider_signer_id, required_verification, late_completion_flag, completed_at, expires_at";
 
 type Row = {
   id: string;
@@ -21,6 +21,8 @@ type Row = {
   provider_signer_id: string | null;
   required_verification: string;
   late_completion_flag: boolean;
+  completed_at: string | null;
+  expires_at: string;
 };
 
 const toRequest = (r: Row): LifecycleRequest => ({
@@ -37,7 +39,12 @@ const toRequest = (r: Row): LifecycleRequest => ({
   signerId: r.provider_signer_id,
   requiredVerification: r.required_verification,
   lateCompletionFlag: r.late_completion_flag,
+  completedAt: r.completed_at ? new Date(r.completed_at) : null,
+  expiresAt: new Date(r.expires_at),
 });
+
+/** esign_documents.byte_size check and the bucket's file size limit (0131). */
+export const MAX_EVIDENCE_BYTES = 20 * 1024 * 1024;
 
 const fail = (what: string, code?: string): never => {
   throw new Error(`esign lifecycle ${what} failed: ${code ?? "unknown"}`);
@@ -75,6 +82,8 @@ export function supabaseLifecycleRepo(db: SupabaseClient): LifecycleRepo {
     },
 
     async storeEvidence(req, kind: EvidenceKind, bytes, sha256, signatureValid): Promise<StoreResult> {
+      // Definite: the schema and bucket can never hold these, so retrying would loop forever.
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_EVIDENCE_BYTES) return "unstorable";
       // Re-processing (webhook retry, poller) must be idempotent and must never replace evidence.
       const existing = await db.from("esign_documents").select("sha256").eq("request_id", req.id).eq("kind", kind).maybeSingle();
       if (existing.error) fail("document read", existing.error.code);

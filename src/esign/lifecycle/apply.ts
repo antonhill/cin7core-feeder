@@ -33,10 +33,26 @@ export interface LifecycleRequest {
   signerId: string | null;
   requiredVerification: string;
   lateCompletionFlag: boolean;
+  /** Set by the trigger when the request entered completed_pending_recheck (null = never did). */
+  completedAt: Date | null;
+  /** Toolbox expiry. */
+  expiresAt: Date;
+}
+
+/**
+ * Thrown by an input source when the failure is DEFINITE, not transient (e.g. the Cin7 instance
+ * is inactive or gone). The engine maps it to needs_review instead of retrying forever.
+ */
+export class DefiniteInputFailure extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "DefiniteInputFailure";
+  }
 }
 
 export type EvidenceKind = "signed_pdf" | "audit_log";
-export type StoreResult = "stored" | "exists_same" | "exists_different";
+/** `unstorable`: the evidence can never be stored (empty, or over the bucket's size limit). */
+export type StoreResult = "stored" | "exists_same" | "exists_different" | "unstorable";
 
 export interface LifecycleRepo {
   /** Compare-and-set; true only if the row moved from `from` to `to`. */
@@ -71,7 +87,9 @@ const retry = (reason: string): ApplyOutcome => ({ result: "retry", reason });
 
 async function move(deps: LifecycleDeps, req: LifecycleRequest, to: string, reason?: string): Promise<ApplyOutcome> {
   const won = await deps.repo.transition(req.id, req.state, to);
-  if (!won) return unchanged("lost_race"); // another process moved it first; its outcome stands
+  // Another process moved it first. Report a retry, not success: the event is then not marked done,
+  // and a re-delivery re-reads the new state (re-processing is idempotent).
+  if (!won) return retry("lost_race");
   deps.log("transition", { requestId: req.id, from: req.state, to, reason: reason ?? "-" });
   return { result: "transitioned", from: req.state, to, reason };
 }
@@ -98,13 +116,22 @@ export async function applyProviderState(deps: LifecycleDeps, req: LifecycleRequ
   try {
     snap = await deps.provider.getEnvelope(ref);
   } catch (e) {
-    // The adopted envelope definitely no longer exists: inconsistent, never accepted.
-    if (e instanceof ProviderError && e.kind === "not_found" && !TERMINAL.has(req.state)) return move(deps, req, "needs_review", "envelope_not_found");
+    // A terminal request never changes, so nothing about its envelope is worth retrying for.
+    if (TERMINAL.has(req.state)) return unchanged("terminal");
+    // `not_found` is NOT treated as final here: a misconfigured or rotated API key makes every
+    // read 404. The PR7 poller confirms persistence across reads before any escalation.
+    if (e instanceof ProviderError && e.kind === "not_found") {
+      deps.log("envelope_not_found", { requestId: req.id });
+      return unchanged("envelope_not_found");
+    }
     return retry("provider_read_failed");
   }
 
   if (TERMINAL.has(req.state)) {
-    if (snap.status === "completed" && req.state !== "accepted" && !req.lateCompletionFlag) {
+    // Late = the provider completed a request that went terminal WITHOUT ever reaching
+    // completed_pending_recheck (e.g. superseded, expired). A completion that was evaluated and
+    // rejected (rejected_api_completion, needs_review from the re-check) is not late.
+    if (snap.status === "completed" && req.state !== "accepted" && !req.lateCompletionFlag && req.completedAt === null) {
       await deps.repo.flagLate(req.id);
       deps.log("late_completion", { requestId: req.id, state: req.state });
       return { result: "late_flagged" };
@@ -121,8 +148,9 @@ export async function applyProviderState(deps: LifecycleDeps, req: LifecycleRequ
 
   switch (snap.status) {
     case "pending":
-      return unchanged("pending");
+      return req.state === "completed_pending_recheck" ? move(deps, req, "needs_review", "status_regressed") : unchanged("pending");
     case "viewed":
+      if (req.state === "completed_pending_recheck") return move(deps, req, "needs_review", "status_regressed");
       return req.state === "sent" ? move(deps, req, "viewed") : unchanged("already_viewed");
     case "declined":
       return req.state === "completed_pending_recheck" ? move(deps, req, "needs_review", "declined_after_completion") : move(deps, req, "declined");
@@ -137,14 +165,18 @@ export async function applyProviderState(deps: LifecycleDeps, req: LifecycleRequ
         if (moved.result !== "transitioned") return moved;
         current = { ...req, state: "completed_pending_recheck" };
       }
-      return evaluateAcceptance(deps, current, ref);
+      return evaluateAcceptance(deps, current, snap);
     }
   }
 }
 
-/** The five acceptance conditions of §6, in a fixed order. Exported for tests. */
-export async function evaluateAcceptance(deps: LifecycleDeps, req: LifecycleRequest, ref: EnvelopeRef): Promise<ApplyOutcome> {
-  if (req.state !== "completed_pending_recheck") return unchanged("not_pending_recheck");
+/**
+ * The five acceptance conditions of §6, in a fixed order. Internal: the envelope reference is
+ * always the request's own adopted one, never a caller's.
+ */
+async function evaluateAcceptance(deps: LifecycleDeps, req: LifecycleRequest, snap: EnvelopeSnapshot): Promise<ApplyOutcome> {
+  if (req.state !== "completed_pending_recheck" || !req.envelopeId || !req.signerId) return unchanged("not_pending_recheck");
+  const ref: EnvelopeRef = { provider: deps.provider.id, envelopeId: req.envelopeId, signerId: req.signerId };
   let ev: NormalisedEvidence;
   try {
     ev = await deps.provider.fetchEvidence(ref);
@@ -161,7 +193,12 @@ export async function evaluateAcceptance(deps: LifecycleDeps, req: LifecycleRequ
   } catch {
     return retry("evidence_store_failed");
   }
+  if (signed === "unstorable" || audit === "unstorable") return move(deps, req, "needs_review", "evidence_unstorable");
   if (signed === "exists_different" || audit === "exists_different") return move(deps, req, "needs_review", "evidence_changed");
+  // Toolbox's own expiry: a completion after it is never accepted (provider expiry is the same
+  // moment, but the provider is not the only guard).
+  const completedAt = snap.completedAt ? Date.parse(snap.completedAt) : Number.NaN;
+  if (Number.isNaN(completedAt) || completedAt > req.expiresAt.getTime()) return move(deps, req, "needs_review", "completed_after_expiry");
 
   // Condition 1: completion source.
   if (ev.completionSource === "api") return move(deps, req, "rejected_api_completion", "api_completion");
@@ -183,7 +220,8 @@ export async function evaluateAcceptance(deps: LifecycleDeps, req: LifecycleRequ
   let raw: unknown;
   try {
     raw = await deps.cin7GetSale(req.orgId, req.instanceId, req.saleId);
-  } catch {
+  } catch (e) {
+    if (e instanceof DefiniteInputFailure) return move(deps, req, "needs_review", e.code);
     return retry("cin7_read_failed");
   }
   const report = deps.validate(raw);

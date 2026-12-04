@@ -5,6 +5,8 @@ import { buildWebhookDeps } from "@/esign/webhook/server";
 // DocuSeal webhook for the e-sign pilot (design record §5.3). Under api/webhooks/, which the
 // user-session middleware already excludes; authenticated only by the provider's HMAC signature.
 export const dynamic = "force-dynamic";
+// Synchronous processing (provider re-read, two PDF downloads, signature check, uploads, Cin7 GET).
+export const maxDuration = 60;
 
 export async function POST(req: Request): Promise<Response> {
   try {
