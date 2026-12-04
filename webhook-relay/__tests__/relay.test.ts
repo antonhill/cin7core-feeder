@@ -7,7 +7,8 @@ import { relayViolations } from "../scripts/check-isolation.mjs";
 
 const BYPASS = "B".repeat(32);
 const config = { toolboxOrigin: "https://toolbox.example.test", bypass: BYPASS };
-const SIG = `1796000000.${"a".repeat(64)}`;
+const NOW = 1_796_000_000;
+const SIG = `${NOW}.${"a".repeat(64)}`;
 const body = JSON.stringify({ event_type: "form.completed", timestamp: "t", data: { id: 1 } });
 
 function upstream(status = 200, throws = false) {
@@ -24,7 +25,7 @@ const post = (b: string, headers: Record<string, string> = { "x-docuseal-signatu
 describe("webhook relay", () => {
   it("forwards the exact bytes and the signature to the one Toolbox path, with the bypass, nothing else", async () => {
     const u = upstream(200);
-    const res = await relay(post(body, { "x-docuseal-signature": SIG, cookie: "a=b", origin: "https://evil.test", authorization: "Bearer x" }), config, u.f);
+    const res = await relay(post(body, { "x-docuseal-signature": SIG, cookie: "a=b", origin: "https://evil.test", authorization: "Bearer x" }), config, u.f, NOW);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
     expect(u.seen[0].url).toBe(`https://toolbox.example.test${UPSTREAM_PATH}`);
@@ -34,14 +35,14 @@ describe("webhook relay", () => {
   });
 
   it.each([401, 404, 503])("passes Toolbox's status %s through, without its body", async (s) => {
-    const res = await relay(post(body), config, upstream(s).f);
+    const res = await relay(post(body), config, upstream(s).f, NOW);
     expect(res.status).toBe(s);
     expect(await res.text()).toBe("");
   });
 
   it("a protection redirect (bypass not honoured) is reported as a failure, and network errors are 502 (DocuSeal retries)", async () => {
-    expect((await relay(post(body), config, upstream(307).f)).status).toBe(502);
-    expect((await relay(post(body), config, upstream(200, true).f)).status).toBe(502);
+    expect((await relay(post(body), config, upstream(307).f, NOW)).status).toBe(502);
+    expect((await relay(post(body), config, upstream(200, true).f, NOW)).status).toBe(502);
   });
 
   it.each([
@@ -49,15 +50,21 @@ describe("webhook relay", () => {
     ["a malformed signature", { "x-docuseal-signature": "nope" }],
   ])("%s is refused locally (never forwarded)", async (_l, h) => {
     const u = upstream();
-    expect((await relay(post(body, h as Record<string, string>), config, u.f)).status).toBe(401);
+    expect((await relay(post(body, h as Record<string, string>), config, u.f, NOW)).status).toBe(401);
+    expect(u.seen).toHaveLength(0);
+  });
+
+  it("a signature timestamp outside +-300 s is refused locally (stale replays and junk never reach Toolbox)", async () => {
+    const u = upstream();
+    for (const ts of [NOW - 301, NOW + 301]) expect((await relay(post(body, { "x-docuseal-signature": `${ts}.${"a".repeat(64)}` }), config, u.f, NOW)).status).toBe(401);
     expect(u.seen).toHaveLength(0);
   });
 
   it("only POST; bodies over 1 MB are refused before forwarding; no configuration = 404", async () => {
     const u = upstream();
-    expect((await relay(new Request("https://relay.test/api/docuseal"), config, u.f)).status).toBe(405);
-    expect((await relay(post("x".repeat(MAX_BODY_BYTES + 1)), config, u.f)).status).toBe(413);
-    expect((await relay(post(body), null, u.f)).status).toBe(404);
+    expect((await relay(new Request("https://relay.test/api/docuseal"), config, u.f, NOW)).status).toBe(405);
+    expect((await relay(post("x".repeat(MAX_BODY_BYTES + 1)), config, u.f, NOW)).status).toBe(413);
+    expect((await relay(post(body), null, u.f, NOW)).status).toBe(404);
     expect(u.seen).toHaveLength(0);
   });
 
@@ -73,7 +80,7 @@ describe("webhook relay", () => {
 
   it("the bypass never appears in a response", async () => {
     for (const s of [200, 401, 503]) {
-      const res = await relay(post(body), config, upstream(s).f);
+      const res = await relay(post(body), config, upstream(s).f, NOW);
       expect(JSON.stringify([...res.headers]) + (await res.text())).not.toContain(BYPASS);
     }
   });
@@ -89,6 +96,8 @@ describe("relay isolation (build gate)", () => {
     ["a package import", 'import x from "@supabase/supabase-js";'],
     ["an import outside the relay", 'import x from "../../src/esign/provider";'],
     ["destructured env", "const { CRON_SECRET } = process.env;"],
+    ["the whole environment", "export const all = JSON.stringify(process.env);"],
+    ["bracket access", 'export const k = process.env["VERCEL_OIDC_TOKEN"];'],
   ])("detects %s", (_l, src) => {
     const dir = mkdtempSync(join(tmpdir(), "relay-iso-"));
     for (const [p, s] of [["api/a.ts", src], ["lib/b.ts", "export const b = 1;"]]) {

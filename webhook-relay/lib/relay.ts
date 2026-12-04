@@ -4,7 +4,9 @@
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const UPSTREAM_PATH = "/api/webhooks/esign-docuseal";
-const SIGNATURE = /^\d{9,12}\.[0-9a-f]{64}$/i;
+const SIGNATURE = /^(\d{9,12})\.[0-9a-f]{64}$/i;
+/** Same window Toolbox enforces; checked here too (no secret needed) so stale junk never reaches Toolbox. */
+export const TOLERANCE_SECONDS = 300;
 
 export interface RelayConfig {
   toolboxOrigin: string;
@@ -53,13 +55,20 @@ async function readBounded(req: Request): Promise<Uint8Array<ArrayBuffer> | null
   return out;
 }
 
-export async function relay(req: Request, config: RelayConfig | null, fetchImpl: typeof fetch = fetch): Promise<Response> {
+export async function relay(req: Request, config: RelayConfig | null, fetchImpl: typeof fetch = fetch, nowSeconds: number = Math.floor(Date.now() / 1000)): Promise<Response> {
   if (!config) return empty(404);
   if (req.method !== "POST") return empty(405);
   const signature = req.headers.get("x-docuseal-signature") ?? "";
   // Shape only (the relay holds no secret): unsigned noise never reaches Toolbox.
-  if (!SIGNATURE.test(signature.trim())) return empty(401);
-  const body = await readBounded(req);
+  const m = SIGNATURE.exec(signature.trim());
+  if (!m) return empty(401);
+  if (Math.abs(nowSeconds - Number(m[1])) > TOLERANCE_SECONDS) return empty(401);
+  let body: Uint8Array<ArrayBuffer> | null;
+  try {
+    body = await readBounded(req);
+  } catch {
+    return empty(400); // the client aborted mid-body
+  }
   if (!body) return empty(413);
   let upstream: Response;
   try {
