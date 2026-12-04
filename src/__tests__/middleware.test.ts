@@ -280,4 +280,11 @@ describe("signed-in users on /signup and /login", () => {
     const res = await middleware(req);
     expect(res.status >= 300 && res.status < 400).toBe(false);
   });
+
+  it("still redirects other signed-in POSTs to /login or /signup", async () => {
+    const plain = new NextRequest("https://app.example.com/signup", { method: "POST", body: "x" });
+    expect(redirectTo(await middleware(plain), "/")).toBe(true);
+    const loginAction = new NextRequest("https://app.example.com/login", { method: "POST", headers: { "next-action": "abc123" }, body: "[]" });
+    expect(redirectTo(await middleware(loginAction), "/")).toBe(true);
+  });
 });
