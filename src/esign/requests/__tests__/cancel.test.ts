@@ -24,19 +24,22 @@ function snap(over: Partial<EnvelopeSnapshot> = {}): EnvelopeSnapshot {
   };
 }
 
-function harness(opts: { row?: LifecycleRequest | null; snapshot?: EnvelopeSnapshot | Error; casWins?: boolean; archiveFails?: boolean } = {}) {
+function harness(opts: { row?: LifecycleRequest | null; snapshot?: EnvelopeSnapshot | Error; snapshots?: (EnvelopeSnapshot | Error)[]; casWins?: boolean; archiveFails?: boolean; revokeThrows?: boolean; reloadRow?: LifecycleRequest } = {}) {
   const log: string[] = [];
+  let loads = 0;
+  let reads = 0;
   const deps: CancelDeps = {
     load: async (orgId, id) => {
       log.push(`load:${orgId}:${id}`);
-      const r = opts.row === undefined ? req("sent") : opts.row;
+      loads++;
+      const r = loads > 1 && opts.reloadRow ? opts.reloadRow : opts.row === undefined ? req("sent") : opts.row;
       return r && r.orgId === orgId && r.id === id ? r : null; // org-scoped like the real query
     },
     provider: {
       id: "docuseal",
       getEnvelope: async () => {
         log.push("read");
-        const s = opts.snapshot ?? snap();
+        const s = opts.snapshots ? opts.snapshots[Math.min(reads++, opts.snapshots.length - 1)] : (opts.snapshot ?? snap());
         if (s instanceof Error) throw s;
         return s;
       },
@@ -55,6 +58,7 @@ function harness(opts: { row?: LifecycleRequest | null; snapshot?: EnvelopeSnaps
     },
     revokeTokens: async () => {
       log.push("revoke");
+      if (opts.revokeThrows) throw new Error("db down");
       return 1;
     },
     log: (e) => void log.push(`log:${e}`),
@@ -68,7 +72,7 @@ describe("cancelRequest", () => {
   it.each([["sent"], ["viewed"]])("cancels %s: re-read, CAS to archived, revoke links, archive at the provider, in that order", async (state) => {
     const h = harness({ row: req(state) });
     expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: true });
-    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["read", `cas:${state}->archived`, "revoke", "archive"]);
+    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["read", `cas:${state}->archived`, "revoke", "read", "archive"]);
   });
 
   it("another org's request (or an unknown id) is not_found and touches nothing", async () => {
@@ -127,7 +131,36 @@ describe("cancelRequest", () => {
     const h = harness({ row: req("archived") });
     expect(await cancelRequest(h.deps, input)).toEqual({ status: "already_cancelled", providerArchived: true });
     expect(h.log).toContain("revoke");
-    expect(h.log.some((l) => l.startsWith("cas") || l === "read")).toBe(false);
+    expect(h.log.some((l) => l.startsWith("cas"))).toBe(false);
+    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["revoke", "read", "archive"]);
+  });
+
+  it("review 1: a signature between the first read and the CAS is never archived away; the engine flags it", async () => {
+    const h = harness({ snapshots: [snap(), snap({ status: "completed" })] });
+    expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: false });
+    expect(h.log).toContain("apply");
+    expect(h.log).not.toContain("archive");
+  });
+
+  it("review 1: a repeat cancel never archives a late-signed envelope", async () => {
+    const flagged = harness({ row: req("archived", { lateCompletionFlag: true }) });
+    expect(await cancelRequest(flagged.deps, input)).toEqual({ status: "already_cancelled", providerArchived: false });
+    expect(flagged.log).not.toContain("archive");
+    const signed = harness({ row: req("archived"), snapshot: snap({ status: "completed" }) });
+    expect(await cancelRequest(signed.deps, input)).toEqual({ status: "already_cancelled", providerArchived: false });
+    expect(signed.log).not.toContain("archive");
+    expect(signed.log).toContain("apply");
+  });
+
+  it("review 2: a failed token revocation still attempts the provider archive", async () => {
+    const h = harness({ revokeThrows: true });
+    expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: true });
+    expect(h.log).toContain("archive");
+  });
+
+  it("review 3: losing the CAS to a concurrent cancel reports already_cancelled", async () => {
+    const h = harness({ casWins: false, reloadRow: req("archived") });
+    expect(await cancelRequest(h.deps, input)).toEqual({ status: "already_cancelled", providerArchived: true });
   });
 
   it("log fields carry ids and outcomes only", async () => {

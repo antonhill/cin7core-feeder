@@ -91,8 +91,8 @@ export default async function EsignRequestPage({ params }: { params: Promise<{ i
               </a>
               <span className="ml-2 text-slate-500">{Math.max(1, Math.round(d.byteSize / 1024))} KB</span>
               {d.kind === "signed_pdf" && (
-                <span className={`ml-2 ${d.signatureValid ? "text-emerald-700" : "text-red-700"}`}>
-                  {d.signatureValid ? "signature valid" : "signature NOT valid"}
+                <span className={`ml-2 ${d.signatureValid === true ? "text-emerald-700" : d.signatureValid === false ? "text-red-700" : "text-slate-500"}`}>
+                  {d.signatureValid === true ? "signature valid" : d.signatureValid === false ? "signature NOT valid" : "signature not checked"}
                 </span>
               )}
               <div className="text-xs text-slate-500">

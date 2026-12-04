@@ -11,8 +11,10 @@ import "server-only";
 //     A failed read refuses the cancel (fail closed): Toolbox never cancels blind.
 //   * Toolbox state first (compare-and-set), then token revocation, then the provider archive.
 //     A signature racing the cancel ends terminal with the late-completion flag (PR6), never accepted.
-//   * A failed provider archive leaves the request cancelled in Toolbox with every link revoked (provider
-//     email is off, so the signer has no other way in); repeating the cancel retries the archive.
+//   * The provider archive happens only while a fresh read still shows the envelope open and ours: a
+//     signed envelope is never archived away (it is flagged late instead). A failed archive leaves the
+//     request cancelled in Toolbox with every link dead; a signer who already had the provider form open
+//     could still finish it, which is flagged late and never accepted. Repeating the cancel retries.
 import type { EnvelopeRef, SigningProvider } from "@/esign/provider";
 import { tenancyMatches, TERMINAL, type ApplyOutcome, type LifecycleRequest } from "@/esign/lifecycle/apply";
 import { isCancellable, isInFlight } from "@/esign/requests/status";
@@ -35,13 +37,45 @@ export type CancelOutcome =
   | { status: "already_cancelled"; providerArchived: boolean }
   | { status: "refused"; reason: "not_found" | "in_flight" | "finished" | "status_changed" | "provider_unreachable" };
 
-async function archiveAtProvider(deps: CancelDeps, ref: EnvelopeRef | null): Promise<boolean> {
-  if (!ref) return false;
+/**
+ * Archives the envelope at the provider ONLY while a fresh read still shows it open and ours. A
+ * completed envelope (a signature that raced the cancel or arrived late) is never archived: the
+ * lifecycle engine applies it instead, which on a terminal request only sets the late flag.
+ */
+async function archiveIfStillOpen(deps: CancelDeps, req: LifecycleRequest, ref: EnvelopeRef | null): Promise<boolean> {
+  if (!ref || req.lateCompletionFlag) return false;
+  let snap;
+  try {
+    snap = await deps.provider.getEnvelope(ref);
+  } catch {
+    return false;
+  }
+  if (snap.archived) return true;
+  if (!tenancyMatches(req, snap)) return false;
+  if (snap.status !== "pending" && snap.status !== "viewed") {
+    try {
+      await deps.apply({ ...req, state: "archived" });
+    } catch {
+      /* the webhook and poller retry */
+    }
+    return false;
+  }
   try {
     await deps.provider.archiveEnvelope(ref);
     return true;
   } catch {
     return false;
+  }
+}
+
+async function revokeQuietly(deps: CancelDeps, req: LifecycleRequest): Promise<number> {
+  try {
+    return await deps.revokeTokens(req.orgId, req.id);
+  } catch {
+    // The signing app already refuses every request that is not sent/viewed, so links are dead
+    // even if revocation fails; the provider archive must still be attempted.
+    deps.log("cancel_revoke_failed", { requestId: req.id });
+    return 0;
   }
 }
 
@@ -55,9 +89,9 @@ export async function cancelRequest(deps: CancelDeps, input: { orgId: string; re
   if (!req || req.orgId !== input.orgId) return { status: "refused", reason: "not_found" };
 
   if (req.state === "archived") {
-    // Idempotent repeat: make sure every link is dead and retry the provider archive.
-    await deps.revokeTokens(req.orgId, req.id);
-    const providerArchived = await archiveAtProvider(deps, refOf(deps, req));
+    // Idempotent repeat: make sure every link is dead and retry the provider archive (only if still open).
+    await revokeQuietly(deps, req);
+    const providerArchived = await archiveIfStillOpen(deps, req, refOf(deps, req));
     deps.log("cancel_repeat", { requestId: req.id, providerArchived: String(providerArchived) });
     return { status: "already_cancelled", providerArchived };
   }
@@ -84,9 +118,15 @@ export async function cancelRequest(deps: CancelDeps, input: { orgId: string; re
     return { status: "refused", reason: "status_changed" };
   }
 
-  if (!(await deps.transition(req.orgId, req.id, req.state, "archived"))) return { status: "refused", reason: "status_changed" };
-  const revoked = await deps.revokeTokens(req.orgId, req.id);
-  const providerArchived = await archiveAtProvider(deps, ref);
+  if (!(await deps.transition(req.orgId, req.id, req.state, "archived"))) {
+    // A concurrent cancel won: report it as cancelled, not as a provider change.
+    const now = await deps.load(input.orgId, input.requestId);
+    if (now?.state === "archived") return { status: "already_cancelled", providerArchived: await archiveIfStillOpen(deps, now, refOf(deps, now)) };
+    return { status: "refused", reason: "status_changed" };
+  }
+  const revoked = await revokeQuietly(deps, req);
+  // Re-read again: a signature between the first read and the CAS must not be archived away.
+  const providerArchived = await archiveIfStillOpen(deps, { ...req, state: "archived" }, ref);
   deps.log("cancelled", { requestId: req.id, from: req.state, revokedTokens: String(revoked), providerArchived: String(providerArchived) });
   return { status: "cancelled", providerArchived };
 }
@@ -98,10 +138,10 @@ export function cancelMessage(o: CancelOutcome): { ok: boolean; message: string 
         ok: true,
         message: o.providerArchived
           ? "Cancelled. The signing link no longer works."
-          : "Cancelled. The signing link no longer works. The provider copy could not be archived yet; cancel again later to retry.",
+          : "Cancelled in Toolbox: the signing link no longer opens. The provider copy could not be archived yet, so a signer who already had the form open could still finish it; such a signature is flagged as late and never accepted. Cancel again later to retry.",
       };
     case "already_cancelled":
-      return { ok: true, message: o.providerArchived ? "This request was already cancelled." : "This request was already cancelled. The provider copy could not be archived yet; try again later." };
+      return { ok: true, message: o.providerArchived ? "This request was already cancelled." : "This request was already cancelled. The provider copy is not archived (it could not be reached, or it was signed late and is kept as evidence)." };
     case "refused":
       switch (o.reason) {
         case "in_flight":
