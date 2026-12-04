@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createBrowserSupabaseClient } from "@/supabase/browser";
+import { otpErrorLogFields, otpErrorMessage } from "@/lib/auth-otp-error";
 import { Spinner } from "@/app/Spinner";
 
 type Step = "email" | "code";
@@ -33,7 +34,8 @@ export default function LoginPage() {
     const { error: signInError } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
     setIsSubmitting(false);
     if (signInError) {
-      setError(signInError.message);
+      console.error("[auth] send code failed", otpErrorLogFields(signInError, "send"));
+      setError(otpErrorMessage(signInError, "send"));
       return;
     }
     setStep("code");
@@ -58,7 +60,8 @@ export default function LoginPage() {
       // resubmit the same (now-consumed) one-time code and show a confusing
       // "invalid" error immediately after a real, successful sign-in.
       setIsSubmitting(false);
-      setError(verifyError.message);
+      console.error("[auth] verify code failed", otpErrorLogFields(verifyError, "verify"));
+      setError(otpErrorMessage(verifyError, "verify"));
       return;
     }
     // A hard navigation, not router.push()/router.refresh() — right after
