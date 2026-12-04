@@ -257,6 +257,98 @@ export function summaryRow(line: string): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Cin7's default "Sale Quote" totals block (found printing real Spark Demo quotes, 2026-12-04):
+//
+//   Quote Lines   Additional Cost   Total Quote
+//   Before Tax 2,286.00  Before Tax 0.00  Before Tax 2,286.00
+//   Tax          114.30  Tax        0.00  Tax          114.30
+//   Total      2,400.30  Total      0.00  Total      2,400.30
+//   Prepayments Total 0.00
+//   Due / (Credit) 2,400.30
+//
+// Each column has its own meaning (lines only, additional charges only, whole quote), so the
+// generic label scan (every amount beside "Total" must equal the quote total) would read the
+// 0.00 of the charges column as a contradiction. The block is recognised ONLY in this exact shape
+// and then verified column by column against Cin7; every amount must match exactly, all three
+// rows must be present once, and the prepayment rows are accepted only for a quote with no
+// prepayments. Anything else is FAIL (a differing amount) or UNVERIFIED (an unreadable or
+// incomplete block); its rows are never silently ignored.
+// ---------------------------------------------------------------------------------------------
+
+type BlockCol = "lines" | "charges" | "whole";
+type BlockRow = "before" | "tax" | "total";
+const BLOCK_COLUMNS: Record<string, BlockCol> = { "quote lines": "lines", "additional cost": "charges", "additional costs": "charges", "additional charges": "charges", "total quote": "whole" };
+const BLOCK_ROWS: Record<string, BlockRow> = { "before tax": "before", tax: "tax", total: "total" };
+const normCell = (c: string) => collapseLetterSpacing(c.replace(/\s+/g, " ").trim()).toLowerCase();
+
+export interface SplitSummaryBlock {
+  /** Row indices of the block (header, the three rows, and accepted prepayment rows). */
+  rows: Set<number>;
+  status: CheckStatus;
+  reason?: string;
+}
+
+export function splitSummaryBlock(lines: string[], snapshot: QuoteSnapshot): SplitSummaryBlock | null {
+  const cellsOf = (i: number) => lines[i].split("\t").map(normCell).filter((c) => c !== "");
+  const sum = (xs: number[]) => round2(xs.reduce((a, b) => a + b, 0));
+  for (let i = 0; i < lines.length; i++) {
+    const head = cellsOf(i);
+    if (head.length < 2 || !head.every((c) => c in BLOCK_COLUMNS)) continue;
+    const cols = head.map((c) => BLOCK_COLUMNS[c]);
+    if (!cols.includes("whole") || new Set(cols).size !== cols.length) continue;
+    const linesBefore = sum(snapshot.lines.map((l) => l.total));
+    const linesTax = sum(snapshot.lines.map((l) => l.tax));
+    const chargesBefore = sum(snapshot.additionalCharges.map((c) => c.total));
+    const chargesTax = sum(snapshot.additionalCharges.map((c) => c.tax));
+    const expected: Record<BlockCol, Record<BlockRow, number>> = {
+      lines: { before: linesBefore, tax: linesTax, total: round2(linesBefore + linesTax) },
+      charges: { before: chargesBefore, tax: chargesTax, total: round2(chargesBefore + chargesTax) },
+      whole: { before: snapshot.totalBeforeTax, tax: snapshot.tax, total: snapshot.total },
+    };
+    const rows = new Set<number>([i]);
+    const seen = new Set<BlockRow>();
+    let j = i + 1;
+    for (; j < lines.length && seen.size < 3; j++) {
+      const cells = cellsOf(j);
+      if (cells.length !== cols.length * 2) break;
+      const label = cells[0];
+      const role = BLOCK_ROWS[label];
+      if (!role || seen.has(role) || cells.some((c, k) => k % 2 === 0 && c !== label)) return { rows, status: "UNVERIFIED", reason: "summary_block_unreadable" };
+      for (let k = 0; k < cols.length; k++) {
+        const a = readMoneyCell(lines[j].split("\t").map((c) => c.trim()).filter((c) => c !== "")[k * 2 + 1]);
+        const want = exactCents(expected[cols[k]][role]);
+        if (a.kind !== "amount" || want === null) return { rows, status: "UNVERIFIED", reason: "summary_block_unreadable" };
+        if (a.cents !== want) return { rows: new Set([...rows, j]), status: "FAIL", reason: "summary_block_differs" };
+      }
+      rows.add(j);
+      seen.add(role);
+    }
+    if (seen.size !== 3) return { rows, status: "UNVERIFIED", reason: "summary_block_incomplete" };
+    // Optional prepayment rows directly below: accepted only for a quote without prepayments.
+    const pair = (k: number, label: RegExp) => {
+      if (k >= lines.length) return null;
+      const raw = lines[k].split("\t").map((c) => c.trim()).filter((c) => c !== "");
+      if (raw.length !== 2 || !label.test(normCell(raw[0]))) return null;
+      const a = readMoneyCell(raw[1]);
+      return a.kind === "amount" ? a.cents : NaN;
+    };
+    const prepaid = pair(j, /^prepayments?\s+total$/);
+    if (prepaid !== null) {
+      if (snapshot.prepayments.length > 0) return { rows, status: "UNVERIFIED", reason: "summary_block_prepayments_unsupported" };
+      if (prepaid !== 0) return { rows: new Set([...rows, j]), status: "FAIL", reason: "summary_block_differs" };
+      rows.add(j);
+      const due = pair(j + 1, /^due\s*\/\s*\(credit\)$/);
+      if (due !== null) {
+        if (due !== exactCents(snapshot.total)) return { rows: new Set([...rows, j + 1]), status: "FAIL", reason: "summary_block_differs" };
+        rows.add(j + 1);
+      }
+    }
+    return { rows, status: "PASS" };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Presence helpers
 // ---------------------------------------------------------------------------------------------
 
@@ -723,18 +815,25 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
   const placeholders = all.match(PLACEHOLDER) ?? [];
   checks.push(placeholders.length === 0 ? statusCheck("no_unfilled_template_fields", "PASS") : statusCheck("no_unfilled_template_fields", "FAIL", "unfilled_placeholders"));
 
+  // 1b. Cin7's default three-column totals block, verified column by column (see splitSummaryBlock).
+  const block = splitSummaryBlock(lines, snapshot);
+  if (block) checks.push(statusCheck("summary_block_matches_cin7", block.status, block.reason));
+  const labelSkip = new Set<number>([...hi.skip, ...(block?.rows ?? [])]);
+
   // 2. Every grand-total label resolves, and every amount beside one equals the Cin7 Total.
-  const grand = scanLabel(lines, GRAND, NOT_GRAND, hi.skip);
-  checks.push(labelledCheck("labelled_total_equals_cin7_total", grand, snapshot.total, true)!);
+  const grand = scanLabel(lines, GRAND, NOT_GRAND, labelSkip);
+  const grandCheck = labelledCheck("labelled_total_equals_cin7_total", grand, snapshot.total, true)!;
+  // A verified block carries the grand total; a missing label elsewhere is then not a gap.
+  checks.push(grand.hits === 0 && block?.status === "PASS" ? statusCheck("labelled_total_equals_cin7_total", "PASS") : grandCheck);
 
   // 3/4. Sub-total and tax labels, when the document has them, resolve and match.
-  const sub = labelledCheck("labelled_subtotal_equals_cin7", scanLabel(lines, SUBTOTAL, null, hi.skip), snapshot.totalBeforeTax, false);
+  const sub = labelledCheck("labelled_subtotal_equals_cin7", scanLabel(lines, SUBTOTAL, null, labelSkip), snapshot.totalBeforeTax, false);
   if (sub) checks.push(sub);
-  const tax = labelledCheck("labelled_tax_equals_cin7", scanLabel(lines, TAX, NOT_TAX, hi.skip), snapshot.tax, false);
+  const tax = labelledCheck("labelled_tax_equals_cin7", scanLabel(lines, TAX, NOT_TAX, labelSkip), snapshot.tax, false);
   if (tax) checks.push(tax);
   // Cin7's total discount: list price minus line total, summed over lines and charges.
   const cin7Discount = round2([...snapshot.lines, ...snapshot.additionalCharges].reduce((acc, x) => acc + (round2(x.quantity * x.price) - x.total), 0));
-  const disc = labelledCheck("labelled_discount_equals_cin7", scanLabel(lines, DISCOUNT, null, hi.skip), cin7Discount, false, true);
+  const disc = labelledCheck("labelled_discount_equals_cin7", scanLabel(lines, DISCOUNT, null, labelSkip), cin7Discount, false, true);
   if (disc) checks.push(disc);
 
   // 5. Quote identity: Order.SaleOrderNumber, as a whole identifier.
@@ -758,7 +857,8 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
 
   // 9. Every line and charge: total printed, and one distinct, column-consistent row each; no extra item rows.
   const isSummaryRow = (line: string) => summaryRow(line);
-  const rowReport = matchRows(lines, snapshot, isSummaryRow, aligned, hi);
+  // Rows of the totals block are never items (its own check above decides whether it is valid).
+  const rowReport = matchRows(lines, snapshot, isSummaryRow, aligned, { ...hi, skip: labelSkip });
   checks.push(statusCheck("item_table_header", rowReport.header, "header_ambiguous_or_unmapped"));
   if (snapshot.lines.length > 0) {
     checks.push(snapshot.lines.every((l) => has(l.total)) ? statusCheck("line_totals_in_pdf", "PASS") : statusCheck("line_totals_in_pdf", "FAIL", "line_total_missing"));
@@ -778,7 +878,8 @@ export function matchQuotePdf(lines: string[], snapshot: QuoteSnapshot, layout: 
       .filter((c): c is number => c !== null),
   );
   const maxLine = Math.max(0, ...[...snapshot.lines, ...snapshot.additionalCharges].map((x) => exactCents(x.total) ?? 0));
-  const unexplained = lines.some((l) => {
+  const unexplained = lines.some((l, li) => {
+    if (block?.status === "PASS" && block.rows.has(li)) return false; // verified column by column above
     const cells = l.split("\t").map((c) => collapseLetterSpacing(c.replace(/\s+/g, " ").trim()));
     if (!cells.some((c) => LABEL_WORD.test(c) && numericCell(c) === null)) return false;
     return cells.some((c) => {
