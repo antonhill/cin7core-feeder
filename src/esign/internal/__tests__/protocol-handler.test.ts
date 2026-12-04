@@ -101,6 +101,8 @@ describe("internal resolve handler (SA-6 refusal list)", () => {
     ["a browser request (Origin header)", () => signed(goodBody, { extra: { origin: "https://sign.example.test" } }).req],
     ["a Toolbox session cookie", () => signed(goodBody, { extra: { cookie: "sb-x-auth-token=abc" } }).req],
     ["a CRON_SECRET-style bearer", () => signed(goodBody, { extra: { authorization: "Bearer cron-secret" } }).req],
+    ["a request signed with an ESIGN_RECONCILE_SECRET-style key (not a signing-app key)", () => signed(goodBody, { key: Buffer.alloc(32, 0x52), keyId: "reconcile-k1" }).req],
+    ["reconcile-route headers instead of signing-app headers", () => new Request(`https://toolbox.test${RESOLVE_PATH}`, { method: "POST", body: goodBody, headers: { "x-esign-key-id": "k1", "x-esign-timestamp": String(NOW), "x-esign-nonce": "a".repeat(32), "x-esign-signature": "b".repeat(64) } })],
     ["an over-long body", () => signed("x".repeat(MAX_BODY_BYTES + 1)).req],
   ])("refuses %s with 401, no body and no database write", async (_l, make) => {
     const res = await handleResolve(make(), deps({}, calls));
@@ -131,9 +133,17 @@ describe("internal resolve handler (SA-6 refusal list)", () => {
     expect(calls.resolved).toEqual([]);
   });
 
-  it("an unexpected resolve error is the uniform refusal, not a 500", async () => {
+  it("an unexpected resolve error is the uniform refusal, not a 500, and is logged without input", async () => {
     const { req } = signed(goodBody);
     const res = await handleResolve(req, deps({ resolveThrows: true }, calls));
     expect(JSON.parse(await res.text())).toEqual({ ok: false, code: "unavailable" });
+    expect(calls.logs[0]).toEqual({ keyId: "k1", error: "db down" });
+    expect(JSON.stringify(calls.logs)).not.toContain(TOKEN);
+  });
+
+  it("the signing app builds exactly the adapter's branding CSS (it never copies CSS from a descriptor)", async () => {
+    const { brandingCss: adapterCss } = await import("@/esign/docuseal/adapter");
+    const { brandingCss: appCss } = await import("../../../../signing-app/lib/embed-policy");
+    for (const [p, t] of [["#0A7D4F", "#FFFFFF"], ["#123abc", "#000000"]]) expect(appCss(p, t)).toBe(adapterCss({ primary: p, primaryText: t }));
   });
 });

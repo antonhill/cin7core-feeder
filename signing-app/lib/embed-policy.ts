@@ -6,9 +6,23 @@
 export const EMBED_SCRIPT_SRC = "https://cdn.docuseal.com/js/form.js";
 export const EMBED_ELEMENT = "docuseal-form";
 export const SCRIPT_ORIGINS = ["https://cdn.docuseal.com"] as const;
-export const APP_ORIGINS = ["https://docuseal.com", "https://docuseal.eu"] as const;
-/** Attributes the element may carry; anything else in a descriptor is refused. */
-export const EMBED_ATTRIBUTES = new Set(["data-src", "data-custom-css", "data-with-title", "data-email", "data-logo", "data-language"]);
+/** Pinned to the pilot account's region (DOCUSEAL_API_BASE = api.docuseal.com). */
+export const APP_ORIGINS = ["https://docuseal.com"] as const;
+
+/**
+ * The element's attributes are built HERE, never copied from the descriptor (§9.3, T12): data-src
+ * (origin- and path-checked), data-with-title "false", and data-custom-css generated from the
+ * already-validated colour tokens by the same fixed template the adapter uses
+ * (src/esign/docuseal/adapter.ts brandingCss; a Toolbox test pins the two together). No email,
+ * logo (SA-1 logo proxy not built yet) or language attribute is ever rendered.
+ */
+export const DESCRIPTOR_ATTRIBUTES = new Set(["data-src", "data-custom-css", "data-with-title"]);
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+
+export function brandingCss(primary: string, primaryText: string): string {
+  if (!HEX.test(primary) || !HEX.test(primaryText)) throw new Error("colour tokens must be #RRGGBB");
+  return `#submit_form_button{background-color:${primary};border-color:${primary};color:${primaryText}} .base-button{background-color:${primary};border-color:${primary};color:${primaryText}}`;
+}
 
 export function buildCsp(nonce: string): string {
   const app = APP_ORIGINS.join(" ");

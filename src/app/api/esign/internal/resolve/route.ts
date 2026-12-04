@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request): Promise<Response> {
   try {
     return await handleResolve(req, buildHandlerDeps());
-  } catch {
+  } catch (e) {
     // e.g. the nonce store is unreachable: nothing is resolved, nothing is revealed.
+    console.error("[esign] resolve unavailable", e instanceof Error ? e.message.slice(0, 120) : "unknown");
     return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
   }
 }

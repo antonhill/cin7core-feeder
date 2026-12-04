@@ -4,6 +4,7 @@
   "private": true,
   "description": "Separately deployed e-sign signing page (design record §9.2a, option A). Its own app root: no Toolbox code, no Supabase, no cookies, no Toolbox secrets. Holds one secret: its key for the Toolbox internal API (SA-2).",
   "scripts": {
+    "prebuild": "node scripts/check-isolation.mjs",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start"
   },

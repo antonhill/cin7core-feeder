@@ -88,7 +88,9 @@ export async function handleResolve(req: Request, deps: HandlerDeps): Promise<Re
   } else {
     try {
       result = await deps.resolve(parsed, v.keyId);
-    } catch {
+    } catch (e) {
+      // The message is a fixed "<what> failed: <code>" string (repo.ts); never input or tokens.
+      deps.log({ keyId: v.keyId, error: e instanceof Error ? e.message.slice(0, 120) : "unknown" });
       result = UNAVAILABLE;
     }
   }

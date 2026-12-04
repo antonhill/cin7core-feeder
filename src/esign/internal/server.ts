@@ -27,19 +27,21 @@ export function buildResolveDeps(db: SupabaseClient, env: Record<string, string 
 }
 
 export function buildHandlerDeps(env: Record<string, string | undefined> = process.env): HandlerDeps {
-  const db = createServiceRoleClient();
+  // Created only when first needed, i.e. after the kill switch and the signature checks.
+  let client: SupabaseClient | null = null;
+  const db = () => (client ??= createServiceRoleClient());
   return {
     env,
     nowSeconds: () => Math.floor(Date.now() / 1000),
     async insertNonce(keyId, nonce) {
-      const { error } = await db.from("esign_internal_nonces").insert({ key_id: keyId, nonce });
+      const { error } = await db().from("esign_internal_nonces").insert({ key_id: keyId, nonce });
       if (!error) return true;
       if (error.code === "23505") return false;
       throw new Error(`esign nonce insert failed: ${error.code ?? "unknown"}`);
     },
     async resolve(input, keyId) {
       // Built per call so an unconfigured provider is a refusal, not a module-load failure.
-      return resolveSigningToken(buildResolveDeps(db, env), input, keyId);
+      return resolveSigningToken(buildResolveDeps(db(), env), input, keyId);
     },
     log(fields) {
       console.info("[esign] resolve", fields);

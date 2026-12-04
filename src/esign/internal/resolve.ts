@@ -25,7 +25,9 @@ const CHANGED: ResolveResult = { ok: false, code: "quote_changed" };
 export const LIMITS = {
   token: { windowSeconds: 600, max: 30 },
   ip: { windowSeconds: 600, max: 60 },
-  key: { windowSeconds: 60, max: 600 },
+  // Counted only for requests that already passed the per-IP limit, so one host cannot spend it.
+  // Defence in depth only: the signing app's own Vercel firewall rate rule is the first line.
+  key: { windowSeconds: 60, max: 3000 },
   /** At most one Cin7 re-check per token per window (reloads and link scanners, T9). */
   cin7Cooldown: { windowSeconds: 60 },
 } as const;
@@ -56,8 +58,8 @@ export interface ResolvableRequest {
 export interface ResolveRepo {
   /** esign_rate_limit_hit: true while within the limit. */
   rateLimitHit(scope: "token" | "ip" | "key", subjectHash: string, windowSeconds: number, max: number): Promise<boolean>;
-  /** True when a marker row for this subject exists in a window that has not ended. Read-only. */
-  hasLiveMarker(subjectHash: string): Promise<boolean>;
+  /** True when a marker row for this subject exists. Read-only. */
+  hasMarker(subjectHash: string): Promise<boolean>;
   findToken(tokenSha256: string): Promise<TokenRow | null>;
   loadRequest(orgId: string, requestId: string): Promise<ResolvableRequest | null>;
   orgDisplay(orgId: string): Promise<{ enabled: boolean; orgName: string; primary: string | null; primaryText: string | null } | null>;
@@ -79,6 +81,24 @@ export interface ResolveDeps {
 export const subjectHash = (kind: string, value: string): string => hashSigningToken(`esign-rl-v1:${kind}:${value}`);
 
 /**
+ * IPv6 addresses are limited per /64 (one host usually holds a whole /64); IPv4, and IPv4-mapped
+ * IPv6, per address. Pure string handling (no network module in src/esign, boundary rule).
+ * Anything unparseable is used as-is.
+ */
+export function ipSubject(ip: string): string {
+  const t = ip.trim().toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(t);
+  if (mapped) return mapped[1];
+  if (!t.includes(":") || !/^[0-9a-f:]+$/.test(t) || (t.match(/::/g) ?? []).length > 1) return t;
+  const [head, tail = ""] = t.split("::");
+  const h = head ? head.split(":") : [];
+  const tl = tail ? tail.split(":") : [];
+  const groups = t.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - tl.length)).fill("0"), ...tl] : h;
+  if (groups.length !== 8 || groups.some((g) => g.length === 0 || g.length > 4)) return t;
+  return `${groups.slice(0, 4).map((x) => x.padStart(4, "0")).join(":")}::/64`;
+}
+
+/**
  * Resolves one signing token. `keyId` is the verified SA-2 key id (rate-limited per key).
  * Never throws for an expected condition; an unexpected repo error propagates (the route maps it
  * to the uniform refusal).
@@ -87,9 +107,10 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
   const { repo } = deps;
   if (!deps.config.enabled) return UNAVAILABLE;
 
-  // Rate limits first: per key and per client IP, before anything about the token is looked up.
+  // Rate limits first, per client IP (/64 for IPv6) and only then per key, so a host over its own
+  // limit cannot also exhaust the key's shared budget. Both run before anything about the token.
+  if (!(await repo.rateLimitHit("ip", subjectHash("ip", ipSubject(input.clientIp)), LIMITS.ip.windowSeconds, LIMITS.ip.max))) return UNAVAILABLE;
   if (!(await repo.rateLimitHit("key", subjectHash("key", keyId), LIMITS.key.windowSeconds, LIMITS.key.max))) return UNAVAILABLE;
-  if (!(await repo.rateLimitHit("ip", subjectHash("ip", input.clientIp), LIMITS.ip.windowSeconds, LIMITS.ip.max))) return UNAVAILABLE;
   if (!TOKEN_SHAPE.test(input.token)) return UNAVAILABLE;
   const tokenSha = hashSigningToken(input.token);
   if (!(await repo.rateLimitHit("token", subjectHash("token", tokenSha), LIMITS.token.windowSeconds, LIMITS.token.max))) return UNAVAILABLE;
@@ -106,11 +127,16 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
   // no longer allow-listed, attestation or signing origin withdrawn.
   if (staticSandboxRefusals(deps.config, req.instanceId, req.recipientEmail).length) return UNAVAILABLE;
 
-  // Cin7 re-check, at most once per token per cooldown window. Within the window a page is served
-  // only if this window's re-check succeeded; otherwise (failed, or still running) "try again".
+  // Cin7 re-check, at most once per token per cooldown window. The window is fixed when the request
+  // starts (this server's clock) and is part of both subjects, so a check is only ever credited to
+  // its own window. Within a window a page is served only if THAT window's check succeeded;
+  // otherwise (it failed, or is still running) "try again".
   const ref: EnvelopeRef = { provider: req.provider as EnvelopeRef["provider"], envelopeId: req.envelopeId, signerId: req.signerId };
-  const okMarker = subjectHash("cin7-ok", tokenSha);
-  const firstInWindow = await repo.rateLimitHit("token", subjectHash("cin7-check", tokenSha), LIMITS.cin7Cooldown.windowSeconds, 1);
+  const W = LIMITS.cin7Cooldown.windowSeconds;
+  const window = String(Math.floor(now.getTime() / 1000 / W));
+  const okMarker = subjectHash("cin7-ok", `${tokenSha}:${window}`);
+  // Rows live two windows so a marker written late in its window is still readable in it.
+  const firstInWindow = await repo.rateLimitHit("token", subjectHash("cin7-check", `${tokenSha}:${window}`), 2 * W, 1);
   if (firstInWindow) {
     let raw: unknown;
     try {
@@ -130,8 +156,8 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
       }
       return CHANGED;
     }
-    await repo.rateLimitHit("token", okMarker, LIMITS.cin7Cooldown.windowSeconds, 1_000_000);
-  } else if (!(await repo.hasLiveMarker(okMarker))) {
+    await repo.rateLimitHit("token", okMarker, 2 * W, 1_000_000);
+  } else if (!(await repo.hasMarker(okMarker))) {
     return RETRY;
   }
 
@@ -145,6 +171,9 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
   } catch {
     return RETRY;
   }
+  // Close the time-of-check gap: a concurrent request may have superseded it meanwhile.
+  const still = await repo.loadRequest(tok.orgId, tok.requestId);
+  if (!still || (still.state !== "sent" && still.state !== "viewed")) return UNAVAILABLE;
   const expiresAt = new Date(Math.min(tok.expiresAt.getTime(), req.expiresAt.getTime())).toISOString();
   return { ok: true, branding: { orgName: org.orgName.slice(0, 120), primary: branding.primary, primaryText: branding.primaryText }, embed, expiresAt };
 }

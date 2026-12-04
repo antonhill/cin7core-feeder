@@ -15,14 +15,10 @@ export function supabaseResolveRepo(db: SupabaseClient): ResolveRepo {
       return data === true;
     },
 
-    async hasLiveMarker(subjectHash) {
-      const { data, error } = await db
-        .from("esign_rate_limits")
-        .select("subject_hash")
-        .eq("scope", "token")
-        .eq("subject_hash", subjectHash)
-        .gt("expires_at", new Date().toISOString())
-        .limit(1);
+    async hasMarker(subjectHash) {
+      // The subject already carries its window (resolve.ts), so existence is the whole test: no
+      // comparison between this server's clock and the database's.
+      const { data, error } = await db.from("esign_rate_limits").select("subject_hash").eq("scope", "token").eq("subject_hash", subjectHash).limit(1);
       if (error) fail("marker read", error.code);
       return (data ?? []).length > 0;
     },

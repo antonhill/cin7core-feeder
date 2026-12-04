@@ -1,64 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve, dirname } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { isolationViolations } from "../scripts/check-isolation.mjs";
 import { buildCsp } from "../lib/embed-policy";
 import { securityHeaders } from "../proxy";
 
 // SA-1 / SA-6: the signing app is a separate app root with no Toolbox code, no Supabase, no
-// cookies and exactly three environment variables.
+// cookies and exactly three environment variables. The same check runs as the app's `prebuild`,
+// so its own build fails on a violation.
 const ROOT = resolve(__dirname, "..");
-function sources(dir = ROOT, out: string[] = []): string[] {
-  for (const e of readdirSync(dir)) {
-    if (e === "node_modules" || e === ".next" || e === "__tests__") continue;
-    const p = join(dir, e);
-    if (statSync(p).isDirectory()) sources(p, out);
-    else if (/\.(ts|tsx|mjs|js)$/.test(e) && e !== "next-env.d.ts") out.push(p);
+
+function fakeApp(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "sa-iso-"));
+  const base: Record<string, string> = {
+    "lib/env.ts": "export const read = (env = process.env) => env.ESIGN_TOOLBOX_ORIGIN;",
+    "next.config.ts": "export default {};",
+    ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`lib/f${i}.ts`, "export const x = 1;"])),
+    ...files,
+  };
+  for (const [rel, src] of Object.entries(base)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), src);
   }
-  return out;
+  return root;
 }
-const files = sources();
-const ALLOWED_ENV = new Set(["ESIGN_TOOLBOX_ORIGIN", "ESIGN_SIGNING_APP_KEY_ID", "ESIGN_SIGNING_APP_KEY"]);
-const ALLOWED_PACKAGES = /^(?:next(?:\/[a-z/-]+)?|react|react-dom|node:[a-z/]+)$/;
 
 describe("signing app isolation (SA-1)", () => {
-  it("finds its sources", () => {
-    expect(files.length).toBeGreaterThan(8);
+  it("the real app passes", () => {
+    expect(isolationViolations(ROOT)).toEqual([]);
   });
 
-  it("references no environment variable except its three", () => {
-    for (const f of files) {
-      const src = readFileSync(f, "utf8");
-      for (const m of src.matchAll(/process\.env(?:\.([A-Z0-9_]+)|\[\s*["'`]?([^\]"'`]*))/g)) {
-        const name = m[1] ?? m[2];
-        expect(ALLOWED_ENV.has(name), `${relative(ROOT, f)} reads process.env.${name}`).toBe(true);
-      }
-      expect(src, relative(ROOT, f)).not.toMatch(/NEXT_PUBLIC_|SUPABASE|CIN7_|DOCUSEAL_|CRON_SECRET|RECONCILE_SECRET|RESEND_/);
-    }
-  });
-
-  it("imports only its own files, next, react and node builtins (never Toolbox code)", () => {
-    for (const f of files) {
-      for (const m of readFileSync(f, "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
-        const spec = m[1];
-        if (spec.startsWith(".")) {
-          const target = resolve(dirname(f), spec);
-          expect(target.startsWith(ROOT + "/") , `${relative(ROOT, f)} imports ${spec} outside the app root`).toBe(true);
-        } else {
-          expect(ALLOWED_PACKAGES.test(spec), `${relative(ROOT, f)} imports ${spec}`).toBe(true);
-        }
-      }
-    }
-  });
-
-  it("sets no cookies, has no server actions and no Supabase client", () => {
-    for (const f of files) {
-      const src = readFileSync(f, "utf8");
-      expect(src, relative(ROOT, f)).not.toMatch(/cookies\(|set-cookie|Set-Cookie|\.cookies\.|["']use server["']|@supabase/);
-    }
-  });
-
-  it("is built from its own root (turbopack.root is this directory)", () => {
+  it("is built from its own root, and the check gates its build", () => {
     expect(readFileSync(join(ROOT, "next.config.ts"), "utf8")).toMatch(/turbopack:\s*\{\s*root:\s*__dirname\s*\}/);
+    expect(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts.prebuild).toBe("node scripts/check-isolation.mjs");
+  });
+
+  it.each([
+    ["a fourth variable read in env.ts", { "lib/env.ts": "export const r = (env = process.env) => env.SUPABASE_SERVICE_ROLE_KEY;" }],
+    ["process.env outside env.ts", { "lib/a.ts": "export const k = process.env.ESIGN_SIGNING_APP_KEY;" }],
+    ["destructuring process.env", { "lib/a.ts": "const { CRON_SECRET } = process.env; export { CRON_SECRET };" }],
+    ["process['env']", { "lib/a.ts": "export const e = process['env'];" }],
+    ["a Toolbox import by relative path", { "lib/a.ts": 'import { x } from "../../src/esign/send/flow";' }],
+    ["an alias import", { "lib/a.ts": 'import { x } from "@/esign/send/flow";' }],
+    ["a require of another package", { "lib/a.ts": 'const s = require("@supabase/supabase-js");' }],
+    ["a non-literal dynamic import", { "lib/a.ts": "const m = await import(name);" }],
+    ["cookies", { "app/a.tsx": 'import { cookies } from "next/headers"; export const c = () => cookies();' }],
+    ["a server action", { "app/a.ts": '"use server";\nexport async function f() {}' }],
+  ])("detects %s", (_l, files) => {
+    expect(isolationViolations(fakeApp(files)).length).toBeGreaterThan(0);
   });
 });
 

@@ -3,7 +3,7 @@
 // signed for this request's nonce, and its content must fit the embed policy.
 import { readEnv, type SigningAppEnv } from "./env";
 import { REQ_HEADERS, newNonce, signRequest, verifyResponse } from "./protocol";
-import { allowedEmbedSrc, EMBED_ATTRIBUTES, EMBED_ELEMENT, EMBED_SCRIPT_SRC } from "./embed-policy";
+import { allowedEmbedSrc, brandingCss, DESCRIPTOR_ATTRIBUTES, EMBED_ELEMENT, EMBED_SCRIPT_SRC } from "./embed-policy";
 
 export const RESOLVE_PATH = "/api/esign/internal/resolve";
 const TIMEOUT_MS = 8000;
@@ -23,11 +23,31 @@ export interface ToolboxDeps {
 const UNAVAILABLE: PageModel = { kind: "unavailable" };
 const RETRY: PageModel = { kind: "retry_later" };
 
+/** Streams the body with a hard cap (a chunked response has no Content-Length to check). */
 async function readBounded(res: Response): Promise<Uint8Array | null> {
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (!Number.isFinite(declared) || declared > MAX_RESPONSE_BYTES) return null;
-  const buf = new Uint8Array(await res.arrayBuffer());
-  return buf.byteLength > MAX_RESPONSE_BYTES ? null : buf;
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
 }
 
 /** Validates the signed JSON from Toolbox into what the page may render. Exported for tests. */
@@ -45,12 +65,15 @@ export function toPageModel(json: unknown): PageModel {
   if (e.scriptSrc !== EMBED_SCRIPT_SRC || e.element !== EMBED_ELEMENT) return UNAVAILABLE;
   const attrs = e.attributes as Record<string, unknown> | undefined;
   if (!attrs || typeof attrs !== "object") return UNAVAILABLE;
-  const attributes: Record<string, string> = {};
-  for (const [k, v] of Object.entries(attrs)) {
-    if (!EMBED_ATTRIBUTES.has(k) || typeof v !== "string" || v.length > 8192) return UNAVAILABLE;
-    attributes[k] = v;
-  }
-  if (!attributes["data-src"] || !allowedEmbedSrc(attributes["data-src"])) return UNAVAILABLE;
+  // Only the three expected attributes may be present, and only data-src is taken from Toolbox.
+  for (const k of Object.keys(attrs)) if (!DESCRIPTOR_ATTRIBUTES.has(k)) return UNAVAILABLE;
+  const src = attrs["data-src"];
+  if (typeof src !== "string" || !allowedEmbedSrc(src)) return UNAVAILABLE;
+  if (attrs["data-with-title"] !== undefined && attrs["data-with-title"] !== "false") return UNAVAILABLE;
+  const css = brandingCss(b.primary, b.primaryText);
+  // The incoming CSS must be exactly what the fixed template gives for these tokens.
+  if (attrs["data-custom-css"] !== undefined && attrs["data-custom-css"] !== css) return UNAVAILABLE;
+  const attributes: Record<string, string> = { "data-src": src, "data-custom-css": css, "data-with-title": "false" };
   return { kind: "sign", orgName: b.orgName, primary: b.primary, primaryText: b.primaryText, scriptSrc: EMBED_SCRIPT_SRC, element: EMBED_ELEMENT, attributes, expiresAt: r.expiresAt };
 }
 
@@ -92,7 +115,10 @@ export async function resolveForPage(token: string, clientIp: string, userAgent:
   }
 }
 
-/** Vercel sets x-real-ip / x-forwarded-for; only the first hop is used, as a rate-limit subject. */
+/**
+ * Vercel overwrites x-real-ip / x-forwarded-for, so they are trustworthy ONLY when this app is
+ * served directly by Vercel (never behind another proxy). Used only as a rate-limit subject.
+ */
 export function clientIpFrom(h: Headers): string {
   const real = h.get("x-real-ip")?.trim();
   if (real) return real.slice(0, 64);

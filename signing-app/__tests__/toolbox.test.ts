@@ -14,7 +14,11 @@ const goodOk = {
   embed: {
     scriptSrc: "https://cdn.docuseal.com/js/form.js",
     element: "docuseal-form",
-    attributes: { "data-src": "https://docuseal.com/s/AbCdEf123456", "data-custom-css": ":root{--x:#112233}", "data-with-title": "false" },
+    attributes: {
+      "data-src": "https://docuseal.com/s/AbCdEf123456",
+      "data-custom-css": "#submit_form_button{background-color:#112233;border-color:#112233;color:#FFFFFF} .base-button{background-color:#112233;border-color:#112233;color:#FFFFFF}",
+      "data-with-title": "false",
+    },
     cspOrigins: { script: [], connect: [], img: [], frame: [], style: [] },
   },
   expiresAt: "2026-12-11T10:00:00.000Z",
@@ -47,6 +51,8 @@ describe("resolveForPage", () => {
     const t = fakeToolbox(goodOk);
     const m = await run(t);
     expect(m).toMatchObject({ kind: "sign", orgName: "Fictitious Trading", element: "docuseal-form" });
+    // The rendered attributes are built locally, never copied.
+    expect(m.kind === "sign" && Object.keys(m.attributes).sort()).toEqual(["data-custom-css", "data-src", "data-with-title"]);
     expect(t.seen[0].url).toBe("https://toolbox.example.test/api/esign/internal/resolve");
     expect(t.seen[0].init.redirect).toBe("error");
     expect(JSON.parse(String(t.seen[0].init.body))).toEqual({ token: TOKEN, clientIp: "203.0.113.9", userAgent: "ua" });
@@ -64,6 +70,11 @@ describe("resolveForPage", () => {
     expect(await run(fakeToolbox(goodOk, { throws: true }))).toEqual({ kind: "retry_later" });
     expect(await run(fakeToolbox(goodOk, { status: 503 }))).toEqual({ kind: "retry_later" });
     expect(await run(fakeToolbox(goodOk, { status: 401 }))).toEqual({ kind: "unavailable" });
+  });
+
+  it("refuses an oversized response even without a Content-Length", async () => {
+    const big = { ...goodOk, branding: { ...goodOk.branding, orgName: "x".repeat(70_000) } };
+    expect(await run(fakeToolbox(big))).toEqual({ kind: "unavailable" });
   });
 
   it("never sends a token that cannot be ours, and refuses with no configuration", async () => {
@@ -88,6 +99,11 @@ describe("toPageModel: a descriptor can never widen what the page renders", () =
     ["another element", withEmbed({ element: "script" })],
     ["an unknown attribute", withEmbed({ attributes: { ...goodOk.embed.attributes, onload: "alert(1)" } })],
     ["a data-src on another origin", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-src": "https://evil.example/s/AbCdEf123456" } })],
+    ["free-form CSS (not the fixed template for these tokens)", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-custom-css": "#otp{display:none}" } })],
+    ["a recipient email attribute", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-email": "x@example.test" } })],
+    ["a logo attribute", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-logo": "https://docuseal.com/x.png" } })],
+    ["a title turned on", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-with-title": "true" } })],
+    ["a data-src in another region", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-src": "https://docuseal.eu/s/AbCdEf123456" } })],
     ["a data-src with a query", withEmbed({ attributes: { ...goodOk.embed.attributes, "data-src": "https://docuseal.com/s/AbCdEf123456?x=1" } })],
     ["a non-colour token", { ...goodOk, branding: { ...goodOk.branding, primary: "red;}" } }],
     ["an over-long org name", { ...goodOk, branding: { ...goodOk.branding, orgName: "x".repeat(121) } }],
