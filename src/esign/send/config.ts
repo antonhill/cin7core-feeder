@@ -4,6 +4,19 @@ import "server-only";
 export interface EsignConfig {
   /** ESIGN_ENABLED=true. Off by default; off refuses every send. */
   enabled: boolean;
+  /**
+   * ESIGN_PROFILE. Unset = "sandbox" (the pilot rules, unchanged). "production" enables the
+   * production rules (guards.ts productionRefusals); any other value is "invalid" and refuses all.
+   */
+  profile: "sandbox" | "production" | "invalid";
+  /** ESIGN_PRODUCTION_DRILL=true: production rules on a PREVIEW, still Spark Demo + allow-list only. */
+  productionDrill: boolean;
+  /** ESIGN_ALLOW_MANUAL_RECIPIENTS=true: production may send to an address that is not the quote's Cin7 contact. Off by default. */
+  allowManualRecipients: boolean;
+  /** Any sandbox-only variable is set at all (raw presence, even if malformed). Refused on Production. */
+  sandboxSettingsPresent: boolean;
+  /** ESIGN_PROVIDER_MODE: "test" or "live" (anything else is treated as live and refused by the sandbox). */
+  providerMode: "test" | "live";
   /** VERCEL_ENV. The pilot refuses to send from production. */
   deployEnv: "production" | "preview" | "development" | "unknown";
   /** ESIGN_SANDBOX_CIN7_INSTANCE_ID: the Spark Demo instance id (checked by id, never by name). */
@@ -41,8 +54,14 @@ export function readEsignConfig(env: Env = process.env): EsignConfig {
   const v = env.VERCEL_ENV;
   const deployEnv = v === "production" || v === "preview" || v === "development" ? v : "unknown";
   const ttl = Number.parseInt(env.ESIGN_REQUEST_TTL_DAYS ?? "", 10);
+  const profileRaw = env.ESIGN_PROFILE?.trim() ?? "";
   return {
     enabled: env.ESIGN_ENABLED === "true",
+    profile: profileRaw === "" || profileRaw === "sandbox" ? "sandbox" : profileRaw === "production" ? "production" : "invalid",
+    productionDrill: env.ESIGN_PRODUCTION_DRILL === "true",
+    allowManualRecipients: env.ESIGN_ALLOW_MANUAL_RECIPIENTS === "true",
+    providerMode: env.ESIGN_PROVIDER_MODE === "test" ? "test" : "live",
+    sandboxSettingsPresent: ["ESIGN_SANDBOX_ATTESTATION", "ESIGN_SANDBOX_CIN7_INSTANCE_ID", "ESIGN_RECIPIENT_ALLOWLIST"].some((k) => (env[k] ?? "").trim() !== ""),
     deployEnv,
     sandboxInstanceId: env.ESIGN_SANDBOX_CIN7_INSTANCE_ID?.trim() || null,
     recipientAllowlist: new Set(

@@ -98,6 +98,17 @@ describe("deployment-target guard (owner directive 2026-12-04)", () => {
     expect(deployTargetViolation({ VERCEL_ENV: "production" })).toBeNull();
     expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "preview" })).toBeNull();
   });
+  it("PR9: a production build passes only when ESIGN_SIGNING_APP_PRODUCTION names the building project itself", () => {
+    const prod = { VERCEL: "1", VERCEL_ENV: "production", VERCEL_PROJECT_ID: "prj_ProdSigning123" };
+    expect(deployTargetViolation({ ...prod, ESIGN_SIGNING_APP_PRODUCTION: "prj_ProdSigning123" })).toBeNull();
+    expect(deployTargetViolation({ ...prod, ESIGN_SIGNING_APP_PRODUCTION: "true" })).toMatch(/Preview only/);
+    expect(deployTargetViolation({ ...prod, ESIGN_SIGNING_APP_PRODUCTION: "prj_SomeOtherProject" })).toMatch(/Preview only/);
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "production", ESIGN_SIGNING_APP_PRODUCTION: "" })).toMatch(/Preview only/);
+    // the sandbox project can never opt in, even with its own id
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "production", VERCEL_PROJECT_ID: "prj_plX9FlfDc4h6UCkm5MTeauj1Zmmn", ESIGN_SIGNING_APP_PRODUCTION: "prj_plX9FlfDc4h6UCkm5MTeauj1Zmmn" })).toMatch(/Preview only/);
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "staging", VERCEL_PROJECT_ID: "prj_ProdSigning123", ESIGN_SIGNING_APP_PRODUCTION: "prj_ProdSigning123" })).toMatch(/Preview only/);
+  });
+
   it.each([["production"], ["staging"], [""], [undefined]])("refuses a Vercel build for VERCEL_ENV=%s", (target) => {
     expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: target })).toMatch(/Preview only/);
   });
