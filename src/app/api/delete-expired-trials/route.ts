@@ -29,13 +29,19 @@ export async function GET(req: Request) {
       .lt("trial_ends_at", cutoff);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+    // An org whose signed e-sign evidence is under a retention hold is skipped (not an error) and
+    // retried on the next daily run; every other org is deleted exactly as before.
     const results = [];
     for (const org of expired ?? []) {
       const result = await deleteOrganizationById(db, org.id);
-      results.push({ orgId: org.id, name: org.name, trialEndsAt: org.trial_ends_at, ...result });
+      results.push({ orgId: org.id, name: org.name, trialEndsAt: org.trial_ends_at, ...result, ...(result.retained ? { skipped: "retention" as const } : {}) });
     }
 
-    return NextResponse.json({ deletedCount: results.filter((r) => r.ok).length, results });
+    return NextResponse.json({
+      deletedCount: results.filter((r) => r.ok).length,
+      skippedRetentionCount: results.filter((r) => r.retained).length,
+      results,
+    });
   } catch (e) {
     if (e instanceof UnauthorizedError) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 500 });

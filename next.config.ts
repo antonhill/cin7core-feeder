@@ -31,6 +31,13 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // pdf.js standard-font data, read from disk by src/esign/quote/pdf-hygiene.ts (standardFontDataUrl).
+  // Traced explicitly so the e-sign routes that inspect PDFs always ship it.
+  outputFileTracingIncludes: {
+    "/esign/**": ["./node_modules/pdfjs-dist/standard_fonts/**"],
+    "/api/esign/**": ["./node_modules/pdfjs-dist/standard_fonts/**"],
+    "/api/webhooks/esign-docuseal": ["./node_modules/pdfjs-dist/standard_fonts/**"],
+  },
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },

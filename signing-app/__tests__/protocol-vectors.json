@@ -1,0 +1,15 @@
+{
+  "_comment": "Shared SA-2 vectors: Toolbox src/esign/internal/protocol.ts and signing-app/lib/protocol.ts must both reproduce these. Synthetic key (32 bytes of 0x07), not a secret.",
+  "keyBase64url": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "method": "POST",
+  "path": "/api/esign/internal/resolve",
+  "timestamp": "1796000000",
+  "nonce": "0123456789abcdef0123456789abcdef",
+  "requestBody": "{\"token\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"clientIp\":\"203.0.113.9\",\"userAgent\":\"vectors/1\"}",
+  "requestBodySha256": "ef0f2dfb86ccee5a13941fb79a7d0314f292c4228973d91dc0d46a656630f649",
+  "requestSigningString": "esign-req-v1\nPOST\n/api/esign/internal/resolve\n1796000000\n0123456789abcdef0123456789abcdef\nef0f2dfb86ccee5a13941fb79a7d0314f292c4228973d91dc0d46a656630f649",
+  "requestSignature": "5ff612a272a8bda07469f6c7a63eb98d18ec1d1b3673f8e9479dab8c5fdcaab2",
+  "responseTimestamp": "1796000001",
+  "responseBody": "{\"ok\":false,\"code\":\"unavailable\"}",
+  "responseSignature": "c2b304527a908af63a901ef5ab656b55d6736d5b0bf36b7424bfcd0c13c03289"
+}

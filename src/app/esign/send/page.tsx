@@ -1,0 +1,30 @@
+import { notFound, unstable_rethrow } from "next/navigation";
+import { requireEsignAccess } from "@/esign/send/access";
+import { createSessionClient } from "@/supabase/server-session";
+import { SendForm } from "./send-form";
+
+// Sandbox-pilot send form (design record §5.1). Deliberately not in MODULES, the tour or any nav:
+// e-sign is hidden by default (§7). Anyone who fails the write gate gets a plain 404, so the page
+// does not reveal that e-sign exists. The full Toolbox UI is PR8.
+export default async function EsignSendPage() {
+  let orgId: string;
+  try {
+    orgId = (await requireEsignAccess("write")).orgId;
+  } catch (e) {
+    unstable_rethrow(e);
+    notFound();
+  }
+  const db = await createSessionClient();
+  const { data } = await db.from("cin7_instances").select("id, name").eq("org_id", orgId).eq("active", true).order("name");
+  const instances = (data ?? []) as { id: string; name: string }[];
+  return (
+    <main className="mx-auto w-full max-w-2xl px-6 py-12">
+      <h1 className="text-xl font-semibold text-slate-900">Send a quote for signature</h1>
+      <p className="mt-2 text-sm text-slate-600">
+        Sandbox pilot. Sends only from the Spark Demo instance to allow-listed test addresses. The quote and its PDF are
+        re-checked against Cin7 before anything is sent.
+      </p>
+      <SendForm instances={instances} />
+    </main>
+  );
+}
