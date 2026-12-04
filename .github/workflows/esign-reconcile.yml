@@ -7,7 +7,7 @@ name: esign-reconcile
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "7,22,37,52 * * * *"  # every 15 min (webhooks are primary; this is the backstop). Off-minute to avoid the top-of-hour queue
   workflow_dispatch: {}
 
 permissions:
