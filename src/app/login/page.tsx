@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { createBrowserSupabaseClient } from "@/supabase/browser";
 import { otpErrorLogFields, otpErrorMessage } from "@/lib/auth-otp-error";
+import { verifyEmailCode } from "@/lib/verify-email-code";
 import { Spinner } from "@/app/Spinner";
 
 type Step = "email" | "code";
@@ -53,7 +54,7 @@ export default function LoginPage() {
     // request time, only in which email-template variable gets rendered),
     // so it must be verified with the matching (deprecated but still
     // functional) "magiclink" type instead of "email".
-    const { error: verifyError } = await supabase.auth.verifyOtp({ email, token: code, type: "magiclink" });
+    const { error: verifyError } = await verifyEmailCode(supabase.auth, email, code);
     if (verifyError) {
       // Only re-enable the button on failure — on success, keep it disabled
       // through the redirect below so an impatient second click can't
