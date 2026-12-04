@@ -26,7 +26,7 @@ const sale = (sku: string) => ({
   },
 });
 
-interface Opts { code?: string; codeX?: number; total?: string; qtyText?: string }
+interface Opts { code?: string; codeX?: number; total?: string; qtyText?: string; extraHeader?: string; extraCell?: string }
 function pdf(o: Opts = {}): Buffer {
   const t = (x: number, y: number, text: string): PdfText => ({ x, y, text });
   return buildPdf([[
@@ -35,6 +35,8 @@ function pdf(o: Opts = {}): Buffer {
     t(40, 760, "Customer:"),
     t(120, 760, "Fictitious Test Customer"),
     t(60, 500, "Code"), t(150, 500, "Description"), t(300, 500, "Qty"), t(340, 500, "Price"), t(450, 500, "Tax"), t(510, 500, "Total"),
+    ...(o.extraHeader ? [t(400, 500, o.extraHeader)] : []),
+    ...(o.extraCell ? [t(400, 480, o.extraCell)] : []),
     t(o.codeX ?? 60, 480, o.code ?? "2222"),
     t(150, 480, "Synthetic mesh"),
     t(300, 480, o.qtyText ?? "1"),
@@ -79,6 +81,18 @@ describe("all-digit SKUs in a positioned table", () => {
     const ok = await run("55", { code: "55" });
     expect(failing(ok)).toEqual([]);
     expect((await run("56", { code: "55" })).verdict).toBe("BLOCKED");
+  });
+
+  it("refuses the SKU number repeated in an unmapped column (review counter-example A: 'Free')", async () => {
+    expect((await run("10", { code: "10", extraHeader: "Free", extraCell: "10" })).verdict).toBe("BLOCKED");
+  });
+
+  it("refuses the SKU number in a non-identifier column (review counter-example A2: 'Disc Amt')", async () => {
+    expect((await run("10", { code: "", extraHeader: "Disc Amt", extraCell: "10" })).verdict).toBe("BLOCKED");
+  });
+
+  it("the plain control still passes with an extra unmapped column left empty", async () => {
+    expect(failing(await run("10", { code: "10", extraHeader: "Free" }))).toEqual([]);
   });
 
   it("still refuses a wrong line total next to a valid all-digit SKU", async () => {

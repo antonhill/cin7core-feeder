@@ -514,13 +514,24 @@ function columnAt(cols: Column[], cx: number): number {
   return cols.length - 1;
 }
 
+/** Column headings under which a line's own all-digit SKU may be printed (see rowFitsItem). */
+const IDENT_COLUMN = /^(?:sku|code|item|item\s+code|product|product\s+code|stock\s+code|description|desc\.?)$/i;
+
 function rowFitsItem(r: ParsedRow, it: Item, header: Header | null): boolean {
   // An all-digit SKU (e.g. "2222", common in real Cin7 data) parses as a number. With cell
   // positions it is treated as the line's identifier ONLY when it equals this line's own Cin7 SKU
   // exactly AND sits in a column with no numeric role (the SKU/description column); every amount
   // must still sit in, and match, its own role column. Found on the live sandbox run, 2026-12-04.
-  const skuCell = (c: Cell) =>
-    it.sku !== null && c.num !== null && flat(c.text) === flat(it.sku) && !!header?.positioned && c.cx !== null && header.columns[columnAt(header.columns, c.cx)].role === null;
+  // Independent review: only ONE such cell per row, and only under an identifier heading
+  // (SKU / Code / Item / Product / Description). Any other role-less column (e.g. "Free",
+  // "Disc Amt") must not be able to print a number that is silently ignored.
+  const skuCandidate = (c: Cell) => {
+    if (it.sku === null || c.num === null || flat(c.text) !== flat(it.sku) || !header?.positioned || c.cx === null) return false;
+    const col = header.columns[columnAt(header.columns, c.cx)];
+    return col.role === null && IDENT_COLUMN.test(col.label.replace(/\s+/g, " ").trim());
+  };
+  const skuCells = r.cells.filter(skuCandidate);
+  const skuCell = (c: Cell) => skuCells.length === 1 && skuCells[0] === c;
   const identText = [...r.text, ...r.cells.filter(skuCell).map((c) => c.text)];
   if (!it.ident.some((id) => cellContainsPhrase(identText, id))) return false;
   // Digits in text cells must be part of the SKU or name, except a pack size in a positioned UOM column
