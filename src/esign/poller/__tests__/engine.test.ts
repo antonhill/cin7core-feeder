@@ -46,6 +46,8 @@ type H = {
   waiting?: PollerRequest[];
   failed?: PollerRequest[];
   dupes?: PollerRequest[];
+  late?: PollerRequest[];
+  afterArchive?: Partial<EnvelopeSnapshot> | "throws";
   lease?: boolean;
   cooldownDenied?: string[];
   outcome?: ApplyOutcome | ((r: PollerRequest) => ApplyOutcome);
@@ -73,6 +75,7 @@ function harness(o: H = {}) {
       waiting: async () => o.waiting ?? [],
       sweepFailed: async (q) => (log.push(`sweepFailed:${q.limit}`), o.failed ?? []),
       sweepDuplicates: async (q) => (log.push(`sweepDupes:${q.limit}`), o.dupes ?? []),
+      sweepLate: async (q) => (log.push(`sweepLate:${q.limit}`), o.late ?? []),
       transition: async (_id, from, to) => {
         log.push(`cas:${from}->${to}`);
         if ((o.casRefuses ?? []).includes(to)) throw new Error("esign_requests: send_failed needs at least 3 empty lookups");
@@ -84,6 +87,11 @@ function harness(o: H = {}) {
       capabilities: Object.fromEntries(REQUIRED_CAPABILITIES.map((k) => [k, true])),
       archiveEnvelope: async (ref: { envelopeId: string }) => void log.push(`archive:${ref.envelopeId}`),
       findByExternalId: async () => (log.push("find"), o.matches ?? []),
+      getEnvelope: async () => {
+        log.push("read");
+        if (o.afterArchive === "throws") throw new Error("timeout");
+        return { status: "pending", archived: true, ...(o.afterArchive ?? {}) };
+      },
     } as unknown as SigningProvider,
     apply: async (r) => {
       log.push(`apply:${r.id.slice(-4)}:${r.state}`);
@@ -277,5 +285,41 @@ describe("orphan and duplicate sweep", () => {
     const throttled = harness({ cooldownDenied: ["sweep:"] });
     expect(await runReconcileBatch(throttled.deps)).toMatchObject({ swept: false });
     expect(throttled.log.some((l) => l.startsWith("sweep"))).toBe(false);
+  });
+});
+
+describe("#315 late-completion evidence (independent review S1)", () => {
+  it("after archiving an expired request, one read catches a signature that landed just before the archive and hands it to the engine", async () => {
+    const h = harness({ due: [req({ state: "viewed", expiresAt: new Date(NOW.getTime() - GRACE) })], afterArchive: { status: "completed" }, outcome: { result: "late_flagged" } });
+    const c = await runReconcileBatch(h.deps);
+    expect(c).toMatchObject({ expired: 1, lateFlagged: 1 });
+    const i = h.log.findIndex((l) => l.startsWith("archive:"));
+    expect(h.log.slice(i, i + 3)).toEqual([h.log[i], "read", "log:completed_during_archive"]);
+    expect(h.log.some((l) => /^apply:.*:expired$/.test(l))).toBe(true);
+  });
+
+  it("a still-open envelope after the archive, or a failed read, applies nothing", async () => {
+    for (const afterArchive of [{ status: "pending" as const }, "throws" as const]) {
+      const h = harness({ due: [req({ state: "viewed", expiresAt: new Date(NOW.getTime() - GRACE) })], afterArchive });
+      expect(await runReconcileBatch(h.deps)).toMatchObject({ expired: 1, lateFlagged: 0 });
+      expect(h.log.some((l) => l.startsWith("apply:"))).toBe(false);
+    }
+  });
+
+  it("the sweep re-reads terminal requests with no signed evidence and counts retained late completions", async () => {
+    const late = [req({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0001", state: "superseded" }), req({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0002", state: "archived" })];
+    const h = harness({ late, outcome: (r) => (r.state === "superseded" ? { result: "late_flagged" } : { result: "unchanged", reason: "terminal" }) });
+    const c = await runReconcileBatch(h.deps);
+    expect(h.log).toContain(`sweepLate:${POLLER.sweepLateLimit}`);
+    expect(h.log).toContain("apply:0001:superseded");
+    expect(h.log).toContain("apply:0002:archived");
+    expect(c.lateFlagged).toBe(1);
+  });
+
+  it("a failing late sweep is an error, never a crash, and the lease is still released", async () => {
+    const h = harness({ late: [req({ state: "archived" })], applyThrows: true });
+    const c = await runReconcileBatch(h.deps);
+    expect(c.errors).toBeGreaterThan(0);
+    expect(h.log.at(-1)).toBe("release");
   });
 });

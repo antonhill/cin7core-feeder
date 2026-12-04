@@ -64,6 +64,19 @@ export function supabasePollerRepo(db: SupabaseClient): PollerRepo {
       if (a.error) fail("sweep adopted", a.error.code);
       return map(a.data ?? []);
     },
+    async sweepLate({ orgId, since, limit }) {
+      let q = db.from("esign_requests").select(COLS).in("state", ["archived", "superseded", "expired"]).not("provider_envelope_id", "is", null).is("completed_at", null).gte("terminal_at", since.toISOString());
+      if (orgId) q = q.eq("org_id", orgId);
+      const c = await q.order("terminal_at", { ascending: false }).limit(200);
+      if (c.error) fail("sweep late", c.error.code);
+      const rows = map(c.data ?? []);
+      if (!rows.length) return [];
+      const d = await db.from("esign_documents").select("request_id").eq("kind", "signed_pdf").in("request_id", rows.map((r) => r.id));
+      if (d.error) fail("sweep late documents", d.error.code);
+      const held = new Set(((d.data ?? []) as { request_id: string }[]).map((r) => r.request_id));
+      // A random subset, so no fixed order can starve older rows.
+      return rows.filter((r) => !held.has(r.id)).sort(() => Math.random() - 0.5).slice(0, limit);
+    },
     async transition(requestId, from, to) {
       const { data, error } = await db.from("esign_requests").update({ state: to }).eq("id", requestId).eq("state", from).select("id");
       if (error) fail(`transition ${from}->${to}`, error.code);
