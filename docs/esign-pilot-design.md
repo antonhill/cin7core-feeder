@@ -878,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r13 | G1 gaps recorded exactly (§16.7); §16.8 live sandbox infrastructure (isolated Supabase branch, integration Preview, webhook relay instead of a URL-embedded bypass, production-target incidents); acceptance sequence in `docs/esign-sandbox-acceptance.md`. |
 | r12 | §16.7 O12 decided and live-tested on Preview; G1 Cin7 status and exact pass criteria; §16.6 extended with the full synthetic test set. |
 | r11 | §16.5 owner decisions of 2026-12-04 (O3, O4, O11, O16, O18; attestation stays mandatory) and PR4 completion; §16.6 O3 synthetic template specification. |
 | r10 | §16.4 G2 signed off on a reconciled isolated database. |
@@ -1168,20 +1169,15 @@ template used for a sandbox send.
 
 This needs an isolated hosted database (owner approval) and is part of the live sandbox run (G3).
 
-**G1 (live read-only Cin7 check): ran, FAIL on coverage.** The saved console output of that run
-is not in this record. The script (`scripts/esign-cin7-contract-check.ts`) passes only when:
-- at least **5** scanned quotes pass contract and arithmetic: shape, tax-exclusive, ZAR, rate 1,
-  content, order number, discount in range, line, charge, tax and sub-totals, grand total;
-- **and** at least one of them has a **line discount > 0**;
-- **and** at least one has an **additional charge**;
-- **and** at least one has a **No-VAT line or charge** (Tax = 0 with a non-zero total);
-- **and** there are **zero** arithmetic failures;
-- **and**, when `--pdf` is given, the named quote's PDF passes hygiene **and** the matcher.
-
-A coverage FAIL means at least one of the three coverage counters was zero, or fewer than 5 quotes
-passed. The Spark Demo data does not yet contain the missing case(s). The synthetic test set
-below supplies every case by construction, and the run is repeated with `--pdf` against one of
-its quotes.
+**G1 (live read-only Cin7 check): ran, FAIL on coverage (owner's record, 2026-12-04).** The run
+**proved**: 16 contract-and-arithmetic-valid quotations, 3 with an additional charge, **zero
+arithmetic failures**. It **lacked**: (a) a quote with a line **discount**; (b) a **zero-VAT**
+line or charge (Tax = 0, non-zero total); (c) the PDF match, because **SO-00785 was not in the
+scanned set** (the `--pdf` step needs the order inside the scan window: newer quotes first, or
+raise `--max-scan`). Nothing already proved is repeated: the re-run only needs SBX-2 (discount),
+SBX-4 (zero-VAT) and a `--pdf` match against an SBX quote that is inside the scan (SBX-5).
+The script's pass rule is ≥ 5 valid quotes AND discount ≥ 1 AND charge ≥ 1 AND No-VAT ≥ 1 AND no
+arithmetic failure AND (with `--pdf`) hygiene and matcher PASS.
 
 **Synthetic test set (adds to §16.6):** in Spark Demo, for `Sandbox Customer Ltd (fictitious)`,
 all **AUTHORISED**, tax-**exclusive**, **ZAR**, currency rate 1, each with its Cin7-printed PDF
@@ -1203,3 +1199,48 @@ all **AUTHORISED**, tax-**exclusive**, **ZAR**, currency rate 1, each with its C
   `--pdf <SBX-5 PDF> --order <SBX-5 order number>`.
 - **Expected:** `contract+arithmetic verified quotes: ≥ 5` with discount, charge and No-VAT each
   ≥ 1, `match-verdict=PASS`, `RESULT: PASS`.
+
+### 16.8 Live sandbox infrastructure (2026-12-04, owner-approved)
+
+- **Isolated database.** Supabase branch `esign-sandbox-live` (`amnfolaqejwbclhuuxgw`), created
+  empty (no production data). It was reconciled to production exactly as for G2: 10 replay-missing
+  migrations, the NewQuip portal tables, `0130`, grants, function ACLs and default privileges.
+  Catalog comparison: 1846/1846 identical, history 143/143. `0131` applied (same hash as PR3) and
+  its SQL suite passed there.
+- **One designated Toolbox Preview.** Integration branch `feature/esign-sandbox-live`: the top of
+  the e-sign stack plus a marker commit with no code changes. The live run needs PR6/PR7 code, so
+  the PR5 branch can't be the live Preview. It is the **only** Toolbox Preview with e-sign or
+  database settings: the earlier PR5-branch variables were removed and that Preview redeployed.
+  Branch-scoped variables: Supabase branch URL and keys, a **new** `ENCRYPTION_KEY`,
+  `ESIGN_ENABLED`, test provider mode, the O4 allow-list, the signing-app origin, and a **rotated**
+  signing-app HMAC key. Isolation is proven: a public signing request wrote its nonce to the
+  branch database, and production still has no e-sign table.
+- **Webhooks (O12 follow-up).** A Vercel bypass secret opens protection on **every** deployment
+  of the Toolbox project. Putting one in DocuSeal's webhook URL could not be safely contained, so
+  (owner-approved) a **separate public relay** (`webhook-relay/`, Vercel project
+  `esign-webhook-relay-sandbox`, CLI-only) forwards the exact body and `X-Docuseal-Signature` to
+  `/api/webhooks/esign-docuseal`. It uses its **own** temporary bypass, held only as a sensitive
+  Preview variable.
+  - It never appears in DocuSeal, a URL or a log.
+  - The relay holds no DocuSeal secret: Toolbox still verifies the HMAC.
+  - It refuses non-POST, bodies over 1 MB, unsigned requests and timestamps outside ±300 s.
+  - Independent review: no blockers (S1/S3/N1/N2/N4 fixed).
+  - Live: a forged signature passes the relay and reaches Toolbox's route, while the same call
+    without the relay is blocked by Vercel protection.
+- **Production-target incidents (kept for audit).** On **both** new Vercel projects the CLI made
+  the *first* deploy a production-target deployment despite `--target preview`. A project
+  deployment policy blocking production **did not prevent this** on the relay project (it was set
+  before that deploy), so it is not a reliable control. The control that held: every variable on
+  both projects is **Preview-only**, so a production deployment carries no secret.
+  - The signing-app one failed to build and serves nothing.
+  - The relay one is READY at `esign-webhook-relay-sandbox.vercel.app`, unconfigured, and answers
+    404 to every POST.
+  - All later deploys are Preview.
+
+  Rule for any further project: create it, set **Preview-only** variables, expect the first CLI
+  deploy to be production and inert, then deploy again.
+- **Teardown after the run:**
+  - delete the relay project and its bypass secret;
+  - revoke the signing-app bypass and rotate the HMAC key (or delete the signing-app project);
+  - remove the integration branch's variables;
+  - delete the Supabase branch after the evidence is captured.
