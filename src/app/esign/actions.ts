@@ -11,6 +11,7 @@ import { requireEsignAccess } from "@/esign/send/access";
 import { parseSendForm } from "@/esign/send/form";
 import { formError, logFields, toActionResult, type SendActionResult } from "@/esign/send/messages";
 import { reconcileForOrg, sendForOrg } from "@/esign/send/server";
+import { runReconcile } from "@/esign/poller/server";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Neutral on purpose: a caller who fails the gate learns nothing about e-sign (the page is a 404).
@@ -55,5 +56,33 @@ export async function reconcileEsignRequestAction(requestId: string): Promise<Se
     unstable_rethrow(e);
     console.error("[esign] reconcile failed unexpectedly");
     return failed();
+  }
+}
+
+/**
+ * "Reconcile now" (design record §5.1a, pilot): one bounded poller batch for the caller's org
+ * only. Same write gate; the reply is aggregate counts, never ids.
+ */
+export async function reconcileOrgNowAction(_prev: { ok: boolean; message: string } | null): Promise<{ ok: boolean; message: string }> {
+  void _prev; // useActionState's previous state is not needed
+  let current;
+  try {
+    current = await requireEsignAccess("write");
+  } catch (e) {
+    unstable_rethrow(e);
+    return { ok: false, message: "This action is not available." };
+  }
+  try {
+    const c = await runReconcile(process.env, current.orgId);
+    console.info("[esign] reconcile now", { examined: String(c.examined), skipped: c.skipped ?? "-" });
+    if (c.skipped) return { ok: false, message: "A reconciliation is already running. Try again in a few minutes." };
+    return {
+      ok: true,
+      message: `Checked ${c.examined} open request(s): ${c.transitioned} updated, ${c.expired} expired, ${c.sendFailed} marked send failed, ${c.recheckTimeouts} sent for review, ${c.retries} to retry, ${c.archivedOrphans} orphan envelope(s) archived.`,
+    };
+  } catch (e) {
+    unstable_rethrow(e);
+    console.error("[esign] reconcile now failed unexpectedly");
+    return { ok: false, message: "Reconciliation could not run. Try again shortly." };
   }
 }

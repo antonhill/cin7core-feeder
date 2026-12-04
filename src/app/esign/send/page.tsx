@@ -2,6 +2,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { requireEsignAccess } from "@/esign/send/access";
 import { createSessionClient } from "@/supabase/server-session";
 import { SendForm } from "./send-form";
+import { ReconcileButton } from "./reconcile-button";
 
 // Sandbox-pilot send form (design record §5.1). Deliberately not in MODULES, the tour or any nav:
 // e-sign is hidden by default (§7). Anyone who fails the write gate gets a plain 404, so the page
@@ -25,6 +26,7 @@ export default async function EsignSendPage() {
         re-checked against Cin7 before anything is sent.
       </p>
       <SendForm instances={instances} />
+      <ReconcileButton />
     </main>
   );
 }
