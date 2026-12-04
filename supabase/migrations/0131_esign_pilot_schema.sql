@@ -598,6 +598,28 @@ values ('esign-documents', 'esign-documents', false, 20971520, array['applicatio
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
                                allowed_mime_types = excluded.allowed_mime_types;
 
+-- Retained evidence FILES are protected like their rows (independent review S2): while a request's
+-- hold is active, its objects in the private bucket can be neither removed nor replaced or moved
+-- (an upsert changes version/metadata). Applies to the Storage API, which deletes through SQL.
+create or replace function esign_storage_hold_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare rid uuid; nm text := coalesce(old.name, '');
+begin
+  if old.bucket_id <> 'esign-documents' then return case when tg_op = 'DELETE' then old else new end; end if;
+  begin rid := split_part(nm, '/', 2)::uuid; exception when others then rid := null; end;
+  if rid is not null and esign_request_is_held(rid) then
+    if tg_op = 'DELETE' then
+      raise exception 'esign-documents: % is retained evidence (hold active) and cannot be removed', nm using errcode = 'P0001';
+    end if;
+    if (new.bucket_id, new.name, new.version, new.metadata) is distinct from (old.bucket_id, old.name, old.version, old.metadata) then
+      raise exception 'esign-documents: % is retained evidence (hold active) and cannot be replaced or moved', nm using errcode = 'P0001';
+    end if;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+create trigger esign_storage_hold_trg before update or delete on storage.objects
+  for each row execute function esign_storage_hold_guard();
+
 -- ── Privileges and RLS ──────────────────────────────────────────────────────────────────────────
 
 alter table esign_org_settings enable row level security;
@@ -631,12 +653,16 @@ begin
   revoke insert, delete on table esign_retention_policy from service_role;
   -- Hold audit rows are written only by esign_release_hold / esign_set_legal_hold (security definer).
   revoke insert, update, delete on table esign_hold_events from service_role;
-  -- Org members may read their own org's request-level rows (no infrastructure, token or event tables).
-  foreach t in array array['esign_org_settings','esign_requests','esign_documents','esign_review_notes'] loop
+  -- Org OWNERS/ADMINS of an org that has opted in may read its request-level rows (no
+  -- infrastructure, token or event tables). Independent review S3: plain members, and any reader
+  -- while the org's opt-in is off, see nothing (commercial snapshots, recipients, evidence).
+  foreach t in array array['esign_requests','esign_documents','esign_review_notes'] loop
     execute format('grant select on table %I to authenticated', t);
-    execute format('create policy %I on %I for select to authenticated using (is_org_member(org_id))',
-                   t || '_member_read', t);
+    execute format('create policy %I on %I for select to authenticated using (is_org_admin(org_id) and exists '
+                   '(select 1 from esign_org_settings s where s.org_id = %I.org_id and s.enabled))', t || '_admin_read', t, t);
   end loop;
+  grant select on table esign_org_settings to authenticated;
+  create policy esign_org_settings_admin_read on esign_org_settings for select to authenticated using (is_org_admin(org_id));
 end $$;
 
 do $$
@@ -658,7 +684,7 @@ begin
   foreach f in array array[
     'esign_requests_guard()', 'esign_requests_delete_guard()', 'esign_insert_only_guard()',
     'esign_child_insert_guard()', 'esign_signing_tokens_guard()', 'esign_documents_start_hold()',
-    'esign_touch_updated_at()', 'esign_request_is_held(uuid)',
+    'esign_touch_updated_at()', 'esign_request_is_held(uuid)', 'esign_storage_hold_guard()',
     'esign_is_terminal(text)', 'esign_transition_allowed(text, text)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);

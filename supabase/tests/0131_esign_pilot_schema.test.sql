@@ -395,6 +395,50 @@ begin
 end $$;
 reset role;
 
+-- Independent review S3: a plain (non-admin) member sees nothing; an owner sees nothing while the
+-- org's opt-in is off (the settings row itself stays visible to the owner).
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000131b8');
+insert into org_members (org_id, user_id, role) values ('00000000-0000-0000-0000-0000000131a1', '00000000-0000-0000-0000-0000000131b8', 'member');
+do $$
+declare n integer;
+begin
+  perform pg_temp.act_as('00000000-0000-0000-0000-0000000131b8');
+  select (select count(*) from esign_requests) + (select count(*) from esign_documents) + (select count(*) from esign_review_notes) + (select count(*) from esign_org_settings) into n;
+  if n <> 0 then raise exception 'a plain member sees % e-sign rows', n; end if;
+end $$;
+reset role;
+update esign_org_settings set enabled = false where org_id = '00000000-0000-0000-0000-0000000131a1';
+do $$
+declare n integer;
+begin
+  perform pg_temp.act_as('00000000-0000-0000-0000-0000000131b1');
+  select (select count(*) from esign_requests) + (select count(*) from esign_documents) + (select count(*) from esign_review_notes) into n;
+  if n <> 0 then raise exception 'owner sees % e-sign rows while the opt-in is off', n; end if;
+  select count(*) into n from esign_org_settings; if n <> 1 then raise exception 'owner should still see its settings row, got %', n; end if;
+end $$;
+reset role;
+update esign_org_settings set enabled = true where org_id = '00000000-0000-0000-0000-0000000131a1';
+
+-- Independent review S2: held evidence FILES can be neither removed nor replaced (also through the
+-- Storage API path, which sets storage.allow_delete_query); unheld objects still can be.
+do $$
+declare oA uuid := '00000000-0000-0000-0000-0000000131a1'; r1 uuid := (select v from ids where k = 'r1');
+  held text; loose text := '00000000-0000-0000-0000-0000000131a1/00000000-0000-4000-8000-0000000131ff/original_pdf.pdf';
+begin
+  if not esign_request_is_held(r1) then raise exception 'fixture: r1 should be held here'; end if;
+  held := oA::text || '/' || r1::text || '/signed_pdf.pdf';
+  insert into storage.objects (bucket_id, name, version, metadata) values ('esign-documents', held, 'v1', '{"eTag":"a"}'), ('esign-documents', loose, 'v1', '{"eTag":"b"}');
+  perform set_config('storage.allow_delete_query', 'true', true);
+  perform pg_temp.expect_error(format('delete from storage.objects where bucket_id = %L and name = %L', 'esign-documents', held), 'remove held evidence file', 'retained evidence');
+  perform pg_temp.expect_error(format('update storage.objects set version = %L, metadata = %L where bucket_id = %L and name = %L', 'v2', '{"eTag":"z"}', 'esign-documents', held), 'replace held evidence file', 'retained evidence');
+  perform pg_temp.expect_error(format('update storage.objects set name = %L where bucket_id = %L and name = %L', held || '.moved', 'esign-documents', held), 'move held evidence file', 'retained evidence');
+  update storage.objects set last_accessed_at = now() where bucket_id = 'esign-documents' and name = held;
+  delete from storage.objects where bucket_id = 'esign-documents' and name = loose;
+  if exists (select 1 from storage.objects where name = loose) then raise exception 'an unheld object should be removable'; end if;
+  perform set_config('storage.allow_delete_query', 'false', true);
+end $$;
+reset role;
+
 -- ── 4. Private bucket: no anon/authenticated access to esign-documents objects ─────────────────
 do $$
 declare b record; n integer;
