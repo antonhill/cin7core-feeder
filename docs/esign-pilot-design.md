@@ -854,7 +854,7 @@ a provider.
 | O9 | POPIA operator agreement, cross-border transfer basis, DocuSeal Pro terms, licensing | Production gate | Owner |
 | O10 | **Rule decided (owner, 2026-12-03): retention-aware hold (§7)** — time-bound hold on requests with provider evidence (test mode 30 days; live mode indefinite until set), database backstop, pre-check before any deletion side effect, cron skips held orgs. **Still open:** the production retention period | Production (period) | Owner |
 | O11 | **Approved (owner, 2026-12-04):** prepare a separately deployed **Vercel Preview** signing application on its own isolated origin. No production deployment, no domain changes, no unapproved infrastructure charges. A `*.vercel.app` origin is cross-site from Toolbox (`vercel.app` is on the Public Suffix List), satisfying SA-1 | PR5 deployment (after its independent review) | — |
-| O12 | How sandbox signers reach the signing app's own (possibly protected) Preview, and how two callers reach the protected Toolbox Preview: DocuSeal webhooks and the **signing app's server calling the internal API**. Options: protection off for the pilot branch, or bypass tokens handled as secrets (§9.4, SA-1) | PR5, PR6 live runs | Owner |
+| O12 | **Decided (owner, 2026-12-04):** Toolbox Preview stays protected; the signing app's server reaches it with a **dedicated Vercel protection-bypass secret plus the SA-2 signed request**; only the isolated signing-app Preview is public; secrets Preview-scoped, never in a browser or URL. Live-tested 2026-12-04 (§16.7). DocuSeal webhooks (PR6) still need their own reachability decision | PR6 webhook reachability | Owner (PR6) |
 | O13 | DocuSeal account-level settings that apply to every tenant (signer completion/copy emails, retention, decline) reviewed and recorded | PR1 | PR1 (engineering), owner confirms |
 | O14 | Whether DocuSeal's **automatic** webhook retries carry a fresh timestamp (the manual Resend does) | PR6 | PR6 (engineering) |
 | O15 | **Resolved 2026-12-03 (§16.1).** The API exposes a 2FA-passed event with a timestamp on a browser-signed completion | — | — |
@@ -878,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r12 | §16.7 O12 decided and live-tested on Preview; G1 Cin7 status and exact pass criteria; §16.6 extended with the full synthetic test set. |
 | r11 | §16.5 owner decisions of 2026-12-04 (O3, O4, O11, O16, O18; attestation stays mandatory) and PR4 completion; §16.6 O3 synthetic template specification. |
 | r10 | §16.4 G2 signed off on a reconciled isolated database. |
 | r9 | §16.3 PR3 amendments after two independent security reviews. |
@@ -1133,3 +1134,72 @@ printed PDF attached to the sale.
 (`scripts/esign-cin7-contract-check.ts --pdf … --order …`, run by the owner with hidden credential
 input) reports PASS on the contract and `match-verdict=PASS` for each test quote. Only then is the
 template used for a sandbox send.
+
+### 16.7 O12 Preview deployment and live security test (2026-12-04); G1 status
+
+**Preview infrastructure (O11, O12):**
+- Toolbox (`cin7core-feeder`): Vercel Authentication unchanged. A second, dedicated
+  automation-bypass secret ("esign signing-app PR5 sandbox (O12)", not the
+  `VERCEL_AUTOMATION_BYPASS_SECRET` variable). Branch-scoped Preview variables for
+  `feature/esign-05-signing-app`: `ESIGN_ENABLED`, `ESIGN_SIGNING_APP_KEYS`.
+- Signing app: Vercel project `esign-signing-app-sandbox`. Not Git-linked; CLI-deployed from
+  `signing-app/`. Public Previews, no domain. A project deployment policy blocks the production
+  target from every source. (The CLI made the new project's first deploy a production-target
+  deployment; it failed to build and was never served. The policy was added before the next
+  deploy.) Preview-only sensitive variables: origin, key id, key, bypass.
+- Vercel documents the bypass header for automated server-to-server use. It sets no cookie
+  unless `x-vercel-set-bypass-cookie` is sent, which the signing app never does.
+
+**Live result: PASS** (evidence on PR #311):
+- Without the bypass, everything is behind Vercel login, including a correctly signed call.
+- Behind the bypass, unsigned, wrong-key, stale, tampered, `Origin`-bearing and bearer requests
+  get 401 with an empty body.
+- A correctly signed call authenticates and then fails closed (503) at the database step. This
+  Preview deliberately has no database credentials, and 0131 is on no hosted database.
+- The public signing page reaches Toolbox exactly once for a valid-shape token, and never for a
+  malformed one.
+- No secret in any browser-visible byte; no cookies.
+- Production unchanged.
+
+**Still to prove on a database with 0131:**
+- the signed response end to end;
+- the rate limits;
+- the embed and email OTP.
+
+This needs an isolated hosted database (owner approval) and is part of the live sandbox run (G3).
+
+**G1 (live read-only Cin7 check): ran, FAIL on coverage.** The saved console output of that run
+is not in this record. The script (`scripts/esign-cin7-contract-check.ts`) passes only when:
+- at least **5** scanned quotes pass contract and arithmetic: shape, tax-exclusive, ZAR, rate 1,
+  content, order number, discount in range, line, charge, tax and sub-totals, grand total;
+- **and** at least one of them has a **line discount > 0**;
+- **and** at least one has an **additional charge**;
+- **and** at least one has a **No-VAT line or charge** (Tax = 0 with a non-zero total);
+- **and** there are **zero** arithmetic failures;
+- **and**, when `--pdf` is given, the named quote's PDF passes hygiene **and** the matcher.
+
+A coverage FAIL means at least one of the three coverage counters was zero, or fewer than 5 quotes
+passed. The Spark Demo data does not yet contain the missing case(s). The synthetic test set
+below supplies every case by construction, and the run is repeated with `--pdf` against one of
+its quotes.
+
+**Synthetic test set (adds to §16.6):** in Spark Demo, for `Sandbox Customer Ltd (fictitious)`,
+all **AUTHORISED**, tax-**exclusive**, **ZAR**, currency rate 1, each with its Cin7-printed PDF
+(the O3 template) attached:
+
+| Quote | Contents | Covers |
+|---|---|---|
+| SBX-1 | 2 standard-rated lines, no discount, no charge | baseline contract and arithmetic |
+| SBX-2 | 2 lines, one with a 10 % line discount | discount |
+| SBX-3 | 1 line plus an additional charge (e.g. delivery, standard-rated) | additional charge |
+| SBX-4 | 1 standard-rated line plus 1 line on a zero-rated / No-VAT tax rule (non-zero amount) | No-VAT line |
+| SBX-5 | discount, additional charge and a zero-rated line together | all three, plus the matcher's discount and charge rows |
+
+- Use small round prices (e.g. 100.00, 250.00) so the printed amounts are easy to check.
+- Do not convert any of these quotes to an order.
+- The zero-rated tax rule must already exist in Spark Demo. If it does not, creating it is an
+  owner action in Cin7.
+- Owner run, with hidden credential input:
+  `--pdf <SBX-5 PDF> --order <SBX-5 order number>`.
+- **Expected:** `contract+arithmetic verified quotes: ≥ 5` with discount, charge and No-VAT each
+  ≥ 1, `match-verdict=PASS`, `RESULT: PASS`.
