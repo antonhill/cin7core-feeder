@@ -58,9 +58,9 @@ export function buildSendDeps(db: SupabaseClient, orgId: string, env: Env = proc
       },
       async listAttachments(instanceId, saleId) {
         const rows = await fetchSaleAttachments(await creds(instanceId), saleId);
-        return rows
-          .filter((a) => typeof a.ID === "string" && a.ID.length > 0 && typeof a.DownloadUrl === "string")
-          .map((a) => ({ id: a.ID as string, isPdf: isPdfAttachment(a), downloadUrl: a.DownloadUrl as string }));
+        // Every row is kept, so auto-selection counts every PDF (a PDF without an ID or URL still
+        // makes the choice ambiguous); a row without a URL fails PR2's URL check if chosen.
+        return rows.map((a) => ({ id: a.ID ?? "", isPdf: isPdfAttachment(a), downloadUrl: a.DownloadUrl ?? "" }));
       },
       // Host allow-list, same-host redirects only, size and time limits, %PDF- check (PR2).
       async download(url) {

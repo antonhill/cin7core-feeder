@@ -7,13 +7,14 @@
 // owner/admin + plan); org and actor come only from it. Refusals are fixed messages; only
 // allow-listed outcome fields are logged (never the form, recipient, PDF bytes or tokens).
 import { unstable_rethrow } from "next/navigation";
-import { ESIGN_UNAVAILABLE, requireEsignAccess } from "@/esign/send/access";
+import { requireEsignAccess } from "@/esign/send/access";
 import { parseSendForm } from "@/esign/send/form";
 import { formError, logFields, toActionResult, type SendActionResult } from "@/esign/send/messages";
 import { reconcileForOrg, sendForOrg } from "@/esign/send/server";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const unavailable = (): SendActionResult => ({ ok: false, message: ESIGN_UNAVAILABLE });
+// Neutral on purpose: a caller who fails the gate learns nothing about e-sign (the page is a 404).
+const unavailable = (): SendActionResult => ({ ok: false, message: "This action is not available." });
 const failed = (): SendActionResult => ({ ok: false, message: "Something went wrong. Check the sale's signing status before trying again." });
 
 export async function sendQuoteForSignatureAction(_prev: SendActionResult | null, formData: FormData): Promise<SendActionResult> {

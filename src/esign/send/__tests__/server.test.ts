@@ -136,7 +136,7 @@ describe("e-sign server wiring", () => {
     expect(out).toEqual({ status: "refused", stage: "guard", codes: ["PROVIDER_MODE_NOT_TEST"] });
   });
 
-  it("Cin7 adapters: credentials loaded once; attachments without an ID or URL dropped; downloads via PR2's checked downloader", async () => {
+  it("Cin7 adapters: credentials loaded once; every attachment row kept (so PDF ambiguity counts all); downloads via PR2's checked downloader", async () => {
     state.attachments = [
       { ID: "a1", ContentType: "application/pdf", DownloadUrl: "https://inventory.dearsystems.com/a1" },
       { ID: "a2", ContentType: "image/png", DownloadUrl: "https://inventory.dearsystems.com/a2" },
@@ -148,6 +148,8 @@ describe("e-sign server wiring", () => {
     expect(await deps.cin7.listAttachments(INST, SALE)).toEqual([
       { id: "a1", isPdf: true, downloadUrl: "https://inventory.dearsystems.com/a1" },
       { id: "a2", isPdf: false, downloadUrl: "https://inventory.dearsystems.com/a2" },
+      { id: "", isPdf: true, downloadUrl: "https://inventory.dearsystems.com/none" },
+      { id: "a3", isPdf: true, downloadUrl: "" },
     ]);
     expect(await deps.cin7.download("https://inventory.dearsystems.com/a1")).toEqual(new Uint8Array([37, 80, 68, 70]));
     expect(calls.filter((c) => c.startsWith("creds:"))).toHaveLength(1);

@@ -45,7 +45,7 @@ describe("e-sign actions", () => {
 
   it("refuses before parsing anything when the write gate fails", async () => {
     state.access = false;
-    expect(await sendQuoteForSignatureAction(null, validForm())).toEqual({ ok: false, message: "E-signing is not available for this organisation." });
+    expect(await sendQuoteForSignatureAction(null, validForm())).toEqual({ ok: false, message: "This action is not available." });
     expect(await reconcileEsignRequestAction("44444444-4444-4444-8444-444444444444")).toMatchObject({ ok: false });
     expect(seen).toEqual([]);
   });

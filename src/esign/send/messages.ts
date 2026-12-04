@@ -10,21 +10,21 @@ export type SendActionResult =
   | { ok: false; message: string };
 
 const REFUSED: Record<string, string> = {
-  guard: "Sending is blocked by the sandbox safeguards for this pilot. Nothing was sent.",
-  quote: "The Cin7 quote did not pass the checks required for signing. Nothing was sent.",
-  recipient: "The recipient is not the quote's Cin7 contact. Choose \"other address\" to record a manual recipient. Nothing was sent.",
-  pdf: "The quotation PDF could not be used. Check the sale has exactly one PDF attachment, or upload the Cin7-printed PDF with a reason. Nothing was sent.",
-  hygiene: "The quotation PDF was refused: it must be the Cin7-printed quote with no links, forms, attachments or later edits. Nothing was sent.",
-  match: "The quotation PDF does not match the Cin7 quote. Nothing was sent.",
+  guard: "Sending is blocked by the sandbox safeguards for this pilot. No signing link was sent.",
+  quote: "The Cin7 quote did not pass the checks required for signing. No signing link was sent.",
+  recipient: "The recipient is not the quote's Cin7 contact. Choose \"other address\" to record a manual recipient. No signing link was sent.",
+  pdf: "The quotation PDF could not be used. Check the sale has exactly one PDF attachment, or upload the Cin7-printed PDF with a reason. No signing link was sent.",
+  hygiene: "The quotation PDF was refused: it must be the Cin7-printed quote with no links, forms, attachments or later edits. No signing link was sent.",
+  match: "The quotation PDF does not match the Cin7 quote. No signing link was sent.",
   conflict: "This sale already has an active signing request.",
-  claim: "The request could not be started. Nothing was sent. Try again.",
+  claim: "The request could not be started. No signing link was sent. Try again.",
   state: "This request is not waiting for confirmation.",
 };
 
 const ERRORS: Record<string, string> = {
-  cin7: "Cin7 could not be read just now. Nothing was sent. Try again shortly.",
-  pdf_download: "The PDF attachment could not be downloaded from Cin7. Nothing was sent.",
-  storage: "The quotation could not be stored. Nothing was sent.",
+  cin7: "Cin7 could not be read just now. No signing link was sent. Try again shortly.",
+  pdf_download: "The PDF attachment could not be downloaded from Cin7. No signing link was sent.",
+  storage: "The quotation could not be stored. No signing link was sent.",
 };
 
 const FORM: Record<SendFormField, string> = {
@@ -59,11 +59,11 @@ export function toActionResult(outcome: SendOutcome): SendActionResult {
         message: "Confirming with the signing provider. The sale is held until reconciliation confirms the request.",
       };
     case "send_failed":
-      return { ok: false, message: "The signing provider refused the request. Nothing was sent." };
+      return { ok: false, message: "The signing provider refused the request. No signing link was sent." };
     case "refused":
-      return { ok: false, message: REFUSED[outcome.stage] ?? "Nothing was sent." };
+      return { ok: false, message: REFUSED[outcome.stage] ?? "No signing link was sent." };
     case "error":
-      return { ok: false, message: ERRORS[outcome.stage] ?? "Nothing was sent." };
+      return { ok: false, message: ERRORS[outcome.stage] ?? "No signing link was sent." };
   }
 }
 

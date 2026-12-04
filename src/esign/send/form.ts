@@ -4,9 +4,10 @@ import "server-only";
 import type { RecipientSource } from "@/esign/send/flow";
 
 /**
- * Upload ceiling, checked on the File's declared size BEFORE its bytes are read and again on the
- * bytes. Below next.config's 10 MB server-action body limit (multipart overhead) and below the
- * PDF hygiene limit, so the hygiene check is never the first size check.
+ * Upload ceiling for the e-sign PDF, below the PDF hygiene limit. NOT a memory bound: Next buffers
+ * the whole multipart body (up to next.config's app-wide 10 MB server-action limit) before any
+ * action code runs. This check only refuses oversized uploads before a second copy is made and
+ * before inspection.
  */
 export const UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 
