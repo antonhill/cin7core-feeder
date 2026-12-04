@@ -878,6 +878,7 @@ object, DocuSeal setting, Cin7 data or NewQuip file is touched by PR0.
 | r5 | Re-review of r4 (no blockers). E-sign kept out of `MODULES` (Solution Builder precedent) so no tile, tour step or toggle appears; `requireEsignAccess` is the gate. Diagram and §5.2 rewritten for the separate signing app (SA vs TB steps). Pilot reconciliation is manual, `send_failed` needs ≥ 3 recorded lookups over ≥ 30 min, stale-claim threshold above create timeout, only the compare-and-set winner emails. Definite-refusal status list. All nonce, rate-limit, lease and lookup tables listed for PR3. O12/T23 cover the signing app → internal API path. Signing app must have its own app root. Response signature bound to the request nonce with domain separation; logo proxied; wording aligned. |
 | r5.1 | Final re-review (no blockers): refusal codes reconciled between §5.2 and SA-4; global clean-up of nonce/counter/lease rows; exact-path matcher exclusions; O12 wording. |
 | r6 | §16.1 records PR1 implementation amendments accepted after independent review (interface additions, evidence-derived completion source, strict post-signature parser, O1 heuristic, O13 checklist, O14, O15 status). |
+| r14 | §16.9 PR7 amendments to §5.4: reconcile endpoint path and credential, poller bounds and prioritisation. |
 | r13 | G1 gaps recorded exactly (§16.7); §16.8 live sandbox infrastructure (isolated Supabase branch, integration Preview, webhook relay instead of a URL-embedded bypass, production-target incidents); acceptance sequence in `docs/esign-sandbox-acceptance.md`. |
 | r12 | §16.7 O12 decided and live-tested on Preview; G1 Cin7 status and exact pass criteria; §16.6 extended with the full synthetic test set. |
 | r11 | §16.5 owner decisions of 2026-12-04 (O3, O4, O11, O16, O18; attestation stays mandatory) and PR4 completion; §16.6 O3 synthetic template specification. |
@@ -1244,3 +1245,29 @@ all **AUTHORISED**, tax-**exclusive**, **ZAR**, currency rate 1, each with its C
   - revoke the signing-app bypass and rotate the HMAC key (or delete the signing-app project);
   - remove the integration branch's variables;
   - delete the Supabase branch after the evidence is captured.
+
+### 16.9 PR7 amendments to §5.4 (poller), after independent review
+
+- **Endpoint path.** `POST /api/esign/internal/reconcile` instead of `/api/esign/reconcile`. It sits
+  under PR5's existing `api/esign/internal/` middleware exclusion, so **PR7 changes no middleware**.
+  The exclusion is shared infrastructure; the owner's sign-off for it covers PR5's resolve endpoint
+  and this one. Every route under that prefix must keep its own handler-level refusals.
+- **Credential.** `ESIGN_RECONCILE_KEYS` (`kid:key` list, ≥ 32 bytes each, two live keys during
+  rotation) instead of a single `ESIGN_RECONCILE_SECRET`. The signing string is
+  `esign-reconcile-v1\nPOST\n<path>\n<ts>\n<nonce>\n<sha256(body)>`: domain-separated from the
+  signing-app protocol (`esign-req-v1`), with its own headers and nonce table. The body must be
+  empty. `CRON_SECRET`, bearer, cookies, `Origin` and the signing-app key are refused.
+- **Pilot trigger.** "Reconcile now" (owner/admin, the caller's org only, at most once per 5 minutes
+  per org, neutral replies). The signed endpoint stays a 404 until keys are configured (O17,
+  production scheduler).
+- **Bounds and prioritisation.**
+  - Candidates come from three bounded queries: overdue `sent`/`viewed`; then `claimed`,
+    `create_unconfirmed` and `completed_pending_recheck`; then a rotating window over waiting
+    `sent`/`viewed`. Unchanged rows cannot starve the others.
+  - Toolbox expiry is applied without a provider read after `expires_at` plus 15 minutes.
+  - Stale claims after 10 minutes become `create_unconfirmed`.
+  - `send_failed` is attempted only after a clean empty reconciliation (the trigger still
+    decides).
+  - Age bounds: `create_unconfirmed` 7 days and failing re-checks 24 hours, each → `needs_review`.
+  - Runs have a 200 s time budget and a 360 s lease.
+  - The sweep is throttled to once per 15 minutes and never archives an adopted envelope.
