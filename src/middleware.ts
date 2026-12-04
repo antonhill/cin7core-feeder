@@ -265,7 +265,7 @@ export async function middleware(request: NextRequest) {
   // Exempt exactly that: a Server Action POST (Next's `next-action` header) to /signup. Every
   // other signed-in request to /login or /signup is still redirected, as before.
   const isSignupAction =
-    request.method === "POST" && request.nextUrl.pathname.startsWith("/signup") && request.headers.has("next-action");
+    request.method === "POST" && request.nextUrl.pathname === "/signup" && request.headers.has("next-action");
   if (userId && !isSignupAction && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup"))) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";

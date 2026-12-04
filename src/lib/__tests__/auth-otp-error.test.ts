@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { otpErrorLogFields, otpErrorMessage } from "@/lib/auth-otp-error";
+import { isUnknownAccountRefusal, otpErrorLogFields, otpErrorMessage } from "@/lib/auth-otp-error";
 
 describe("otpErrorMessage", () => {
   it("never shows a serialised empty object (the SMTP-failure regression)", () => {
@@ -22,8 +22,15 @@ describe("otpErrorMessage", () => {
     expect(otpErrorMessage({ status: 429, code: "over_email_send_rate_limit", message: "email rate limit exceeded" }, "send")).toMatch(/Too many codes/);
   });
 
-  it("explains an unknown email on sign-in", () => {
-    expect(otpErrorMessage({ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" }, "send")).toMatch(/start a free trial/);
+  it("never says whether an account exists (no enumeration message)", () => {
+    expect(otpErrorMessage({ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" }, "send")).not.toMatch(/no account|free trial|not found|exist/i);
+  });
+
+  it("recognises the unknown-account refusal so /login can treat it as a sent code", () => {
+    expect(isUnknownAccountRefusal({ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" })).toBe(true);
+    expect(isUnknownAccountRefusal({ status: 422, message: "Signups not allowed for otp" })).toBe(true);
+    expect(isUnknownAccountRefusal({ status: 429, code: "over_email_send_rate_limit" })).toBe(false);
+    expect(isUnknownAccountRefusal({ status: 500, message: "{}" })).toBe(false);
   });
 
   it("explains a wrong or expired code", () => {

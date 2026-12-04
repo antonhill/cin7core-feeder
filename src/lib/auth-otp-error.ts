@@ -20,7 +20,6 @@ const VERIFY_UNAVAILABLE = "We couldn't check the code right now. Please try aga
 const NETWORK = "We couldn't reach the sign-in service. Check your connection and try again.";
 const RATE_LIMITED = "Too many codes have been requested. Please wait a few minutes, then try again.";
 const BAD_CODE = "That code is incorrect or has expired. Check the latest email, or request a new code.";
-const NO_ACCOUNT = "No account uses that email address. To create one, start a free trial.";
 
 /** A readable sentence, not a serialised object or array. */
 function readable(message: string | null | undefined): string | null {
@@ -36,11 +35,19 @@ export function otpErrorMessage(error: OtpErrorLike, stage: OtpStage): string {
 
   if (error.name === "AuthRetryableFetchError" || status === 0) return NETWORK;
   if (status === 429 || code === "over_email_send_rate_limit" || code === "over_request_rate_limit") return RATE_LIMITED;
-  if (stage === "send" && code === "otp_disabled") return NO_ACCOUNT;
   if (stage === "verify" && (code === "otp_expired" || status === 403 || status === 401)) return BAD_CODE;
   if (status !== null && status >= 500) return stage === "send" ? SEND_UNAVAILABLE : VERIFY_UNAVAILABLE;
 
   return readable(error.message) ?? (stage === "send" ? SEND_UNAVAILABLE : VERIFY_UNAVAILABLE);
+}
+
+/**
+ * Sign-in for an email with no account (Supabase refuses with `otp_disabled` because /login never
+ * creates users). /login must treat this exactly like a sent code, so the response never reveals
+ * whether an account exists (account-enumeration review of #316).
+ */
+export function isUnknownAccountRefusal(error: OtpErrorLike): boolean {
+  return error.code === "otp_disabled" || /signups not allowed for otp/i.test(error.message ?? "");
 }
 
 /** Diagnostic fields only: never the email address, code or raw response. */

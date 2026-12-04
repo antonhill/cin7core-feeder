@@ -34,6 +34,12 @@ describe("verifyEmailCode", () => {
     expect(a.verifyOtp).toHaveBeenCalledTimes(2);
   });
 
+  it.each([[429], [500], [0]])("reports a %s failure of the sign-up retry as such, not as a wrong code", async (status) => {
+    const a = auth(refused, { data: { user: null, session: null }, error: { status, code: "x", message: "retry failed" } });
+    const r = await verifyEmailCode(a as never, "a@example.com", "123456");
+    expect(r.error?.status).toBe(status);
+  });
+
   it("does not retry on a server or rate-limit failure", async () => {
     const a = auth(serverDown);
     const r = await verifyEmailCode(a as never, "a@example.com", "123456");
