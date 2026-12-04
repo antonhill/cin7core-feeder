@@ -60,6 +60,7 @@
     "src/app/warehouse-performance/actions.ts",
     "src/cin7/rate-limit.ts",
     "src/esign/send/access.ts",
+    "src/esign/send/server.ts",
     "src/lib/authorization.ts",
     "src/lib/billing.ts",
     "src/lib/current-org.ts",

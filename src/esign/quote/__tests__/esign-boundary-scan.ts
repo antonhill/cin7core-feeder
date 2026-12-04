@@ -23,6 +23,8 @@ const NEWQUIP = [path.join(SRC, "newquip"), path.join(SRC, "lib", "newquip-quote
 /** Value (non-type) symbols src/esign/** may import from each src/cin7 module. Nothing else. */
 export const CIN7_VALUE_ALLOW: Readonly<Record<string, ReadonlySet<string>>> = {
   sales: new Set(["fetchSaleDetail"]),
+  // PR4: the org-scoped credential loader (by orgId AND instanceId; src/esign/send/server.ts).
+  "load-credentials": new Set(["loadCin7Credentials"]),
   "sale-attachments": new Set([
     "fetchSaleAttachments",
     "downloadSaleAttachment",

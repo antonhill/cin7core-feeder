@@ -173,6 +173,22 @@ describe("send flow: guards and pre-checks never reach the provider", () => {
     expect(await sendQuoteForSignature(harness().deps, input({ pdf: { source: "upload", bytes: new Uint8Array([1]), reason: " " } }))).toMatchObject({ codes: ["UPLOAD_REASON_REQUIRED"] });
   });
 
+  it("with no attachment id, uses the sale's only PDF attachment; none or several PDFs are refused", async () => {
+    const one = harness();
+    expect(await sendQuoteForSignature(one.deps, input({ pdf: { source: "cin7_attachment", attachmentId: null } }))).toMatchObject({ status: "sent" });
+    const none = harness();
+    none.deps.cin7.listAttachments = async () => [{ id: "att-img", isPdf: false, downloadUrl: "https://inventory.dearsystems.com/a.png" }];
+    expect(await sendQuoteForSignature(none.deps, input({ pdf: { source: "cin7_attachment", attachmentId: null } }))).toEqual({ status: "refused", stage: "pdf", codes: ["NO_PDF_ATTACHMENT"] });
+    const two = harness();
+    two.deps.cin7.listAttachments = async () => [
+      { id: "a1", isPdf: true, downloadUrl: "https://inventory.dearsystems.com/1.pdf" },
+      { id: "a2", isPdf: true, downloadUrl: "https://inventory.dearsystems.com/2.pdf" },
+    ];
+    expect(await sendQuoteForSignature(two.deps, input({ pdf: { source: "cin7_attachment", attachmentId: null } }))).toEqual({ status: "refused", stage: "pdf", codes: ["ATTACHMENT_AMBIGUOUS"] });
+    expect(none.log).not.toContain("create");
+    expect(two.log).not.toContain("create");
+  });
+
   it("blocks on PDF hygiene and on the matcher, with no claim", async () => {
     const hy = harness({ hygiene: "FAIL" });
     expect(await sendQuoteForSignature(hy.deps, input())).toEqual({ status: "refused", stage: "hygiene", codes: ["JAVASCRIPT"] });

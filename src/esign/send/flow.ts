@@ -29,7 +29,8 @@ export interface SendInput {
   instanceId: string;
   saleId: string;
   recipient: { email: string; name: string | null; source: RecipientSource };
-  pdf: { source: "cin7_attachment"; attachmentId: string } | { source: "upload"; bytes: Uint8Array; reason: string };
+  /** attachmentId null: use the sale's only PDF attachment (refused when there are none or several). */
+  pdf: { source: "cin7_attachment"; attachmentId: string | null } | { source: "upload"; bytes: Uint8Array; reason: string };
 }
 
 export type RefusalStage = "guard" | "quote" | "pdf" | "hygiene" | "match" | "recipient" | "conflict" | "claim" | "state";
@@ -178,7 +179,15 @@ export async function sendQuoteForSignature(deps: SendDeps, input: SendInput): P
       return { status: "error", stage: "cin7", code: "ATTACHMENT_LIST_FAILED" };
     }
     const attachmentId = input.pdf.attachmentId;
-    const chosen = candidates.find((a) => a.id === attachmentId);
+    let chosen: CandidateAttachment | undefined;
+    if (attachmentId === null) {
+      const pdfs = candidates.filter((a) => a.isPdf);
+      if (pdfs.length === 0) return { status: "refused", stage: "pdf", codes: ["NO_PDF_ATTACHMENT"] };
+      if (pdfs.length > 1) return { status: "refused", stage: "pdf", codes: ["ATTACHMENT_AMBIGUOUS"] };
+      chosen = pdfs[0];
+    } else {
+      chosen = candidates.find((a) => a.id === attachmentId);
+    }
     if (!chosen) return { status: "refused", stage: "pdf", codes: ["ATTACHMENT_NOT_ON_SALE"] };
     if (!chosen.isPdf) return { status: "refused", stage: "pdf", codes: ["ATTACHMENT_NOT_PDF"] };
     try {

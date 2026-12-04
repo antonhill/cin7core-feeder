@@ -141,6 +141,10 @@ export function rule2(file: string, source: string): string[] {
 export const CIN7_READ_ALLOW: Record<string, string[]> = {
   sales: ["fetchSaleDetail"],
   http: ["cin7Request"],
+  // PR2: GET /sale/attachment and the checked DownloadUrl fetch.
+  "sale-attachments": ["fetchSaleAttachments", "downloadSaleAttachment", "isPdfAttachment"],
+  // PR4: the org-scoped credential loader (by orgId AND instanceId; src/esign/send/server.ts).
+  "load-credentials": ["loadCin7Credentials"],
 };
 const CIN7_WRITE_DENY = ["updateSaleShipBy", "markSaleShipped"];
 
