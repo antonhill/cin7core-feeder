@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { MAX_BODY_BYTES, readConfig, relay, UPSTREAM_PATH } from "../lib/relay";
-import { relayViolations } from "../scripts/check-isolation.mjs";
+import { deployTargetViolation, relayViolations } from "../scripts/check-isolation.mjs";
 
 const BYPASS = "B".repeat(32);
 const config = { toolboxOrigin: "https://toolbox.example.test", bypass: BYPASS };
@@ -105,5 +105,16 @@ describe("relay isolation (build gate)", () => {
       writeFileSync(join(dir, p), s);
     }
     expect(relayViolations(dir).length).toBeGreaterThan(0);
+  });
+});
+
+describe("deployment-target guard (owner directive 2026-12-04)", () => {
+  it("allows local and CI builds and Vercel Preview builds", () => {
+    expect(deployTargetViolation({})).toBeNull();
+    expect(deployTargetViolation({ VERCEL_ENV: "production" })).toBeNull();
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "preview" })).toBeNull();
+  });
+  it.each([["production"], ["staging"], [""], [undefined]])("refuses a Vercel build for VERCEL_ENV=%s", (target) => {
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: target })).toMatch(/Preview only/);
   });
 });

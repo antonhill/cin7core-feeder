@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { isolationViolations } from "../scripts/check-isolation.mjs";
+import { deployTargetViolation, isolationViolations } from "../scripts/check-isolation.mjs";
 import { buildCsp } from "../lib/embed-policy";
 import { securityHeaders } from "../proxy";
 
@@ -80,5 +80,16 @@ describe("signing-origin headers (SA-1)", () => {
   });
   it("a fresh nonce each call", () => {
     expect(buildCsp("a")).not.toBe(buildCsp("b"));
+  });
+});
+
+describe("deployment-target guard (owner directive 2026-12-04)", () => {
+  it("allows local and CI builds and Vercel Preview builds", () => {
+    expect(deployTargetViolation({})).toBeNull();
+    expect(deployTargetViolation({ VERCEL_ENV: "production" })).toBeNull();
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: "preview" })).toBeNull();
+  });
+  it.each([["production"], ["staging"], [""], [undefined]])("refuses a Vercel build for VERCEL_ENV=%s", (target) => {
+    expect(deployTargetViolation({ VERCEL: "1", VERCEL_ENV: target })).toMatch(/Preview only/);
   });
 });
