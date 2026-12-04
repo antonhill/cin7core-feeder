@@ -106,12 +106,11 @@ Rules:
 ### 2.5 Independent signed-document backups
 - **Why:** Supabase database backups (and PITR) cover the database only, **not Storage objects**. The evidence files need their own copy.
 - **Target:** an S3 bucket in a **separate cloud account**, with Object Lock in compliance mode and a 7-year default retention, versioning, and SSE-KMS. Region per the POPIA review (§5).
-- **Job:**
-  - runs hourly (scheduled GitHub Actions workflow or Supabase `pg_cron` + Edge Function);
-  - lists `esign_documents` rows created since the last high-water mark;
-  - downloads each object with a **read-only** credential and verifies its SHA-256 against the row;
-  - writes it to `s3://…/<org>/<request>/<kind>.pdf` with the hash as metadata.
-  - A mismatch raises the page-immediately alert.
+- **Job (built in PR9, disabled by default):**
+  - `scripts/esign-evidence-backup.mjs` plus `.github/workflows/esign-evidence-backup.yml`, hourly, on only when the repository variable `ESIGN_BACKUP_ENABLED=true`;
+  - reads `esign_documents` since the watermark, downloads each object and verifies size and SHA-256 against the row;
+  - uploads to the Object-Locked bucket through GitHub OIDC (no stored AWS keys), with a `sha256sum -c` manifest per run;
+  - a tampered or truncated object is never copied and fails the run (the integrity alert).
 - **Secondary copy:** DocuSeal also keeps the completed submission (indefinite retention on its cloud plans). It is not relied on.
 - **Database:** enable Supabase PITR on production **[approval: plan cost]**. Weekly logical export of the `esign_*` tables to the same locked bucket.
 
