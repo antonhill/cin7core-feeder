@@ -323,7 +323,10 @@ export function shownCharCount(fnArray: number[], argsArray: unknown[][], ops: R
  */
 export function standardFontDataUrl(): string {
   const req = createRequire(import.meta.url);
-  return path.join(path.dirname(req.resolve("pdfjs-dist/package.json")), "standard_fonts") + path.sep;
+  // Anchor on a font file, not pdfjs-dist/package.json: the deployment bundle traces the
+  // standard_fonts files but not the package.json, so resolving package.json threw on Vercel and
+  // every PDF failed hygiene as PARSE_ERROR (e-sign sandbox Preview, 2026-12-04).
+  return path.dirname(req.resolve("pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf")) + path.sep;
 }
 
 let opCodes: RenderOpCodes | null = null;
@@ -480,7 +483,13 @@ export async function inspectPdf(bytes: Uint8Array, limits: PdfLimits = DEFAULT_
   } catch (e) {
     if (e instanceof ParseTimeout) violations.push({ code: "PARSE_TIMEOUT", layer: "structure" });
     else if (e instanceof Error && e.name === "PasswordException") violations.push({ code: "ENCRYPTED", layer: "structure" });
-    else violations.push({ code: "PARSE_ERROR", layer: "structure" });
+    else {
+      // Error class only (never the message or any document content), so a runtime fault is
+      // diagnosable instead of looking like a bad document.
+      const kind = e instanceof Error ? e.name : typeof e;
+      console.warn("[esign] pdf parse failed", { kind });
+      violations.push({ code: "PARSE_ERROR", layer: "structure", detail: kind });
+    }
   } finally {
     if (timer) clearTimeout(timer);
     const d = doc as PdfJsDoc | null;
