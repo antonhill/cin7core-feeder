@@ -211,6 +211,9 @@ describe("PR9: a request is served only under the profile it was sent with", () 
   it("a live request is unavailable under the sandbox profile", async () => {
     expect(await resolveSigningToken(harness({ request: { providerMode: "live" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
   });
+  it("production with ESIGN_PROVIDER_MODE=test serves nothing, not even a matching test-mode request", async () => {
+    expect(await resolveSigningToken(harness({ env: { ...PROD, ESIGN_PROVIDER_MODE: "test" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+  });
   it("an invalid profile makes every link unavailable", async () => {
     expect(await resolveSigningToken(harness({ env: { ESIGN_PROFILE: "prod" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
   });

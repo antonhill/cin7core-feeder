@@ -6,7 +6,7 @@ import "server-only";
 // returned only for a valid token, which the holder already possesses (256-bit).
 import type { BrandingTokens, EmbedDescriptor, EnvelopeRef, SigningProvider } from "@/esign/provider";
 import type { EsignConfig } from "@/esign/send/config";
-import { sendGuardRefusals } from "@/esign/send/guards";
+import { configuredModeRefusals, sendGuardRefusals } from "@/esign/send/guards";
 import { hashSigningToken } from "@/esign/send/tokens";
 import type { QuoteValidationReport } from "@/esign/quote/validate";
 import type { QuoteSnapshot } from "@/esign/quote/normalize";
@@ -131,6 +131,8 @@ export async function resolveSigningToken(deps: ResolveDeps, input: ResolveInput
   // PR9: a request is only ever served under the profile it was sent with (a test-mode request is
   // never signable under the production profile, nor a live one under the sandbox).
   if (req.providerMode !== deps.config.providerMode) return UNAVAILABLE;
+  // ...and the configured provider mode must suit the profile (production: live only).
+  if (configuredModeRefusals(deps.config).length) return UNAVAILABLE;
 
   // Cin7 re-check, at most once per token per cooldown window. The window is fixed when the request
   // starts (this server's clock) and is part of both subjects, so a check is only ever credited to
