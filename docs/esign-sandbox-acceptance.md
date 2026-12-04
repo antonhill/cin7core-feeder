@@ -145,3 +145,28 @@ Request `472cdb1b-f116-4a66-baee-44e57be97bb5`: Spark Demo `SO-00406`, Test mode
 2. O7 CSP, above.
 
 **Left for Phase B:** org B cross-org checks, the download throttle, A2 and A7 to A13, and G1 coverage.
+
+## Phase B results (2026-12-04)
+
+Same isolated environment. Sandbox branch code at `4d844416` after propagating the fixes below.
+
+| Step | Result | Evidence |
+|---|---|---|
+| O7 page images | PASS | SO-00208 opened on the redeployed signing app (`…3zm6ybpon…`): the document pages render (letterhead, line, subtotal, VAT, total) |
+| A2 duplicate | PASS | Second send of SO-00208 while active: "This sale already has an active signing request" |
+| A2 send throttle | PASS | 6th send by one user in the 15-minute window: "Too many requests for this organisation"; the server log has no send record for it (refused before any work) |
+| A6 download throttle | PASS | Past 60 downloads in 10 minutes: 429 |
+| A7 cancellation | PASS | Required confirmation tick enforced. Cancel: "Cancelled. The signing link no longer works." (provider archive confirmed); `archived`; tokens 1/1 revoked; link "not available"; no cancel control afterwards. `create_unconfirmed` requests offer no cancel, only Check status. Residual race (#315): not testable without direct provider API access |
+| A8 expiry | PASS (simulated clock) | SO-00310: timestamps moved back on the sandbox DB inside one guarded transaction. "Reconcile now": "1 expired"; state `expired`; link "not available" |
+| A9 quote changed | PASS (simulated change) | SO-00130: stored commercial hash altered inside one guarded transaction (a plain UPDATE is refused: "immutable column changed"). Link: "This quotation has changed"; state `superseded` |
+| A10 database isolation | PASS | As a signed-in user of another org: 0 requests, 0 documents, 0 storage objects; tokens and webhook events not granted. Anonymous: no grant. Owner control: 5 requests. No end user can read storage directly |
+| A11 adopt | PASS (simulated lost response) | SO-00160 reverted to `create_unconfirmed` without envelope. Check status: lookup `one:1`, envelope adopted, `sent`. (A second email went out because the injection followed a real send; in a genuine lost response it is the only email) |
+| A11 send_failed | see below | Lookup times are set by the database clock (backdated values are ignored), so the 30-minute rule cannot be shortcut |
+| A12 webhooks | PASS (partial) | A forged signature via the relay gets 401 from Toolbox. Every DocuSeal event stored once, 1 attempt, `done`; unique (provider, dedup_key). A live duplicate and an unknown submission cannot be produced without the webhook secret; covered by automated tests |
+| G1 coverage | PARTIAL | Existing Spark Demo quotes: 6 valid (SO-00130, 00160, 00208, 00250, 00310, 00406); additional charge (SO-00310); live sends of numeric-SKU quotes. **No existing quote has a line discount or a zero-VAT line** (also none in the earlier 300-sale scan); covered by synthetic matcher tests only |
+
+**Fixes from Phase B:**
+1. **Numeric-SKU matcher gap.** SO-00130 (SKU `2222`) and SO-00310 (`11112233`) were refused (`line_rows_in_pdf`).
+   - Fixed in PR2 `b554abf4`, then tightened after independent review in the next PR2 commit: the SKU cell is accepted once per row, only under SKU / Code / Item / Product / Description headings.
+   - The reviewer's counter-examples are refusal tests.
+2. **PDF font path and O7 CSP** moved to their origin branches (PR2, PR5) and merged up the stack 02 → 04 → 05 → 06 → 07 → 08 → sandbox.
