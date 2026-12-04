@@ -195,14 +195,17 @@ async function evaluateAcceptance(deps: LifecycleDeps, req: LifecycleRequest, sn
   }
   if (signed === "unstorable" || audit === "unstorable") return move(deps, req, "needs_review", "evidence_unstorable");
   if (signed === "exists_different" || audit === "exists_different") return move(deps, req, "needs_review", "evidence_changed");
-  // Toolbox's own expiry: a completion after it is never accepted (provider expiry is the same
-  // moment, but the provider is not the only guard).
-  const completedAt = snap.completedAt ? Date.parse(snap.completedAt) : Number.NaN;
-  if (Number.isNaN(completedAt) || completedAt > req.expiresAt.getTime()) return move(deps, req, "needs_review", "completed_after_expiry");
+
 
   // Condition 1: completion source.
   if (ev.completionSource === "api") return move(deps, req, "rejected_api_completion", "api_completion");
   if (ev.completionSource !== "signer") return move(deps, req, "needs_review", "completion_source_unknown");
+  // Toolbox's own expiry, after condition 1 so an API completion is always rejected as such: a
+  // completion after the Toolbox expiry is never accepted (provider expiry is the same moment, but
+  // the provider is not the only guard).
+  const completedAt = snap.completedAt ? Date.parse(snap.completedAt) : Number.NaN;
+  if (Number.isNaN(completedAt)) return move(deps, req, "needs_review", "completion_time_missing");
+  if (completedAt > req.expiresAt.getTime()) return move(deps, req, "needs_review", "completed_after_expiry");
   // Condition 2: the required verification passed, timestamped by a provider event.
   if (ev.signerVerification.method !== req.requiredVerification || !ev.signerVerification.passedAt || Number.isNaN(Date.parse(ev.signerVerification.passedAt))) {
     return move(deps, req, "needs_review", "verification_not_evidenced");

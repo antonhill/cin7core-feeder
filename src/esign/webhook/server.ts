@@ -26,17 +26,13 @@ export function buildLifecycleDeps(db: SupabaseClient, provider: SigningProvider
       return reconcileUnconfirmed(buildSendDeps(db, orgId, env), { orgId, requestId });
     },
     async cin7GetSale(orgId, instanceId, saleId) {
-      let creds;
-      try {
-        creds = await loadCin7Credentials(db, orgId, instanceId);
-      } catch (e) {
-        // load-credentials.ts: a missing or inactive instance is definite, not transient.
-        const m = e instanceof Error ? e.message : "";
-        if (m === "Instance is inactive") throw new DefiniteInputFailure("cin7_instance_inactive");
-        if (m === "Instance not found" || /\(or no\) rows returned/.test(m)) throw new DefiniteInputFailure("cin7_instance_missing");
-        throw e;
-      }
-      return fetchSaleDetail(creds, saleId);
+      // Definite only when the instance row is GONE for this org (a direct, org-scoped check; no
+      // error-text matching). An INACTIVE instance stays transient: deactivation can be temporary,
+      // and needs_review on a signed quote is irreversible (the PR7 age bound escalates instead).
+      const { data, error } = await db.from("cin7_instances").select("id").eq("id", instanceId).eq("org_id", orgId).maybeSingle();
+      if (error) throw new Error(`esign lifecycle instance read failed: ${error.code ?? "unknown"}`);
+      if (!data) throw new DefiniteInputFailure("cin7_instance_missing");
+      return fetchSaleDetail(await loadCin7Credentials(db, orgId, instanceId), saleId);
     },
     validate: validateQuote,
     commercialHash,

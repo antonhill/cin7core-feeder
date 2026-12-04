@@ -103,7 +103,7 @@ function harness(o: Over = {}) {
     },
     cin7GetSale: async () => {
       log.push("cin7");
-      if (o.cin7Throws === "definite") throw new DefiniteInputFailure("cin7_instance_inactive");
+      if (o.cin7Throws === "definite") throw new DefiniteInputFailure("cin7_instance_missing");
       if (o.cin7Throws) throw new Error("429");
       return {};
     },
@@ -145,9 +145,10 @@ describe("acceptance: all five conditions, fail closed (§6)", () => {
     ["condition 3: chain missing 'viewed'", { evidence: { signerSession: { ip: "1.1.1.1", userAgent: "ua", viewed: false, started: true, completed: true } } }, "needs_review", "session_chain_incomplete"],
     ["condition 3: chain missing 'completed'", { evidence: { signerSession: { ip: "1.1.1.1", userAgent: "ua", viewed: true, started: true, completed: false } } }, "needs_review", "session_chain_incomplete"],
     ["condition 4: Cin7 returns another sale", { saleId: "99999999-9999-4999-8999-999999999999" }, "needs_review", "quote_policy_failed"],
-    ["condition 4: the Cin7 instance is inactive or gone (definite, not transient)", { cin7Throws: "definite" }, "needs_review", "cin7_instance_inactive"],
+    ["condition 4: the Cin7 instance row is gone (definite, not transient)", { cin7Throws: "definite" }, "needs_review", "cin7_instance_missing"],
     ["completed after the Toolbox expiry", { snap: { completedAt: "2026-12-11T00:00:01Z" } }, "needs_review", "completed_after_expiry"],
-    ["no provider completion time", { snap: { completedAt: null } }, "needs_review", "completed_after_expiry"],
+    ["no provider completion time", { snap: { completedAt: null } }, "needs_review", "completion_time_missing"],
+    ["an API completion after the expiry is still rejected as an API completion", { evidence: { completionSource: "api" }, snap: { completedAt: "2026-12-12T00:00:00Z" } }, "rejected_api_completion", "api_completion"],
     ["sandbox request without the provider's test stamp", { evidence: { providerTestModeStamp: false } }, "needs_review", "test_mode_stamp_mismatch"],
   ])("%s -> %s", async (_l, over, to, reason) => {
     const h = harness(over);
