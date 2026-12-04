@@ -294,3 +294,10 @@ The printed PDFs are byte-identical to Cin7's attachments (SHA-256 checked). Too
 **Defect found and fixed:** Cin7's default template could never pass. The totals block (Quote Lines / Additional Cost / Total Quote, Prepayments Total, Due / (Credit)) is now verified column by column, and those labels are checked wherever they appear. Independent review: no blocker; its should-fix items are fixed. Tests: quote suite 599, full suite 5758.
 
 **Template finding:** "CR Sale Quote" prints a different company's letterhead and bank details. Its PDFs are kept local only, never committed or shared.
+
+## Owner decision: quotation templates approved for signing (2026-12-04)
+
+- The e-sign functional test gate is **closed**: the discount, zero-VAT and wrapped-name scenarios passed.
+- **"CR Sale Quote" is NOT approved for signing.** Its "Price Incl VAT" heading sits over VAT-exclusive amounts, it omits payment terms, and it carries another company's letterhead and bank details. The matcher already blocks it. Do not use it for e-sign until the template is corrected and re-validated.
+- **Approved (validated) template:** Cin7's default **"Sale Quote"**, as printed for SO-00812 and SO-00813.
+- Any other template is used only after it passes the same live validation (an authorised Spark Demo quote, printed, then validation, hygiene and match).

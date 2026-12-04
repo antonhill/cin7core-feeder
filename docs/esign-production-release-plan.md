@@ -287,3 +287,11 @@ Activation may be approved only when **every** check below has passed in product
 | B4 | Integrity alert | Backup run against a deliberately mismatched test row (on a Supabase branch, not production) exits 4 and alerts |
 | B5 | PITR (if purchased) | Restore to a branch at a time after the first evidence row; counts match |
 | D1 | DocuSeal live account | EU account; DPA signed; email OTP proven on one internal live submission (the acceptance re-check records `email_otp` passed) |
+
+## 8. Quotation templates (owner decision 2026-12-04)
+
+Only validated templates may be used for signing.
+- **Approved:** Cin7 default "Sale Quote".
+- **Not approved:** "CR Sale Quote", until it is corrected (VAT-label mismatch, no payment terms, another company's details) and re-validated.
+
+The matcher refuses non-conforming prints regardless, so this is an operating rule for users, not a code change.
