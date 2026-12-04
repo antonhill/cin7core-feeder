@@ -4,10 +4,10 @@ import type { EvidenceKind, LifecycleRepo, LifecycleRequest, StoreResult } from 
 import { createHash } from "node:crypto";
 import { ESIGN_BUCKET } from "@/esign/send/repo";
 
-const COLUMNS =
+export const LIFECYCLE_COLUMNS =
   "id, org_id, state, cin7_instance_id, sale_id, commercial_sha256, original_pdf_sha256, provider_mode, provider, provider_envelope_id, provider_signer_id, required_verification, late_completion_flag, completed_at, expires_at";
 
-type Row = {
+export type LifecycleRow = {
   id: string;
   org_id: string;
   state: string;
@@ -25,7 +25,7 @@ type Row = {
   expires_at: string;
 };
 
-const toRequest = (r: Row): LifecycleRequest => ({
+export const toRequest = (r: LifecycleRow): LifecycleRequest => ({
   id: r.id,
   orgId: r.org_id,
   state: r.state,
@@ -54,14 +54,14 @@ const fail = (what: string, code?: string): never => {
 export function supabaseLifecycleLookups(db: SupabaseClient) {
   return {
     async byExternalId(externalId: string): Promise<LifecycleRequest | null> {
-      const { data, error } = await db.from("esign_requests").select(COLUMNS).eq("external_id", externalId).maybeSingle();
+      const { data, error } = await db.from("esign_requests").select(LIFECYCLE_COLUMNS).eq("external_id", externalId).maybeSingle();
       if (error) fail("request read", error.code);
-      return data ? toRequest(data as Row) : null;
+      return data ? toRequest(data as LifecycleRow) : null;
     },
     async byEnvelopeId(provider: string, envelopeId: string): Promise<LifecycleRequest | null> {
-      const { data, error } = await db.from("esign_requests").select(COLUMNS).eq("provider", provider).eq("provider_envelope_id", envelopeId).limit(2);
+      const { data, error } = await db.from("esign_requests").select(LIFECYCLE_COLUMNS).eq("provider", provider).eq("provider_envelope_id", envelopeId).limit(2);
       if (error) fail("request read", error.code);
-      const rows = (data ?? []) as Row[];
+      const rows = (data ?? []) as LifecycleRow[];
       return rows.length === 1 ? toRequest(rows[0]) : null; // ambiguous -> no match
     },
   };
