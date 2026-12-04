@@ -26,53 +26,63 @@ contains a token, bypass, API key, signing URL or PDF bytes.
 - **Phase B: full acceptance.** Org B, the remaining SBX quotes and G1 coverage, then A2 and A7 to
   A13.
 
-## Owner actions, Phase A (one at a time; engineering asks for each when it is next)
+## Owner actions, Phase A (shortest path; engineering asks for each when it is next)
 
-Credentials go into a hidden prompt on your own machine, never into chat, email or a file.
+**Why the Preview needs its own login and organisation.** The Preview runs against the isolated
+Supabase branch, and logins and organisations live in that database. The login page only signs in
+users who already exist there (`shouldCreateUser: false`), and the branch is empty by design. The
+alternative, pointing the Preview at the production database, would put the e-sign schema and test
+data into production, which is not allowed. So the owner signs up once on the Preview with their
+**usual** login email; nothing is copied from production.
 
-1. **Account, org A and two-factor.** Sign in to Vercel, then open
-   `https://cin7core-feeder-git-feature-esign-sandbox-live-spark18.vercel.app`.
-   - On **Start your free trial**, enter `testing@sparkconsulting.co.za` and the organisation name
-     `E-sign Sandbox A`, then confirm the email code.
-   - Go to **Settings → Security → Set up two-factor authentication** and scan the code. Toolbox
-     requires two-factor before an instance can be connected.
-2. **Spark Demo in org A.** **Settings → Instances → Add instance**: enter the Spark Demo Account
-   ID and Application Key (encrypted with the branch's own key).
-3. **One synthetic quote.** In Spark Demo:
-   - create the synthetic template (design record §16.6) and the customer
-     `Sandbox Customer Ltd (fictitious)`, contact email `testing@sparkconsulting.co.za`;
-   - create one AUTHORISED, tax-exclusive ZAR quote with one or two lines;
-   - print it with the synthetic template and attach that PDF to the sale.
+**No two-factor enrolment.** The Settings → Instances screen requires two-factor. Engineering
+bypasses that screen, not the control: it inserts the Spark Demo instance directly into the
+isolated branch database, encrypted under a new branch-only key. The branch database held no
+encrypted data, and no application security control changes. E-sign itself never requires
+two-factor.
 
-   Send engineering the SO number. Engineering then enables org A on the branch database, sets the
-   instance id and redeploys.
-4. **DocuSeal and Resend, on the day of the signature** (so no credential sits unused):
-   - **DocuSeal, in Test mode:**
+**Existing Spark Demo data.** No new Cin7 customers, templates or quotes are created:
+- an existing AUTHORISED, ESTIMATED Spark Demo quote, e.g. `SO-00406` (ABC Customer Test, the same
+  customer as SO-00785);
+- printed with the existing corrected Spark Demo template (the one that produced SO-00785, which
+  passed hygiene and every matcher check);
+- uploaded on the send screen with a reason, so no Cin7 attachment step is needed;
+- recipient `testing@sparkconsulting.co.za` as a manual recipient (allow-listed).
+
+Steps:
+
+1. **Sign up on the Preview.** Sign in to Vercel, then open
+   `https://cin7core-feeder-git-feature-esign-sandbox-live-spark18.vercel.app/signup`, enter your
+   usual login email and the organisation name `Spark Demo`, and confirm the email code.
+   Engineering then sets the org active and opted in, on the branch only.
+2. **On the day: DocuSeal and Resend consoles.**
+   - **DocuSeal, Test mode:**
      - **Settings → API**: copy the Test API key.
-     - **Settings → Webhooks**: set the URL to the relay URL above; enable the form completed,
-       viewed, started and declined events; copy the signing secret.
-     - Turn signer emails **off**.
-   - **Resend:** **API Keys → Create API key**, *Sending access*, restricted to the verified
-     domain.
-   - Then, from `~/dev/cin7core-feeder`, run these and paste each value at the hidden prompt:
-     ```
-     vercel env add DOCUSEAL_API_KEY preview --git-branch feature/esign-sandbox-live --sensitive --project cin7core-feeder --scope spark18
-     vercel env add DOCUSEAL_WEBHOOK_SECRET preview --git-branch feature/esign-sandbox-live --sensitive --project cin7core-feeder --scope spark18
-     vercel env add ESIGN_SANDBOX_ATTESTATION preview --git-branch feature/esign-sandbox-live --sensitive --project cin7core-feeder --scope spark18
-     vercel env add RESEND_API_KEY preview --git-branch feature/esign-sandbox-live --sensitive --project cin7core-feeder --scope spark18
-     vercel env add RESEND_FROM_EMAIL preview --git-branch feature/esign-sandbox-live --project cin7core-feeder --scope spark18
-     ```
-     The attestation is your own dated statement, for example
-     `2026-12-08 A. Hill: DocuSeal API key is Test mode`. The sender is an address on the verified
-     domain.
-5. **Send and sign.** Engineering redeploys and runs A0. Then on `/esign/send` you send the quote
-   to `testing@sparkconsulting.co.za`, open the emailed link, enter the email code and sign.
-   Engineering verifies A5 and A6.
+     - **Settings → Webhooks**: URL = the relay URL above; enable the form completed, viewed,
+       started and declined events; copy the signing secret.
+     - Signer emails off.
+   - **Resend:** **API Keys → Create API key**, *Sending access*.
+3. **On the day: one setup command.** Run `node <scratchpad>/provision/esign-sandbox-setup.mjs`
+   (engineering gives the exact path). At hidden prompts it asks for:
+   - the Spark Demo Account ID and Application Key;
+   - the DocuSeal key and webhook secret;
+   - the Resend key and sender;
+   - your typed `YES` attestation that the key is Test mode (recorded with the date).
+
+   It stores everything as branch-scoped sensitive Preview variables and prints nothing secret.
+   Engineering inserts the instance and redeploys, then runs A0.
+4. **Print the quote.** In Spark Demo, print the chosen quote with the corrected template to PDF.
+5. **Send and sign.** On `/esign/send`:
+   - enter the SO number;
+   - upload the PDF with the reason "Spark Demo test print";
+   - set the recipient to `testing@sparkconsulting.co.za` and send.
+
+   Then open the emailed link, enter the email code and sign. Engineering verifies A5 and A6.
 
 ## Owner actions, Phase B
 
-1. **Org B.** In a private window, sign up with a second address you control and the organisation
-   name `E-sign Sandbox B`. Org B is never opted in.
+1. **Org B (isolation test only).** Engineering provisions a second organisation and member on the
+   branch database; you sign in once as that member in a private window. Org B is never opted in.
 2. **Remaining quotes.** Create SBX quotes so that, with the Phase A quote, there are five. Between
    them they cover a line discount, an additional charge and a zero-rated (No VAT) line. Attach
    each printed PDF. Send engineering the SO numbers.
@@ -88,13 +98,13 @@ redeploys, A0 to A13 and the evidence pack.
 
 | # | Item | Owner of the step |
 |---|---|---|
-| P1 | DocuSeal Test API key and webhook secret on the designated Preview (Phase A step 4) | Owner, on the day |
-| P2 | DocuSeal webhook URL set to the relay; O13 settings (Phase A step 4) | Owner, on the day |
+| P1 | DocuSeal Test API key and webhook secret on the designated Preview (Phase A steps 2–3, one setup command) | Owner, on the day |
+| P2 | DocuSeal webhook URL set to the relay; O13 settings (Phase A steps 2–3, one setup command) | Owner, on the day |
 | P3 | `ESIGN_SANDBOX_ATTESTATION`, dated, in the owner's own words (O1); never invented | Owner, on the day |
-| P4 | `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (Phase A step 4) | Owner, on the day |
-| P5 | Owner account, org A and TOTP; org B second login (Phase A step 1; Phase B step 1) | Owner |
+| P4 | `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (Phase A steps 2–3, one setup command) | Owner, on the day |
+| P5 | Owner sign-up on the Preview (org `Spark Demo`, no two-factor needed); org B for Phase B | Owner (one email code) |
 | P6 | Branch-only SQL: org A `subscription_status = active` and `esign_org_settings.enabled = true`; org B present and not opted in | Engineering, after P5 |
-| P7 | Spark Demo connected in org A (Phase A step 2); `ESIGN_SANDBOX_CIN7_INSTANCE_ID` set; redeploy | Owner, then engineering |
+| P7 | Spark Demo instance inserted on the branch DB from the setup command; `ESIGN_SANDBOX_CIN7_INSTANCE_ID` set; redeploy | Engineering |
 | P8 | Phase A: template and one quote (send flow enforces contract, hygiene and match). Phase B: five SBX quotes; G1 gives `RESULT: PASS` | Owner, then engineering |
 | P9 | PR8 (#314) approved for sandbox testing; merged into the integration branch only (`632d29c3`), PR stays unmerged | Done |
 
@@ -103,7 +113,7 @@ redeploys, A0 to A13 and the evidence pack.
 | # | Step | Expected | Evidence |
 |---|---|---|---|
 | A0 | Infrastructure re-check | Toolbox Preview: 302 to Vercel login on every path without a bypass. Relay: GET → 405; unsigned or stale → 401 at the relay; a forged fresh signature → **401 from Toolbox's HMAC check** (now configured). Production URLs of both sandbox projects → 403. Signing-app headers: nonce CSP, no cookies. `cin7toolbox.com` unchanged | Status codes |
-| A1 | Send the Phase A quote (Cin7 attachment; recipient is the Cin7 contact) | `sent`; exactly **one** email, to the allow-listed address, with a signing-app link; **no** DocuSeal email. `/esign` lists it as *Sent* with a TEST badge | Request row, email headers, page |
+| A1 | Send the Phase A quote (uploaded Cin7 print with reason; manual recipient `testing@sparkconsulting.co.za`) | `sent`; exactly **one** email, to the allow-listed address, with a signing-app link; **no** DocuSeal email. `/esign` lists it as *Sent* with a TEST badge | Request row, email headers, page |
 | A2 | Duplicate prevention and throttle | Sending the Phase A quote again is refused ("active request"). Two concurrent sends for SBX-1 give one request and one envelope. More than 5 sends by one user in 15 minutes gives "Too many requests" | Rows, DocuSeal submissions by `external_id` |
 | A3 | Open the link | Branded page; the embed loads. Record every origin the embed loads (**O7**) and tighten the CSP to exactly that set. A reload within 60 s makes no extra Cin7 call | Browser network log, resolve logs |
 | A4 | Email OTP | A wrong code is rejected (**O5**); the correct code unlocks the form | Screenshots, DocuSeal audit |
