@@ -295,8 +295,11 @@ export async function middleware(request: NextRequest) {
 // ModuleImageIcon) is the same problem again, this time hit via the
 // logged-out marketing page's Features section, which renders the same
 // module icons the authenticated app's sidebar/tiles use.
+// api/esign/internal/ (e-sign design record §9.2a SA-1): the signing app's server-to-server
+// API. It must never see a user session: it refuses any cookie, Origin or Authorization header
+// and authenticates only by its own HMAC request signing (src/esign/internal/handler.ts).
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|marketing/|icons/|api/sync|api/delete-expired-trials|api/notify-ship-by-changes|api/webhooks).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|marketing/|icons/|api/sync|api/delete-expired-trials|api/notify-ship-by-changes|api/webhooks|api/esign/internal/).*)",
   ],
 };

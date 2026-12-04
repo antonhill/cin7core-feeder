@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The separately deployed e-sign signing app's own build output and dependencies.
+    "signing-app/.next/**",
+    "signing-app/node_modules/**",
   ]),
 ]);
 
