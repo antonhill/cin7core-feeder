@@ -81,6 +81,15 @@ describe("signing-origin headers (SA-1)", () => {
   it("a fresh nonce each call", () => {
     expect(buildCsp("a")).not.toBe(buildCsp("b"));
   });
+  it("O7: document page images from DocuSeal's file bucket only, and only as images", () => {
+    const csp = buildCsp("n");
+    const dir = (name: string) => csp.split("; ").find((d) => d.startsWith(`${name} `)) ?? "";
+    expect(dir("img-src")).toContain("https://docuseal.s3.amazonaws.com");
+    for (const other of ["script-src", "connect-src", "frame-src", "form-action", "style-src", "font-src"]) {
+      expect(dir(other)).not.toContain("amazonaws");
+    }
+    expect(csp).not.toMatch(/\*\.amazonaws|https:\/\/\*/);
+  });
 });
 
 describe("deployment-target guard (owner directive 2026-12-04)", () => {
