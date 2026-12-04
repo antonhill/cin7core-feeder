@@ -15,6 +15,8 @@ import "server-only";
 //     signed envelope is never archived away (it is flagged late instead). A failed archive leaves the
 //     request cancelled in Toolbox with every link dead; a signer who already had the provider form open
 //     could still finish it, which is flagged late and never accepted. Repeating the cancel retries.
+//   * #315: after a successful archive the envelope is read once more; a completion that raced the
+//     archive is flagged late and its signed evidence is copied (never lost, never accepted).
 import type { EnvelopeRef, SigningProvider } from "@/esign/provider";
 import { tenancyMatches, TERMINAL, type ApplyOutcome, type LifecycleRequest } from "@/esign/lifecycle/apply";
 import { isCancellable, isInFlight } from "@/esign/requests/status";
@@ -66,9 +68,35 @@ async function archiveIfStillOpen(deps: CancelDeps, req: LifecycleRequest, ref: 
   }
   try {
     await deps.provider.archiveEnvelope(ref);
-    return true;
   } catch {
     return false;
+  }
+  await retainIfCompletedDuringArchive(deps, req, ref);
+  return true;
+}
+
+/**
+ * #315: a signature can land between the last read and the archive call. The provider keeps an
+ * archived submission's completed documents and audit log (archive only sets archived_at) and
+ * refuses form completion once archived, so one read AFTER the archive closes the window: if it
+ * shows a completion, the lifecycle engine flags it late and copies the signed evidence into the
+ * private bucket. A failed read here is not fatal: the provider still delivers the completion
+ * webhook, which runs the same engine.
+ */
+async function retainIfCompletedDuringArchive(deps: CancelDeps, req: LifecycleRequest, ref: EnvelopeRef): Promise<void> {
+  let after;
+  try {
+    after = await deps.provider.getEnvelope(ref);
+  } catch {
+    deps.log("cancel_post_archive_read_failed", { requestId: req.id });
+    return;
+  }
+  if (after.status !== "completed") return;
+  deps.log("cancel_completed_during_archive", { requestId: req.id });
+  try {
+    await deps.apply({ ...req, state: "archived" });
+  } catch {
+    /* the completion webhook and a repeated cancel retry the evidence copy */
   }
 }
 

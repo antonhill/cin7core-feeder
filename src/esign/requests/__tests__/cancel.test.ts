@@ -72,7 +72,21 @@ describe("cancelRequest", () => {
   it.each([["sent"], ["viewed"]])("cancels %s: re-read, CAS to archived, revoke links, archive at the provider, in that order", async (state) => {
     const h = harness({ row: req(state) });
     expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: true });
-    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["read", `cas:${state}->archived`, "revoke", "read", "archive"]);
+    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["read", `cas:${state}->archived`, "revoke", "read", "archive", "read"]);
+  });
+
+  it("#315: a signature that lands between the last read and the archive is caught by the post-archive read and handed to the engine (late flag + evidence copy)", async () => {
+    const h = harness({ snapshots: [snap(), snap(), snap({ status: "completed", archived: true, completedAt: "2026-12-04T10:00:00Z" })] });
+    expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: true });
+    const steps = h.log.filter((l) => !l.startsWith("load"));
+    expect(steps.slice(steps.indexOf("archive"))).toEqual(["archive", "read", "log:cancel_completed_during_archive", "apply", "log:cancelled"]);
+  });
+
+  it("#315: a failed post-archive read does not undo the cancel (the completion webhook still runs the engine)", async () => {
+    const h = harness({ snapshots: [snap(), snap(), new ProviderError("ambiguous", "timeout")] });
+    expect(await cancelRequest(h.deps, input)).toEqual({ status: "cancelled", providerArchived: true });
+    expect(h.log).toContain("log:cancel_post_archive_read_failed");
+    expect(h.log).not.toContain("apply");
   });
 
   it("another org's request (or an unknown id) is not_found and touches nothing", async () => {
@@ -132,7 +146,7 @@ describe("cancelRequest", () => {
     expect(await cancelRequest(h.deps, input)).toEqual({ status: "already_cancelled", providerArchived: true });
     expect(h.log).toContain("revoke");
     expect(h.log.some((l) => l.startsWith("cas"))).toBe(false);
-    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["revoke", "read", "archive"]);
+    expect(h.log.filter((l) => !l.startsWith("log:") && !l.startsWith("load"))).toEqual(["revoke", "read", "archive", "read"]);
   });
 
   it("review 1: a signature between the first read and the CAS is never archived away; the engine flags it", async () => {
