@@ -242,3 +242,32 @@ Synthetic layouts showed two false negatives: amounts centred between two name l
 ### G1 discount and zero-VAT quotes: pending
 
 Creating the two synthetic Spark Demo quotes needs a Cin7 Core session. The connector is read-only, and Toolbox must not write to Cin7.
+
+## Final release preparation (2026-12-04, late)
+
+### B. Latest security migration applied to the isolated sandbox branch: PASS
+
+The owner approved applying the 0131 delta (PR3 `c08e1e14`) to `amnfolaqejwbclhuuxgw` only. Applied:
+- the `esign_storage_hold_guard` trigger on `storage.objects`;
+- the policies `esign_{requests,documents,review_notes}_admin_read` (owner/admin AND enabled opt-in) and `esign_org_settings_admin_read`;
+- the `member_read` policies were dropped.
+
+Re-verified on the live branch data. Write tests ran inside rolled-back transactions; afterwards there were 9 objects and 9 documents, and states were unchanged.
+
+| Check | Result |
+|---|---|
+| Spark Demo owner: requests / documents / settings | 6 / 9 / 1 |
+| Spark Demo owner, direct storage read | 0 objects |
+| Org B owner (other org): requests / documents / notes / settings / storage | 0 / 0 / 0 / 0 / 0 |
+| Plain (non-admin) member of Spark Demo | 0 / 0 / 0 |
+| Anonymous | permission denied |
+| Spark Demo owner with the opt-in switched off | 0 / 0 |
+| Owner writes a request | permission denied |
+| service_role edits a signed-PDF hash, deletes an audit-log row, changes an accepted request's state or commercial hash, shortens a hold, deletes a held request, truncates documents | all refused (insert-only, immutable column, hold, delete guard, no truncate grant) |
+| Storage API path deletes, overwrites or renames held evidence files | all refused ("retained evidence (hold active)") |
+| Control: delete an unheld file | allowed (rolled back) |
+
+### C. #316 account enumeration: resolved
+
+- `2336c18d`: `/login` answers an unknown email exactly like a sent code ("If an account exists for …, we've sent it a 6-digit code"); any code then gets the standard "incorrect or expired" refusal.
+- Live on the sandbox Preview `ee744e95` with a fictitious address: neutral code step, then the standard refusal. No email was sent, because no account exists.
