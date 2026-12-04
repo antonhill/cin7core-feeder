@@ -23,7 +23,7 @@ const sale = (lines: L[] = [L1, L2], charges: { Description: string; Quantity: n
 const t = (x: number, y: number, text: string): PdfText => ({ x, y, text });
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 type Block = { lines: [number, number, number]; charges: [number, number, number]; whole: [number, number, number]; prepaid?: string | null; due?: string | null; omitTaxRow?: boolean; swapLabel?: boolean };
-function pdf(rows: PdfText[], b: Block): Buffer {
+function pdf(rows: PdfText[], b: Block, extra: PdfText[] = []): Buffer {
   const r = (y: number, label: string, vals: number[]) => [t(200, y, b.swapLabel && label === "Tax" ? "Before Tax" : label), t(268, y, money(vals[0])), t(330, y, label), t(398, y, money(vals[1])), t(440, y, label), t(510, y, money(vals[2]))];
   const out = [
     t(40, 800, "Fictitious Trading (Pty) Ltd"), t(40, 780, "QUOTE"), t(40, 760, "Fictitious Test Customer"), t(300, 760, "SO-90813"), t(40, 740, "Terms"), t(40, 728, "120 days"),
@@ -35,6 +35,7 @@ function pdf(rows: PdfText[], b: Block): Buffer {
     ...r(458, "Total", [b.lines[2], b.charges[2], b.whole[2]]),
     ...(b.prepaid === null ? [] : [t(330, 440, "Prepayments Total"), t(510, 440, b.prepaid ?? "0.00")]),
     ...(b.due === null ? [] : [t(330, 426, "Due / (Credit)"), t(510, 426, b.due ?? "2,400.30")]),
+    ...extra,
   ];
   return buildPdf([out]);
 }
@@ -43,10 +44,10 @@ const itemRows = [
   t(30, 566, "2"), t(50, 566, "00440"), t(110, 566, "Synthetic zero rated red"), t(300, 566, "Item"), t(340, 566, "2.0000"), t(400, 566, "762.00"), t(450, 566, "0.00%"), t(520, 566, "1,524.00"),
 ];
 const GOOD: Block = { lines: [2286, 114.3, 2400.3], charges: [0, 0, 0], whole: [2286, 114.3, 2400.3] };
-async function run(b: Block, s = sale(), rows = itemRows) {
+async function run(b: Block, s = sale(), rows = itemRows, extra: PdfText[] = []) {
   const v = validateQuote(s);
   expect(v.verdict).toBe("PASS");
-  const r = await inspectPdf(new Uint8Array(pdf(rows, b)));
+  const r = await inspectPdf(new Uint8Array(pdf(rows, b, extra)));
   expect(r.hygiene.status).toBe("PASS");
   const m = matchQuotePdf(r.lines!, v.snapshot!, r.layout);
   return { verdict: m.verdict, failed: m.checks.filter((c) => c.status !== "PASS").map((c) => `${c.name}:${c.reason ?? c.status}`), block: splitSummaryBlock(r.lines!, v.snapshot!) };
@@ -96,28 +97,33 @@ describe("Cin7 default totals block (lines / additional cost / total quote)", ()
     expect(splitSummaryBlock(r.lines!, v.snapshot!)).toMatchObject({ status: "UNVERIFIED", reason: "summary_block_prepayments_unsupported" });
   });
 
-  it("a block row with an extra stray amount is not treated as the block (and the quote is blocked)", async () => {
-    const r = await run(GOOD, sale(), [...itemRows]);
-    expect(r.verdict).toBe("PASS"); // control
-    const v = validateQuote(sale());
-    const p = await inspectPdf(new Uint8Array(buildPdf([[...pdfText(), t(570, 472, "9.99")]])));
-    expect(matchQuotePdf(p.lines!, v.snapshot!, p.layout).verdict).toBe("BLOCKED");
+  it("a block row with an extra stray amount is not the block shape: UNVERIFIED and blocked", async () => {
+    const r = await run(GOOD, sale(), itemRows, [t(570, 472, "9.99")]);
+    expect(r.verdict).toBe("BLOCKED");
+    expect(r.failed).toContain("summary_block_matches_cin7:summary_block_incomplete");
+  });
+
+  it("a gap line inside the block makes it incomplete (rows must be adjacent)", async () => {
+    const r = await run(GOOD, sale(), itemRows, [t(200, 479, "Note")]);
+    expect(r.verdict).toBe("BLOCKED");
+  });
+
+  it("review: a wrong Total / Tax row OUTSIDE a passing block is still checked", async () => {
+    expect((await run(GOOD, sale(), itemRows, [t(40, 700, "Total"), t(120, 700, "2,399.30")])).failed).toContain("labelled_total_equals_cin7_total:labelled_amount_differs");
+    expect((await run(GOOD, sale(), itemRows, [t(40, 700, "Tax"), t(120, 700, "100.00")])).failed).toContain("labelled_tax_equals_cin7:labelled_amount_differs");
+  });
+
+  it("review: Cin7's own labels outside the block are checked (Before Tax, Due / (Credit), Prepayments Total)", async () => {
+    expect((await run(GOOD, sale(), itemRows, [t(40, 700, "Before Tax"), t(120, 700, "100.00")])).failed).toContain("labelled_subtotal_equals_cin7:labelled_amount_differs");
+    expect((await run({ ...GOOD, prepaid: null, due: null }, sale(), itemRows, [t(40, 700, "Due / (Credit)"), t(160, 700, "500.00")])).failed).toContain("labelled_due_equals_cin7:labelled_amount_differs");
+    expect((await run({ ...GOOD, prepaid: null, due: null }, sale(), itemRows, [t(40, 700, "Prepayments Total"), t(160, 700, "5.00")])).failed).toContain("labelled_prepayments_equal_cin7:labelled_amount_differs");
+    // a correct stand-alone "Due / (Credit)" is accepted
+    expect((await run({ ...GOOD, prepaid: null, due: null }, sale(), itemRows, [t(40, 700, "Due / (Credit)"), t(160, 700, "2,400.30")])).verdict).toBe("PASS");
+  });
+
+  it("review: a second (decoy) block with a wrong amount blocks, whether it comes first or second", async () => {
+    const decoy = (y: number, total: string) => [t(200, y, "Quote Lines"), t(330, y, "Additional Cost"), t(440, y, "Total Quote"), t(200, y - 14, "Total"), t(268, y - 14, total), t(330, y - 14, "Total"), t(398, y - 14, "0.00"), t(440, y - 14, "Total"), t(510, y - 14, total)];
+    expect((await run(GOOD, sale(), itemRows, decoy(400, "2,000.00"))).verdict).toBe("BLOCKED");
+    expect((await run(GOOD, sale(), itemRows, decoy(700, "2,000.00"))).verdict).toBe("BLOCKED");
   });
 });
-
-// Text items of the GOOD document, for the stray-amount case.
-function pdfText(): PdfText[] {
-  const doc = pdf(itemRows, GOOD).toString("latin1");
-  void doc;
-  const r = (y: number, label: string, vals: number[]) => [t(200, y, label), t(268, y, money(vals[0])), t(330, y, label), t(398, y, money(vals[1])), t(440, y, label), t(510, y, money(vals[2]))];
-  return [
-    t(40, 800, "Fictitious Trading (Pty) Ltd"), t(40, 780, "QUOTE"), t(40, 760, "Fictitious Test Customer"), t(300, 760, "SO-90813"), t(40, 740, "Terms"), t(40, 728, "120 days"),
-    t(30, 600, "#"), t(50, 600, "Code"), t(110, 600, "Product Description"), t(300, 600, "Unit"), t(340, 600, "Quantity"), t(400, 600, "Price"), t(450, 600, "Discount"), t(520, 600, "Amount"),
-    ...itemRows,
-    t(200, 500, "Quote Lines"), t(330, 500, "Additional Cost"), t(440, 500, "Total Quote"),
-    ...r(486, "Before Tax", GOOD.lines.map((_, i) => [GOOD.lines[0], GOOD.charges[0], GOOD.whole[0]][i])),
-    ...r(472, "Tax", [GOOD.lines[1], GOOD.charges[1], GOOD.whole[1]]),
-    ...r(458, "Total", [GOOD.lines[2], GOOD.charges[2], GOOD.whole[2]]),
-    t(330, 440, "Prepayments Total"), t(510, 440, "0.00"), t(330, 426, "Due / (Credit)"), t(510, 426, "2,400.30"),
-  ];
-}
