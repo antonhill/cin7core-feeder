@@ -436,7 +436,7 @@ declare oA uuid := '00000000-0000-0000-0000-0000000131a1'; r1 uuid := (select v 
   held text; loose text := '00000000-0000-0000-0000-0000000131a1/00000000-0000-4000-8000-0000000131ff/original_pdf.pdf';
 begin
   if not esign_request_is_held(r1) then raise exception 'fixture: r1 should be held here'; end if;
-  held := oA::text || '/' || r1::text || '/signed_pdf.pdf';
+  held := oA::text || '/' || r1::text || '/s2-probe.pdf';  -- the guard keys on the request id
   insert into storage.objects (bucket_id, name, version, metadata) values ('esign-documents', held, 'v1', '{"eTag":"a"}'), ('esign-documents', loose, 'v1', '{"eTag":"b"}');
   perform set_config('storage.allow_delete_query', 'true', true);
   perform pg_temp.expect_error(format('delete from storage.objects where bucket_id = %L and name = %L', 'esign-documents', held), 'remove held evidence file', 'retained evidence');
