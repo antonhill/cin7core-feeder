@@ -26,58 +26,43 @@ contains a token, bypass, API key, signing URL or PDF bytes.
 - **Phase B: full acceptance.** Org B, the remaining SBX quotes and G1 coverage, then A2 and A7 to
   A13.
 
-## Owner actions, Phase A (shortest path; engineering asks for each when it is next)
+## Owner actions, Phase A (status 2026-12-04)
 
-**Why the Preview needs its own login and organisation.** The Preview runs against the isolated
-Supabase branch, and logins and organisations live in that database. The login page only signs in
-users who already exist there (`shouldCreateUser: false`), and the branch is empty by design. The
-alternative, pointing the Preview at the production database, would put the e-sign schema and test
-data into production, which is not allowed. So the owner signs up once on the Preview with their
-**usual** login email; nothing is copied from production.
+**Done (engineering):**
+- **Preview login and organisation.** The owner's login (usual email) and organisation `Spark Demo` exist on the isolated branch database; signup was verified end to end.
+  - Signup fixes, also needed in production: PR #316. Duplicate-organisation race: #317.
+  - Branch auth email: Resend SMTP with sender `testing@ops.sparkconsulting.co.za`, using the owner's key.
+- **Organisation set to `active` and opted in to e-sign,** on the branch only.
+- **Quote:** Spark Demo `SO-00406`, an existing AUTHORISED quote for the test customer `ABC Customer Test`.
+  - Engineering produced a print with a fictitious letterhead (§16.6 values). The Cin7 template prints carry real third-party company letterheads, so they are not used.
+  - Toolbox's own code checked it offline against the live Cin7 data: quote validation 18/18 PASS, PDF hygiene PASS, printed-PDF match 15/15 PASS.
+  - It is uploaded on the send screen with a recorded reason. Recipient: `testing@sparkconsulting.co.za`, manual and allow-listed.
+- **Day-of setup command:** `esign-sandbox-setup.mjs`.
+  - `--check`: all prerequisites PASS.
+  - Fake credentials: stops at the first provider check, changes nothing.
+  - Store-and-verify path: proven with a throwaway variable.
 
-**No two-factor enrolment.** The Settings → Instances screen requires two-factor. Engineering
-bypasses that screen, not the control: it inserts the Spark Demo instance directly into the
-isolated branch database, encrypted under a new branch-only key. The branch database held no
-encrypted data, and no application security control changes. E-sign itself never requires
-two-factor.
+**Owner, on the day (the only remaining steps):**
+1. **Two-factor on the Preview.** Sign in, then follow **Settings → Security → Set up two-factor authentication**. Toolbox requires two-factor for every owner of an active (write-enabled) organisation, and e-sign sending requires an active organisation. This is an existing security control, not bypassed.
+2. **DocuSeal console, Test mode:**
+   - **Settings → API**: copy the Test API key.
+   - **Settings → Webhooks**: URL = the relay URL above; enable the form completed, viewed, started and declined events; copy the signing secret.
+   - Signer emails **off**.
+3. **One command:** `node <scratchpad>/provision/esign-sandbox-setup.mjs`. It:
+   - checks prerequisites;
+   - checks each credential with its provider before storing anything (Cin7 must be "Spark Demo Company"; DocuSeal must be on docuseal.com; Resend key must be real);
+   - stores the values as branch-only sensitive variables and verifies each one from Vercel's metadata;
+   - prints only masked values.
 
-**Existing Spark Demo data.** No new Cin7 customers, templates or quotes are created:
-- an existing AUTHORISED, ESTIMATED Spark Demo quote, e.g. `SO-00406` (ABC Customer Test, the same
-  customer as SO-00785);
-- printed with the existing corrected Spark Demo template (the one that produced SO-00785, which
-  passed hygiene and every matcher check);
-- uploaded on the send screen with a reason, so no Cin7 attachment step is needed;
-- recipient `testing@sparkconsulting.co.za` as a manual recipient (allow-listed).
+   It asks for the Spark Demo Account ID and Application Key, the DocuSeal key and webhook secret, the Resend key, and a typed `YES` attestation. It is safe to rerun.
+4. **Final business acceptance** of the evidence pack.
 
-Steps:
-
-1. **Sign up on the Preview.** Sign in to Vercel, then open
-   `https://cin7core-feeder-git-feature-esign-sandbox-live-spark18.vercel.app/signup`, enter your
-   usual login email and the organisation name `Spark Demo`, and confirm the email code.
-   Engineering then sets the org active and opted in, on the branch only.
-2. **On the day: DocuSeal and Resend consoles.**
-   - **DocuSeal, Test mode:**
-     - **Settings → API**: copy the Test API key.
-     - **Settings → Webhooks**: URL = the relay URL above; enable the form completed, viewed,
-       started and declined events; copy the signing secret.
-     - Signer emails off.
-   - **Resend:** **API Keys → Create API key**, *Sending access*.
-3. **On the day: one setup command.** Run `node <scratchpad>/provision/esign-sandbox-setup.mjs`
-   (engineering gives the exact path). At hidden prompts it asks for:
-   - the Spark Demo Account ID and Application Key;
-   - the DocuSeal key and webhook secret;
-   - the Resend key and sender;
-   - your typed `YES` attestation that the key is Test mode (recorded with the date).
-
-   It stores everything as branch-scoped sensitive Preview variables and prints nothing secret.
-   Engineering inserts the instance and redeploys, then runs A0.
-4. **Print the quote.** In Spark Demo, print the chosen quote with the corrected template to PDF.
-5. **Send and sign.** On `/esign/send`:
-   - enter the SO number;
-   - upload the PDF with the reason "Spark Demo test print";
-   - set the recipient to `testing@sparkconsulting.co.za` and send.
-
-   Then open the emailed link, enter the email code and sign. Engineering verifies A5 and A6.
+**Engineering after step 3:**
+1. Insert the instance; redeploy; run A0.
+2. Send `SO-00406` with the sandbox print.
+3. Sign as the authorised test signer (`testing@sparkconsulting.co.za`).
+4. Verify the webhook, `accepted`, the signed PDF, the audit log, the private downloads and the hashes.
+5. Confirm the intended Cin7 outcome: **no Cin7 write**. The quote stays as it was (decision 13: acceptance is recorded in Toolbox only).
 
 ## Owner actions, Phase B
 
