@@ -62,6 +62,7 @@
     "src/esign/internal/server.ts",
     "src/esign/send/access.ts",
     "src/esign/send/server.ts",
+    "src/esign/webhook/server.ts",
     "src/lib/authorization.ts",
     "src/lib/billing.ts",
     "src/lib/current-org.ts",
