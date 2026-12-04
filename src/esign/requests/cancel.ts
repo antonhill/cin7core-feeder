@@ -51,8 +51,12 @@ async function archiveIfStillOpen(deps: CancelDeps, req: LifecycleRequest, ref: 
     return false;
   }
   if (snap.archived) return true;
-  if (!tenancyMatches(req, snap)) return false;
+  if (!tenancyMatches(req, snap)) {
+    deps.log("cancel_archive_skipped", { requestId: req.id, reason: "tenancy" });
+    return false;
+  }
   if (snap.status !== "pending" && snap.status !== "viewed") {
+    deps.log("cancel_archive_skipped", { requestId: req.id, reason: "not_open" });
     try {
       await deps.apply({ ...req, state: "archived" });
     } catch {
@@ -141,7 +145,7 @@ export function cancelMessage(o: CancelOutcome): { ok: boolean; message: string 
           : "Cancelled in Toolbox: the signing link no longer opens. The provider copy could not be archived yet, so a signer who already had the form open could still finish it; such a signature is flagged as late and never accepted. Cancel again later to retry.",
       };
     case "already_cancelled":
-      return { ok: true, message: o.providerArchived ? "This request was already cancelled." : "This request was already cancelled. The provider copy is not archived (it could not be reached, or it was signed late and is kept as evidence)." };
+      return { ok: true, message: o.providerArchived ? "This request was already cancelled." : "This request was already cancelled. The provider copy is not archived (it is no longer open, could not be reached, or was signed late and is kept as evidence)." };
     case "refused":
       switch (o.reason) {
         case "in_flight":
