@@ -336,15 +336,25 @@ begin
 end $$;
 reset role;
 
+-- Org B has not opted in: its owner sees none of its own request rows (review S3), then opts in.
+do $$
+declare n integer;
+begin
+  perform pg_temp.act_as('00000000-0000-0000-0000-0000000131b2');
+  select count(*) into n from esign_requests; if n <> 0 then raise exception 'owner B without opt-in sees % requests', n; end if;
+end $$;
+reset role;
+insert into esign_org_settings (org_id, enabled) values ('00000000-0000-0000-0000-0000000131a2', true);
+
 do $$
 declare n integer; oB uuid := '00000000-0000-0000-0000-0000000131a2';
 begin
-  perform pg_temp.act_as('00000000-0000-0000-0000-0000000131b2');   -- member of B
+  perform pg_temp.act_as('00000000-0000-0000-0000-0000000131b2');   -- owner of B, opted in
   select count(*) into n from esign_requests; if n <> 1 then raise exception 'member B should see exactly its 1 request, got %', n; end if;
   select count(*) into n from esign_requests where org_id <> oB; if n <> 0 then raise exception 'member B sees foreign rows'; end if;
   select count(*) into n from esign_documents; if n <> 0 then raise exception 'member B sees A documents'; end if;
   select count(*) into n from esign_review_notes; if n <> 0 then raise exception 'member B sees A review notes'; end if;
-  select count(*) into n from esign_org_settings; if n <> 0 then raise exception 'member B sees A settings'; end if;
+  select count(*) into n from esign_org_settings where org_id <> oB; if n <> 0 then raise exception 'member B sees A settings'; end if;
   perform pg_temp.expect_error('select 1 from esign_create_lookups', 'member B reads lookups', 'permission denied');
 end $$;
 reset role;
