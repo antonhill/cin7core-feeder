@@ -7,7 +7,7 @@ import { buildCsp } from "../lib/embed-policy";
 import { securityHeaders } from "../proxy";
 
 // SA-1 / SA-6: the signing app is a separate app root with no Toolbox code, no Supabase, no
-// cookies and exactly three environment variables. The same check runs as the app's `prebuild`,
+// cookies and only its four named environment variables (the O12 bypass optional). The same check runs as the app's `prebuild`,
 // so its own build fails on a violation.
 const ROOT = resolve(__dirname, "..");
 

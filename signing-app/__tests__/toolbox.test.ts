@@ -4,7 +4,7 @@ import { clientIpFrom, resolveForPage, toPageModel, RESOLVE_PATH } from "../lib/
 import { REQ_HEADERS, RESP_HEADERS, requestSigningString } from "../lib/protocol";
 
 const key = Buffer.alloc(32, 9);
-const env = { toolboxOrigin: "https://toolbox.example.test", keyId: "k1", key };
+const env = { toolboxOrigin: "https://toolbox.example.test", keyId: "k1", key, toolboxBypass: null as string | null };
 const TOKEN = "T".repeat(43);
 const NOW = 1_796_000_000;
 
@@ -56,6 +56,18 @@ describe("resolveForPage", () => {
     expect(t.seen[0].url).toBe("https://toolbox.example.test/api/esign/internal/resolve");
     expect(t.seen[0].init.redirect).toBe("error");
     expect(JSON.parse(String(t.seen[0].init.body))).toEqual({ token: TOKEN, clientIp: "203.0.113.9", userAgent: "ua" });
+  });
+
+  it("sends the bypass header only when configured, and only to the Toolbox origin; never the cookie variant", async () => {
+    const t = fakeToolbox(goodOk);
+    await resolveForPage(TOKEN, "ip", "ua", { env: { ...env, toolboxBypass: "A".repeat(32) }, fetchImpl: t.f, nowSeconds: () => NOW });
+    const h = new Headers(t.seen[0].init.headers as Record<string, string>);
+    expect(h.get("x-vercel-protection-bypass")).toBe("A".repeat(32));
+    expect(h.has("x-vercel-set-bypass-cookie")).toBe(false);
+    expect(t.seen[0].url.startsWith("https://toolbox.example.test/")).toBe(true);
+    const u = fakeToolbox(goodOk);
+    await run(u);
+    expect(new Headers(u.seen[0].init.headers as Record<string, string>).has("x-vercel-protection-bypass")).toBe(false);
   });
 
   it.each([

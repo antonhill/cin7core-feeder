@@ -99,6 +99,9 @@ export async function resolveForPage(token: string, clientIp: string, userAgent:
         [REQ_HEADERS.timestamp]: ts,
         [REQ_HEADERS.nonce]: nonce,
         [REQ_HEADERS.signature]: signRequest(env.key, "POST", RESOLVE_PATH, ts, nonce, body),
+        // O12: passes Vercel deployment protection only; Toolbox still requires the SA-2 signature.
+        // Never the cookie variant (no x-vercel-set-bypass-cookie), so nothing is stored anywhere.
+        ...(env.toolboxBypass ? { "x-vercel-protection-bypass": env.toolboxBypass } : {}),
       },
       body,
     });
