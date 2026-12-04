@@ -180,3 +180,65 @@ Same isolated environment. Sandbox branch code at `4d844416` after propagating t
 - type-check clean.
 
 CI on #307 and #310–#314 passes except the known dependency scan (#309).
+
+## Release-readiness work (2026-12-04, evening)
+
+Owner instruction: Phase B accepted as a controlled sandbox test; complete the production-release
+requirements; no merge, no production change, no NewQuip.
+
+### #315 cancellation race: resolved
+
+DocuSeal behaviour, from its source (`docusealco/docuseal` master `50e7ff7`, 2026-11-30):
+- archive (`DELETE /submissions/{id}`) only sets `archived_at` (`api/submissions_controller.rb:126-133`); documents, audit trail and submitters are kept; `permanently=true` destroys and is never sent by Toolbox;
+- `GET /submissions/{id}` and `/documents` are not archive-scoped (`lib/ability.rb:14-15`) and return fresh document URLs;
+- a signer cannot complete an archived submission through the form (`submit_form_controller.rb:63-64`); `PUT /submitters` could, and Toolbox's client allow-list never calls it;
+- completion webhooks are not suppressed by archive (`process_submitter_completion_job.rb`).
+
+Fail-safe strategy (signed evidence is never lost, a late signature is never accepted):
+1. PR6 `1c01e85c`: a completion for a terminal request is flagged late and its signed PDF and audit log are copied into the private bucket (insert-only rows, retention hold). Fetch/store failures retry.
+2. PR8 `49510636`, `53b89ffd`: one envelope read after every cancel archive, including repeat cancels.
+3. PR7 `7a23b865`: one read after the poller's expiry archive, and a late sweep over archived, superseded and expired requests (7 days) with no signed evidence, which also covers the supersede archive.
+4. PR3 `c08e1e14`: held evidence files can be neither removed nor replaced in the bucket.
+
+### A12 webhooks: PASS (live)
+
+| Case | Result | Evidence |
+|---|---|---|
+| Live duplicate | PASS | DocuSeal "Resend" of the SO-00160 `form.completed` at 18:54:38: Toolbox 200, no new event row, attempts still 1, request and documents unchanged |
+| Live unknown submission | PASS | Test-mode template "webhook-unknown-submission-test" (synthetic PDF, Sign yourself, no email): `form.viewed` for submission 14499536 recorded `ignored`, linked to no org or request; request count unchanged |
+| Replay after 300 s, re-timestamped signature, unknown/non-UUID ids, duplicate completion, late completion of a cancelled request | PASS (controlled integration) | PR6 `f3fc1fb6` `webhook/__tests__/integration.test.ts`: real DocuSeal verifier and parser, real handler and lifecycle engine, store with the schema's unique and CAS semantics; synthetic secret |
+
+Additional live acceptance: the owner signed SO-00160 (request `faf54ff2`) at 18:52; `accepted` with a valid signed PDF and audit log.
+
+### Wrapped long product names
+
+Synthetic layouts showed two false negatives: amounts centred between two name lines, and no SKU column.
+- PR2 `3de756a1` fixed them.
+- Independent review found the first fix could take a product name from a neighbouring line (W1).
+- PR2 `d0086b94` replaced it with a strict rule: the row plus a contiguous set of continuation lines must equal the Cin7 name exactly; identifier columns only; each continuation line belongs to one item.
+- 14 tests; the reviewer's exploits fail on `3de756a1` and pass now.
+- The six real Spark Demo quotes still PASS.
+- A real Cin7 print with a wrapped name is pending Cin7 access.
+
+### Independent security review of the combined stack
+
+- No blocker.
+- **S1, late evidence depending on a single webhook:** fixed, see #315 above.
+- **S2, held files not protected:** fixed with the trigger on `storage.objects`; tested on the isolated branch in rolled-back transactions and in CI.
+- **S3, any member could read requests via PostgREST, even with opt-in off:** reads now require owner/admin and an enabled opt-in, in both the RLS (PR3) and the app gate (PR4 `a2c75666`).
+- The S2 and S3 schema changes are **not applied** to the isolated sandbox DB; they apply when 0131 is applied.
+
+### #309 dependencies: resolved in draft PR #319
+
+| Package | Advisory | Exposure | Fix |
+|---|---|---|---|
+| cross-spawn 7.0.6 | GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh | dev/CI only (eslint), Windows only | 7.1.2 (lockfile) |
+| next 16.4.3 | 7 moderate (`use cache`, `unstable_cache`, root params, cacheComponents, `_next/image` SVG, edge `x-middleware-set-cookie`, HTTP/1.1 desync) | runtime; none applicable on Vercel with this code | 16.4.5 (app #319, signing app PR5 `d444e7ec`) |
+| minimatch 10.2.5, typescript-eslint 8.62 | GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 | dev only | 11.0.10 / 8.74.0 |
+| uuid 8.3.2 via exceljs 4.4.0 | GHSA-w5hq-g745-h8pq | runtime (reports export) but not exploitable: exceljs calls `v4()` without a buffer | override uuid ^11.1.1 |
+
+#319 result: `npm audit` 0 vulnerabilities, every CI check green, runtime server-action check OK.
+
+### G1 discount and zero-VAT quotes: pending
+
+Creating the two synthetic Spark Demo quotes needs a Cin7 Core session. The connector is read-only, and Toolbox must not write to Cin7.
