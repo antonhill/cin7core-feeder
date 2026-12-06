@@ -3,7 +3,25 @@
 Status: **proposed. Nothing here has been executed.** Prepared 2026-12-06; updated after DocuSeal's reply (section 0). Supersedes the decision items in
 `esign-production-release-plan.md` (which keeps the detail); infrastructure files are in `docs/esign/infra/`.
 
-## 0. Update after DocuSeal's written reply (2026-12-06) - read this first
+## 00. Update 2 (second DocuSeal reply, DPA read, EU fix built) - read this first
+
+- **DocuSeal answered the follow-up (13:21 UTC) and sent the EU DPA as a PDF.** Embed script `https://cdn.docuseal.eu/js/form.js`, `data-host="docuseal.eu"`, exact hosts, SOC 2 Type II downloadable with no NDA, custom SMTP for OTP available on Pro on request, signer data only on AWS Ireland (other sub-processors do billing, CRM, error logs and support email). Record: `docs/esign-docuseal-answers.md`.
+- **EU compatibility fix: built and independently reviewed** (branch `feature/esign-eu-region-compat`, head `7810f9b8`, 5,816 tests pass). Explicit region setting on the signing app, per-region CSP built only from the chosen region's exact hosts, no US endpoint in EU mode, a region with no entry fails closed. The EU origins are **vendor-stated, not yet observed on a real EU test-mode run**. That run is the remaining technical gate (checklist step 9a) and needs an EU test API key, so it needs the EU account.
+- **DPA and Terms read** (`docs/esign-docuseal-dpa-terms-review.md`, ten decisions for counsel with defaults). Headlines:
+  - **Creating the EU account accepts the Terms and binds the DPA**: there is no separate signature. Your hold on signing the DPA therefore also holds the account creation.
+  - **Liability is capped at 12 months' fees with no carve-outs** (about USD 250-350 at this volume, aggregated across Terms and DPA); one-sided indemnity; Delaware law with arbitration; DocuSeal may change the Terms when posted and suspend without notice.
+  - The DPA is GDPR-style (SCC Module 2/3, Irish law) and **never mentions POPIA**; SCC supervisory-authority wording may not fit a South African exporter. Breach notice is "without undue delay" in the DPA (72 hours in a separate policy). Deletion within 60 days; remote access from outside the EEA allowed.
+- **Revised sequence (replaces the order in section 0 below):**
+  1. Counsel reviews Terms + DPA and answers the ten items (defaults make a quick yes likely).
+  2. Owner creates the free EU account (accepts the Terms), gets an EU **test** API key.
+  3. Engineer runs the EU test-mode gate (9a) and trims or confirms the origins.
+  4. Owner buys Pro EU monthly ($20 + $0.20 per document).
+  5. Stage A inert release (one approval, with the final heads, including the EU commit); then Stage B live test.
+- **Stage A:** the EU commit sits on its own branch off the #320 tip. I recommend opening it as a draft PR on top of #320 before Stage A so the final heads include it. Nothing in Stage A is otherwise blocked.
+- **DB-02:** approved to omit the weekly metadata export for **one** internal production signing test, provided signed-evidence backup and restore are verified (checklist B1-B3); not for customer activation.
+- **Decisions still needed from you:** counsel referral (the ten items), naming the primary and backup engineer, when to create the EU account (after counsel), and approval to open the draft PR for the EU branch.
+
+## 0. Update after DocuSeal's written reply (2026-12-06)
 
 Full record: `docs/esign-docuseal-answers.md`. Where this section differs from sections 2-5, this section wins.
 

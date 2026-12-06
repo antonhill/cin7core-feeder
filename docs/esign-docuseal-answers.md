@@ -49,3 +49,17 @@ origins in writing (drafted follow-up in the approval pack).
 - The EU embed origins.
 - The DPA text itself (login gated) and trust-site access.
 - The contracting DocuSeal entity, governing law and liability terms.
+
+---
+
+# Second reply (received 2026-12-06 13:21 UTC) to the follow-up of 13:07 UTC
+
+| # | Question | DocuSeal's answer | Consequence |
+|---|---|---|---|
+| 1a | EU embed script | `https://cdn.docuseal.eu/js/form.js` | Filled into both region tables |
+| 1b | Host attribute | Yes: `data-host="docuseal.eu"` on the component | Built by the signing app from its own policy, never copied from Toolbox |
+| 1c | Hosts | Scripts, styles and fonts: `https://cdn.docuseal.eu` and `https://docuseal.eu`. Frame, API calls, manifest and worker: `https://docuseal.eu`. Page images and files: `https://docuseal-eu.s3.eu-west-1.amazonaws.com`. `https://id.eideasy.com` for frames and connections, only for eID signing. Full CSP on the vendor's FAQ page (read; it matches) | All filled in except eID (we never use it). **Vendor-stated, not yet observed on a real EU run** |
+| 2 | DPA | PDF attached (16 pages, "DocuSeal LLC - Data Processing Agreement", last updated 28 Aug 2026) | **Read in full; see `docs/esign-docuseal-dpa-terms-review.md`** |
+| 3 | Trust centre | SOC 2 Type II report downloadable at `docuseal.com/soc` and the trust centre, **no access request or NDA**. The breach notification policy is on the same page | Report not yet read. EU-service coverage still to confirm from the report |
+| 4 | OTP via our SMTP | Yes on Pro: set up SMTP at the EU settings page, then request the feature from support@docuseal.com | Removes the mail sub-processor from OTP delivery. Optional |
+| 5 | Sub-processors | On docuseal.eu, signer data (names, emails, IPs, documents, audit logs) is stored and processed by AWS in Ireland **only**. Stripe, HubSpot, Rollbar and Google handle billing, CRM, error logs and support email and "don't process document contents or signer submissions". Remote support and engineering access can occur outside the EU under the SCCs | Written statement to rely on; ask counsel whether it should also be confirmed in the DPA |
