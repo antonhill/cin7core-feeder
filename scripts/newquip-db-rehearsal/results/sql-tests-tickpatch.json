@@ -1,0 +1,364 @@
+{
+ "total": 51,
+ "passed": 51,
+ "failed": 0,
+ "results": [
+  {
+   "file": "0052_org_admin_rls.test.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null,
+   "passMessage": "ALL RLS ASSERTIONS PASSED"
+  },
+  {
+   "file": "0054_cin7_rate_limit.test.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null,
+   "passMessage": "ALL 0054 RATE-LIMIT ASSERTIONS PASSED"
+  },
+  {
+   "file": "0055_po_creation_claims.test.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null,
+   "passMessage": "ALL 0055 PO-IDEMPOTENCY ASSERTIONS PASSED"
+  },
+  {
+   "file": "0056_stock_transfer_creation_claims.test.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null,
+   "passMessage": "ALL 0056 STOCK-TRANSFER-IDEMPOTENCY ASSERTIONS PASSED"
+  },
+  {
+   "file": "0057_sync_locks.test.sql",
+   "ok": true,
+   "ms": 22,
+   "error": null,
+   "passMessage": "ALL 0057 SYNC-LOCK ASSERTIONS PASSED"
+  },
+  {
+   "file": "0058_job_locks.test.sql",
+   "ok": true,
+   "ms": 21,
+   "error": null,
+   "passMessage": "ALL 0058 JOB-LOCK ASSERTIONS PASSED"
+  },
+  {
+   "file": "0059_sync_route_locks.test.sql",
+   "ok": true,
+   "ms": 21,
+   "error": null,
+   "passMessage": "ALL 0059 SYNC-ROUTE-LOCK ASSERTIONS PASSED"
+  },
+  {
+   "file": "0061_fulfilment_view_start_date.test.sql",
+   "ok": true,
+   "ms": 10,
+   "error": null,
+   "passMessage": "ALL 0061 FULFILMENT-VIEW-START-DATE ASSERTIONS PASSED"
+  },
+  {
+   "file": "0062_ready_to_invoice.test.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null,
+   "passMessage": "ALL 0062 READY-TO-INVOICE ASSERTIONS PASSED"
+  },
+  {
+   "file": "0063_box_label_queue.test.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null,
+   "passMessage": "ALL 0063 BOX-LABEL-QUEUE ASSERTIONS PASSED"
+  },
+  {
+   "file": "0068_backorder_po_linkage.test.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null,
+   "passMessage": "ALL P5.2 BACKORDER-PO-LINKAGE ASSERTIONS PASSED"
+  },
+  {
+   "file": "0075_cin7_rate_limit_fingerprint_and_cooldown.test.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null,
+   "passMessage": "ALL 0075 RATE-LIMIT ASSERTIONS PASSED"
+  },
+  {
+   "file": "0076_atomic_self_serve_org.test.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null,
+   "passMessage": "ALL 0076 ASSERTIONS PASSED"
+  },
+  {
+   "file": "0078_fix_admin_only_settings_rls.test.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null,
+   "passMessage": "ALL 0078 RLS-FIX ASSERTIONS PASSED"
+  },
+  {
+   "file": "0079_category_instances_service_role_only.test.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null,
+   "passMessage": "ALL 0079 CATEGORY_INSTANCES SERVICE-ROLE-ONLY ASSERTIONS PASSED"
+  },
+  {
+   "file": "0080_claim_ambiguous_never_age_reclaims.test.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null,
+   "passMessage": "ALL 0080 CLAIM RECLAIM ASSERTIONS PASSED"
+  },
+  {
+   "file": "0081_rls_policy_name_intent_check.test.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null,
+   "passMessage": "ALL 0081 RLS POLICY-NAME-INTENT ASSERTIONS PASSED"
+  },
+  {
+   "file": "0084_quotes.test.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null,
+   "passMessage": "ALL 0084 QUOTATION-DATA-LAYER ASSERTIONS PASSED"
+  },
+  {
+   "file": "0091_order_fulfillment_server_paging.test.sql",
+   "ok": true,
+   "ms": 84,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0092_warehouse_performance_scorecard.test.sql",
+   "ok": true,
+   "ms": 8,
+   "error": null,
+   "passMessage": "ALL 0092 WAREHOUSE PERFORMANCE SCORECARD TESTS PASSED"
+  },
+  {
+   "file": "0093_warehouse_performance_bottleneck_queues.test.sql",
+   "ok": true,
+   "ms": 24,
+   "error": null,
+   "passMessage": "ALL 0093 WAREHOUSE PERFORMANCE BOTTLENECK QUEUE TESTS PASSED"
+  },
+  {
+   "file": "0097_warehouse_queue_fulfilment_level_shipping.test.sql",
+   "ok": true,
+   "ms": 33,
+   "error": null,
+   "passMessage": "ALL 0097 FULFILMENT-LEVEL SHIPPING QUEUE TESTS PASSED"
+  },
+  {
+   "file": "0098_warehouse_queue_view_scan_consolidation.test.sql",
+   "ok": true,
+   "ms": 20,
+   "error": null,
+   "passMessage": "ALL 0098 WAREHOUSE QUEUE VIEW CONSOLIDATION TESTS PASSED"
+  },
+  {
+   "file": "0099_warehouse_backorders_exclude_terminal_orders.test.sql",
+   "ok": true,
+   "ms": 11,
+   "error": null,
+   "passMessage": "ALL 0099 BACKORDERS RULE A TESTS PASSED"
+  },
+  {
+   "file": "0100_warehouse_closed_shipped_uninvoiced_control.test.sql",
+   "ok": true,
+   "ms": 16,
+   "error": null,
+   "passMessage": "ALL 0100 CLOSED / SHIPPED BUT UNINVOICED TESTS PASSED"
+  },
+  {
+   "file": "0101_newquip_projects.test.sql",
+   "ok": true,
+   "ms": 20,
+   "error": null,
+   "passMessage": "ALL 0101 projects tests PASSED"
+  },
+  {
+   "file": "0102_newquip_quotes_and_variations.test.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0103_project_opening_commitments.test.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0104_project_cin7_claim_posting.test.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0105_project_multi_sale_variation_billing.test.sql",
+   "ok": true,
+   "ms": 15,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0106_project_variation_safeguards.test.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0107_project_delivery_allocation_and_milestones.test.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0108_project_cost_entries.test.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0109_newquip_package_mappings.test.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0110_newquip_commercial_approvals.test.sql",
+   "ok": true,
+   "ms": 12,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0111_newquip_project_templates.test.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0112_d12_estimator_edit_after_signoff.test.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0112_newquip_roles_and_staged_approvals.test.sql",
+   "ok": true,
+   "ms": 12,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0113_newquip_fx_rates.test.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0114_newquip_email_suppressed_status.test.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0115_newquip_customer_quotation_delivery.test.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0116_newquip_delivery_privilege_hardening.test.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0117_newquip_customer_response_portal.test.sql",
+   "ok": true,
+   "ms": 10,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0120_project_partial_claim_lines.test.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0122_newquip_database_level_rep_isolation.test.sql",
+   "ok": true,
+   "ms": 23,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0123_newquip_indicative_price_snapshots.test.sql",
+   "ok": true,
+   "ms": 8,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0126_newquip_apply_pricing_revision_contract.test.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0126_newquip_pricing_revisions.test.sql",
+   "ok": true,
+   "ms": 13,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0126_newquip_pricing_revisions_rollback.test.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "0127_toolbox_cost_confidentiality.test.sql",
+   "ok": true,
+   "ms": 28,
+   "error": null,
+   "passMessage": null
+  },
+  {
+   "file": "newquip_customer_lookup_schema.test.sql",
+   "ok": true,
+   "ms": 18,
+   "error": null,
+   "passMessage": null
+  }
+ ]
+}
