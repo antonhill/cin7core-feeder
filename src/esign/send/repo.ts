@@ -79,14 +79,23 @@ export function supabaseEsignSendRepo(db: SupabaseClient): EsignSendRepo {
     async loadRequest(orgId, requestId): Promise<StoredRequest | null> {
       const { data, error } = await db
         .from("esign_requests")
-        .select("state, cin7_instance_id, recipient_email, expires_at, order_number")
+        .select("state, cin7_instance_id, recipient_email, expires_at, order_number, provider_mode, recipient_source")
         .eq("id", requestId)
         .eq("org_id", orgId)
         .maybeSingle();
       if (error) throw new Error(`esign request read failed: ${error.code ?? "unknown"}`);
       if (!data) return null;
-      const r = data as { state: string; cin7_instance_id: string; recipient_email: string; expires_at: string; order_number: string };
-      return { state: r.state, instanceId: r.cin7_instance_id, recipientEmail: r.recipient_email, expiresAt: new Date(r.expires_at), orderNumber: r.order_number };
+      const r = data as { state: string; cin7_instance_id: string; recipient_email: string; expires_at: string; order_number: string; provider_mode: string; recipient_source: string };
+      return {
+        state: r.state,
+        instanceId: r.cin7_instance_id,
+        recipientEmail: r.recipient_email,
+        expiresAt: new Date(r.expires_at),
+        orderNumber: r.order_number,
+        // Unknown values fail closed: they never match a configured mode / are treated as manual.
+        providerMode: r.provider_mode === "live" ? "live" : "test",
+        recipientSource: r.recipient_source === "cin7_contact" ? "cin7_contact" : "manual",
+      };
     },
 
     async insertToken(orgId, requestId, tokenSha256, expiresAt) {

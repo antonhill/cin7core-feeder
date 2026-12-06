@@ -1,0 +1,65 @@
+# E-sign off-site evidence backup (PR9; docs/esign-production-release-plan.md §2.5).
+# DISABLED BY DEFAULT: runs only when repository variable ESIGN_BACKUP_ENABLED is "true".
+# Target: an S3 bucket in a SEPARATE AWS account with Object Lock (COMPLIANCE, 7-year default
+# retention) and versioning. AWS access via GitHub OIDC (no stored AWS keys); the role may only
+# s3:PutObject/GetObject/ListBucket on that bucket. Supabase service-role key and the role ARN live
+# in the "esign-production" environment, restricted to `main` (no required reviewers).
+# A failed run (source unreachable, integrity mismatch, upload failure) emails the repo admins.
+name: esign-evidence-backup
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: esign-evidence-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: ${{ vars.ESIGN_BACKUP_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: esign-production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/esign-evidence-backup.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.ESIGN_BACKUP_ROLE_ARN }}
+          aws-region: ${{ vars.ESIGN_BACKUP_REGION }}
+      - name: Read watermark
+        env:
+          BUCKET: ${{ vars.ESIGN_BACKUP_BUCKET }}
+        run: |
+          aws s3 cp "s3://${BUCKET}/state/WATERMARK" watermark.txt 2>/dev/null || echo "1970-01-01T00:00:00.000Z" > watermark.txt
+          echo "BACKUP_SINCE=$(cat watermark.txt)" >> "$GITHUB_ENV"
+      - name: Copy and verify evidence from Supabase
+        env:
+          SUPABASE_URL: ${{ vars.ESIGN_BACKUP_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.ESIGN_BACKUP_SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_DIR: out
+        run: node scripts/esign-evidence-backup.mjs
+      - name: Upload to Object-Locked S3 (bucket default retention applies)
+        env:
+          BUCKET: ${{ vars.ESIGN_BACKUP_BUCKET }}
+        run: |
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          if [ -f out/MANIFEST.sha256 ]; then
+            (cd out && find . -name '*.pdf' -print0 | while IFS= read -r -d '' f; do
+              aws s3 cp "$f" "s3://${BUCKET}/evidence/${f#./}" --checksum-algorithm SHA256 --only-show-errors
+            done)
+            aws s3 cp out/MANIFEST.sha256 "s3://${BUCKET}/manifests/${stamp}.sha256" --only-show-errors
+          fi
+          aws s3 cp out/WATERMARK "s3://${BUCKET}/state/WATERMARK" --only-show-errors

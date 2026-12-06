@@ -10,7 +10,7 @@ export type SendActionResult =
   | { ok: false; message: string };
 
 const REFUSED: Record<string, string> = {
-  guard: "Sending is blocked by the sandbox safeguards for this pilot. No signing link was sent.",
+  guard: "Sending is blocked by the e-sign safeguards. No signing link was sent.",
   quote: "The Cin7 quote did not pass the checks required for signing. No signing link was sent.",
   recipient: "The recipient is not the quote's Cin7 contact. Choose \"other address\" to record a manual recipient. No signing link was sent.",
   pdf: "The quotation PDF could not be used. Check the sale has exactly one PDF attachment, or upload the Cin7-printed PDF with a reason. No signing link was sent.",
@@ -61,6 +61,10 @@ export function toActionResult(outcome: SendOutcome): SendActionResult {
     case "send_failed":
       return { ok: false, message: "The signing provider refused the request. No signing link was sent." };
     case "refused":
+      // PR9: the one guard refusal a user can act on (production sends only to the Cin7 contact).
+      if (outcome.stage === "guard" && outcome.codes.length === 1 && outcome.codes[0] === "RECIPIENT_MANUAL_NOT_APPROVED") {
+        return { ok: false, message: "Signing links can only be sent to the quote's Cin7 contact. No signing link was sent." };
+      }
       return { ok: false, message: REFUSED[outcome.stage] ?? "No signing link was sent." };
     case "error":
       return { ok: false, message: ERRORS[outcome.stage] ?? "No signing link was sent." };

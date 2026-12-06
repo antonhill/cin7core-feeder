@@ -12,6 +12,7 @@ const REQ = "44444444-4444-4444-8444-444444444444";
 const TOKEN = "Z".repeat(43);
 const NOW = new Date("2026-12-05T10:00:00Z");
 const ENV = {
+  ESIGN_PROVIDER_MODE: "test",
   ESIGN_ENABLED: "true",
   VERCEL_ENV: "preview",
   ESIGN_SANDBOX_CIN7_INSTANCE_ID: INST,
@@ -57,7 +58,7 @@ function harness(o: Over = {}) {
       loadRequest: async (org, id) =>
         org !== ORG || id !== REQ || o.request === null
           ? null
-          : { state: ++loads > 1 && o.supersededMeanwhile ? "superseded" : "sent", instanceId: INST, saleId: SALE, recipientEmail: "testing@sparkconsulting.co.za", commercialSha256: "c".repeat(64), provider: "docuseal", envelopeId: "123", signerId: "456", expiresAt: new Date("2026-12-09T00:00:00Z"), ...o.request },
+          : { state: ++loads > 1 && o.supersededMeanwhile ? "superseded" : "sent", instanceId: INST, saleId: SALE, recipientEmail: "testing@sparkconsulting.co.za", commercialSha256: "c".repeat(64), provider: "docuseal", providerMode: "test" as const, recipientSource: "cin7_contact" as const, envelopeId: "123", signerId: "456", expiresAt: new Date("2026-12-09T00:00:00Z"), ...o.request },
       orgDisplay: async () => (o.org === undefined ? { enabled: true, orgName: "Fictitious Trading (Pty) Ltd", primary: "#0A7D4F", primaryText: null } : o.org),
       supersede: async (id, from) => (log.push(`supersede:${from}`), o.casWins ?? true),
     },
@@ -196,5 +197,28 @@ describe("resolveSigningToken", () => {
   it("the result never carries ids, hashes, prices or the recipient", async () => {
     const r = JSON.stringify(await resolveSigningToken(harness().deps, input, "k1"));
     for (const s of [ORG, INST, SALE, REQ, "c".repeat(64), "testing@sparkconsulting.co.za", TOKEN]) expect(r).not.toContain(s);
+  });
+});
+
+describe("PR9: a request is served only under the profile it was sent with", () => {
+  const PROD = { ESIGN_PROFILE: "production", ESIGN_PROVIDER_MODE: "live", VERCEL_ENV: "production", ESIGN_SANDBOX_CIN7_INSTANCE_ID: undefined, ESIGN_RECIPIENT_ALLOWLIST: undefined, ESIGN_SANDBOX_ATTESTATION: undefined };
+  it("a sandbox (test-mode) request is unavailable under the production profile", async () => {
+    expect(await resolveSigningToken(harness({ env: PROD }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+  });
+  it("a live request is served under the production profile", async () => {
+    expect((await resolveSigningToken(harness({ env: PROD, request: { providerMode: "live" } }).deps, input, "k1")).ok).toBe(true);
+  });
+  it("a live request is unavailable under the sandbox profile", async () => {
+    expect(await resolveSigningToken(harness({ request: { providerMode: "live" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+  });
+  it("production with ESIGN_PROVIDER_MODE=test serves nothing, not even a matching test-mode request", async () => {
+    expect(await resolveSigningToken(harness({ env: { ...PROD, ESIGN_PROVIDER_MODE: "test" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+  });
+  it("review S1: a manual-recipient link is withdrawn with ESIGN_ALLOW_MANUAL_RECIPIENTS", async () => {
+    expect(await resolveSigningToken(harness({ env: PROD, request: { providerMode: "live", recipientSource: "manual" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
+    expect((await resolveSigningToken(harness({ env: { ...PROD, ESIGN_ALLOW_MANUAL_RECIPIENTS: "true" }, request: { providerMode: "live", recipientSource: "manual" } }).deps, input, "k1")).ok).toBe(true);
+  });
+  it("an invalid profile makes every link unavailable", async () => {
+    expect(await resolveSigningToken(harness({ env: { ESIGN_PROFILE: "prod" } }).deps, input, "k1")).toEqual({ ok: false, code: "unavailable" });
   });
 });

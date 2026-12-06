@@ -60,9 +60,17 @@ export function isolationViolations(root) {
 // VERCEL_ENV is not "preview" (production, a custom environment, or a missing value) fails here and is never
 // served. Local and CI builds (VERCEL unset) are unaffected. The platform control is the project's firewall
 // rule denying all production traffic; this is the in-repo second layer.
+// PR9: the PRODUCTION signing-app project (a separate Vercel project, never the sandbox one) opts in
+// by setting ESIGN_SIGNING_APP_PRODUCTION to ITS OWN project id (Vercel's VERCEL_PROJECT_ID). A copied
+// or "all environments" value on another project therefore does nothing, and the known sandbox
+// project can never opt in. Any other target (custom environments, a missing value) is refused.
+export const SANDBOX_SIGNING_APP_PROJECT_IDS = new Set(["prj_plX9FlfDc4h6UCkm5MTeauj1Zmmn"]);
 export function deployTargetViolation(env) {
   if (env.VERCEL !== "1") return null;
-  return env.VERCEL_ENV === "preview" ? null : `refusing to build for VERCEL_ENV=${JSON.stringify(env.VERCEL_ENV ?? null)}: Preview only`;
+  if (env.VERCEL_ENV === "preview") return null;
+  const pid = env.VERCEL_PROJECT_ID ?? "";
+  if (env.VERCEL_ENV === "production" && /^prj_[A-Za-z0-9]+$/.test(pid) && env.ESIGN_SIGNING_APP_PRODUCTION === pid && !SANDBOX_SIGNING_APP_PROJECT_IDS.has(pid)) return null;
+  return `refusing to build for VERCEL_ENV=${JSON.stringify(env.VERCEL_ENV ?? null)}: Preview only (a production signing-app project sets ESIGN_SIGNING_APP_PRODUCTION to its own VERCEL_PROJECT_ID)`;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
