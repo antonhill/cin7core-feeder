@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { deployTargetViolation, isolationViolations } from "../scripts/check-isolation.mjs";
-import { buildCsp } from "../lib/embed-policy";
+import { buildCsp, US_POLICY } from "../lib/embed-policy";
 import { securityHeaders } from "../proxy";
 
 // SA-1 / SA-6: the signing app is a separate app root with no Toolbox code, no Supabase, no
-// cookies and only its four named environment variables (the O12 bypass optional). The same check runs as the app's `prebuild`,
+// cookies and only its five named environment variables (four required including the explicit DocuSeal region; the O12 bypass optional). The same check runs as the app's `prebuild`,
 // so its own build fails on a violation.
 const ROOT = resolve(__dirname, "..");
 
@@ -57,7 +57,7 @@ describe("signing app isolation (SA-1)", () => {
 });
 
 describe("signing-origin headers (SA-1)", () => {
-  const h = securityHeaders("bm9uY2U=");
+  const h = securityHeaders("bm9uY2U=", US_POLICY);
   it("strict CSP: default none, nonce + strict-dynamic scripts (no unsafe-inline), no framing", () => {
     const csp = h["Content-Security-Policy"];
     expect(csp).toContain("default-src 'none'");
@@ -79,10 +79,10 @@ describe("signing-origin headers (SA-1)", () => {
     expect(h["Permissions-Policy"]).toBe("camera=(), microphone=(), geolocation=(), payment=(), usb=()");
   });
   it("a fresh nonce each call", () => {
-    expect(buildCsp("a")).not.toBe(buildCsp("b"));
+    expect(buildCsp("a", US_POLICY)).not.toBe(buildCsp("b", US_POLICY));
   });
   it("O7: document page images from DocuSeal's file bucket only, and only as images", () => {
-    const csp = buildCsp("n");
+    const csp = buildCsp("n", US_POLICY);
     const dir = (name: string) => csp.split("; ").find((d) => d.startsWith(`${name} `)) ?? "";
     expect(dir("img-src")).toContain("https://docuseal.s3.amazonaws.com");
     for (const other of ["script-src", "connect-src", "frame-src", "form-action", "style-src", "font-src"]) {

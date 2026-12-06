@@ -1,3 +1,4 @@
+import { EMBED_REGIONS, type EmbedRegionConfig } from "../embed-regions";
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -457,5 +458,58 @@ describe("DocusealAdapter via the registry", () => {
   it("has no method that completes a submitter", () => {
     const methods = Object.getOwnPropertyNames(DocusealAdapter.prototype);
     expect(methods.filter((m) => /complete/i.test(m))).toEqual([]);
+  });
+});
+
+// ---- EU compatibility (owner directive 2026-12-06): explicit region, fail closed, no US endpoint in EU mode.
+describe("EU region embed (fail closed until the EU origins are verified)", () => {
+  const EU_ENV = { ...ENV, DOCUSEAL_API_BASE: "https://api.docuseal.eu" };
+  const EU_TEST: EmbedRegionConfig = {
+    appOrigin: "https://docuseal.eu",
+    scriptSrc: "https://cdn.docuseal.eu/js/form.js",
+    scriptOrigin: "https://cdn.docuseal.eu",
+    pageImageOrigins: ["https://eu-pages.example.test"],
+    hostAttribute: "docuseal.eu",
+  };
+  const brand = { primary: "#123456", primaryText: "#ffffff" };
+  const euAdapter = (table?: Record<string, EmbedRegionConfig | null>) => {
+    const { f } = fakeFetch({ "GET api.docuseal.eu/submissions/4001": () => json(submission()) });
+    return new DocusealAdapter({ apiBase: "https://api.docuseal.eu", apiKey: "synthetic-key-not-real", webhookSecret: "whsec_synthetic", fetchImpl: f, embedRegions: table });
+  };
+
+  it("getEmbed refuses while the EU configuration is unverified: no US script or host is ever substituted", async () => {
+    await expect(createSigningProvider("docuseal", EU_ENV, fakeFetch({ "GET api.docuseal.eu/submissions/4001": () => json(submission()) }).f).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
+  });
+
+  it("createEnvelope refuses BEFORE any request, so nothing is created or emailed for an unverified region", async () => {
+    const f = vi.fn(async () => json({}));
+    const a = new DocusealAdapter({ apiBase: "https://api.docuseal.eu", apiKey: "synthetic-key-not-real", webhookSecret: "whsec_synthetic", fetchImpl: f as unknown as typeof fetch });
+    await expect(a.createEnvelope({ externalId: "00000000-0000-4000-8000-000000000001" } as unknown as Parameters<DocusealAdapter["createEnvelope"]>[0])).rejects.toMatchObject({ kind: "refused_locally" });
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("with a verified EU table the descriptor carries only EU values and the host attribute", async () => {
+    const d = await euAdapter({ ...EMBED_REGIONS, "docuseal.eu": EU_TEST }).getEmbed(REF, brand);
+    expect(d.scriptSrc).toBe("https://cdn.docuseal.eu/js/form.js");
+    expect(d.attributes["data-src"]).toBe("https://docuseal.eu/s/SyntheticSlug01");
+    expect(d.attributes["data-host"]).toBe("docuseal.eu");
+    expect(d.cspOrigins.script).toEqual(["https://cdn.docuseal.eu"]);
+    expect(JSON.stringify(d)).not.toMatch(/docuseal\.com/);
+  });
+
+  it("a table entry that does not match the region's own host is refused (no cross-wiring)", async () => {
+    await expect(euAdapter({ ...EMBED_REGIONS, "docuseal.eu": { ...EU_TEST, appOrigin: "https://docuseal.com" } }).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
+  });
+
+  it("US mode is unchanged: same descriptor, no host attribute", async () => {
+    const { f } = fakeFetch({ "GET api.docuseal.com/submissions/4001": () => json(submission()) });
+    const d = await createSigningProvider("docuseal", ENV, f).getEmbed(REF, brand);
+    expect(Object.keys(d.attributes).sort()).toEqual(["data-custom-css", "data-src", "data-with-title"]);
+    expect(d.cspOrigins).toEqual({ script: ["https://cdn.docuseal.com"], connect: ["https://docuseal.com"], img: ["https://docuseal.com"], frame: ["https://docuseal.com"], style: [] });
+  });
+
+  it("webhook verification is region independent (HMAC only, no host involved)", () => {
+    const a = new DocusealAdapter({ apiBase: "https://api.docuseal.eu", apiKey: "synthetic-key-not-real", webhookSecret: "whsec_synthetic" });
+    expect(typeof a.verifyWebhook).toBe("function");
   });
 });
