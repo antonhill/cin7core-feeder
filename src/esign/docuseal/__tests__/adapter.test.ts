@@ -494,6 +494,7 @@ describe("EU region embed (fail closed until the EU origins are verified)", () =
     expect(d.attributes["data-src"]).toBe("https://docuseal.eu/s/SyntheticSlug01");
     expect(d.attributes["data-host"]).toBe("docuseal.eu");
     expect(d.cspOrigins.script).toEqual(["https://cdn.docuseal.eu"]);
+    expect(d.cspOrigins.img).toEqual(["https://docuseal.eu", "https://eu-pages.example.test"]);
     expect(JSON.stringify(d)).not.toMatch(/docuseal\.com/);
   });
 
@@ -501,11 +502,11 @@ describe("EU region embed (fail closed until the EU origins are verified)", () =
     await expect(euAdapter({ ...EMBED_REGIONS, "docuseal.eu": { ...EU_TEST, appOrigin: "https://docuseal.com" } }).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
   });
 
-  it("US mode is unchanged: same descriptor, no host attribute", async () => {
+  it("US mode is unchanged: same script, source and attributes, no host attribute", async () => {
     const { f } = fakeFetch({ "GET api.docuseal.com/submissions/4001": () => json(submission()) });
     const d = await createSigningProvider("docuseal", ENV, f).getEmbed(REF, brand);
     expect(Object.keys(d.attributes).sort()).toEqual(["data-custom-css", "data-src", "data-with-title"]);
-    expect(d.cspOrigins).toEqual({ script: ["https://cdn.docuseal.com"], connect: ["https://docuseal.com"], img: ["https://docuseal.com"], frame: ["https://docuseal.com"], style: [] });
+    expect(d.cspOrigins).toEqual({ script: ["https://cdn.docuseal.com"], connect: ["https://docuseal.com"], img: ["https://docuseal.com", "https://docuseal.s3.amazonaws.com"], frame: ["https://docuseal.com"], style: [] });
   });
 
   it("webhook verification is region independent (HMAC only, no host involved)", () => {

@@ -5,9 +5,9 @@ import { readRegion } from "./lib/env";
 /**
  * Every response from the signing origin carries the SA-1 browser hardening, with a fresh CSP
  * nonce per request (Next applies it to its own scripts; the page applies it to the vendor
- * loader). This app sets no cookies anywhere.
+ * loader). This app sets no cookies anywhere. `policy` defaults to this deployment's explicit
+ * region; none (unset, invalid or unverified) gives a CSP with no provider origin.
  */
-/** `policy` defaults to this deployment's explicit region; none (unset, invalid or unverified) gives a CSP with no provider origin. */
 export function securityHeaders(nonce: string, policy: RegionPolicy | null = policyFor(readRegion())): Record<string, string> {
   return {
     "Content-Security-Policy": buildCsp(nonce, policy),

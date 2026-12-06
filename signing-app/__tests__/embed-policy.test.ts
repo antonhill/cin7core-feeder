@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allowedEmbedSrc, buildCsp, parseRegion, policyFor, REGION_POLICIES, REGIONS, US_POLICY, type RegionPolicy } from "../lib/embed-policy";
-import { securityHeaders } from "../proxy";
+import { NextRequest } from "next/server";
+import { proxy, securityHeaders } from "../proxy";
 
 // EU compatibility (owner directive 2026-12-06). The EU policy shipped here is null until the real
 // origins are observed or stated in writing by the vendor; the SYNTHETIC policy below only exercises
@@ -90,6 +91,29 @@ describe("CSP per region", () => {
       expect(securityHeaders("n")["Content-Security-Policy"]).not.toMatch(/docuseal/); // EU not verified yet
       process.env.ESIGN_DOCUSEAL_REGION = "com";
       expect(securityHeaders("n")["Content-Security-Policy"]).toContain("https://docuseal.com");
+    } finally {
+      if (saved === undefined) delete process.env.ESIGN_DOCUSEAL_REGION;
+      else process.env.ESIGN_DOCUSEAL_REGION = saved;
+    }
+  });
+});
+
+describe("proxy emits the region CSP on the real response", () => {
+  it("sets the CSP header with the request's nonce, forwards x-nonce, and sets no cookie", () => {
+    const saved = process.env.ESIGN_DOCUSEAL_REGION;
+    try {
+      process.env.ESIGN_DOCUSEAL_REGION = "com";
+      const res = proxy(new NextRequest("https://sign.example.test/s/abc"));
+      const csp = res.headers.get("content-security-policy") ?? "";
+      const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(csp)?.[1];
+      expect(nonce).toBeTruthy();
+      expect(csp).toContain("frame-src https://docuseal.com");
+      expect(res.headers.get("x-middleware-request-x-nonce")).toBe(nonce);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      delete process.env.ESIGN_DOCUSEAL_REGION;
+      const closed = proxy(new NextRequest("https://sign.example.test/s/abc")).headers.get("content-security-policy") ?? "";
+      expect(closed).not.toMatch(/docuseal/);
+      expect(closed).toContain("frame-src 'none'");
     } finally {
       if (saved === undefined) delete process.env.ESIGN_DOCUSEAL_REGION;
       else process.env.ESIGN_DOCUSEAL_REGION = saved;

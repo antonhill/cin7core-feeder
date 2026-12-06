@@ -168,6 +168,12 @@ describe("EU region (fail closed, no US endpoint in EU mode)", () => {
     const m = toPageModel(goodOk, US_POLICY);
     expect(m.kind === "sign" && Object.keys(m.attributes).sort()).toEqual(["data-custom-css", "data-src", "data-with-title"]);
   });
+  it("an upper-case host or an explicit default port is rendered in normalised form, never as the raw string", () => {
+    for (const raw of ["https://DOCUSEAL.COM/s/AbCdEf123456", "https://docuseal.com:443/s/AbCdEf123456"]) {
+      const m = toPageModel({ ...goodOk, embed: { ...goodOk.embed, attributes: { ...goodOk.embed.attributes, "data-src": raw } } }, US_POLICY);
+      expect(m.kind === "sign" && m.attributes["data-src"]).toBe("https://docuseal.com/s/AbCdEf123456");
+    }
+  });
   it("no verified policy (null): unavailable", () => {
     expect(toPageModel(goodOk, null)).toEqual({ kind: "unavailable" });
   });

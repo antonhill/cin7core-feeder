@@ -54,7 +54,8 @@ export const EMBED_ELEMENT = "docuseal-form";
 
 /**
  * The element's attributes are built HERE, never copied from the descriptor (§9.3, T12): data-src
- * (origin- and path-checked), data-with-title "false", data-host (only the region policy's own value, when it has one), and data-custom-css generated from the
+ * (origin- and path-checked), data-with-title "false", data-host (the region policy's own value
+ * only, when it has one), and data-custom-css generated from the
  * already-validated colour tokens by the same fixed template the adapter uses
  * (src/esign/docuseal/adapter.ts brandingCss; a Toolbox test pins the two together). No email,
  * logo (SA-1 logo proxy not built yet) or language attribute is ever rendered.

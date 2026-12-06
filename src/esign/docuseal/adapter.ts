@@ -39,7 +39,6 @@ import { parseDocusealWebhook, verifyDocusealSignature } from "./webhook-signatu
 /** The only signer role Toolbox creates. One signer per envelope in the pilot. */
 export const SIGNER_ROLE = "Customer";
 
-
 const FIELD_TYPE: Record<CreateEnvelopeInput["fields"][number]["kind"], string> = {
   signature: "signature",
   date: "date",
@@ -351,7 +350,7 @@ export class DocusealAdapter implements SigningProvider {
         ...(region.hostAttribute ? { "data-host": region.hostAttribute } : {}),
       },
       // The signing app builds its CSP from its own pinned table (a test keeps the two equal).
-      cspOrigins: { script: [region.scriptOrigin], connect: [appOrigin], img: [appOrigin], frame: [appOrigin], style: [] },
+      cspOrigins: { script: [region.scriptOrigin], connect: [appOrigin], img: [appOrigin, ...region.pageImageOrigins], frame: [appOrigin], style: [] },
     };
   }
 

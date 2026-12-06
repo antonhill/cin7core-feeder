@@ -81,7 +81,8 @@ export function toPageModel(json: unknown, policy: RegionPolicy | null): PageMod
   const css = brandingCss(b.primary, b.primaryText);
   // The incoming CSS must be exactly what the fixed template gives for these tokens.
   if (attrs["data-custom-css"] !== undefined && attrs["data-custom-css"] !== css) return UNAVAILABLE;
-  const attributes: Record<string, string> = { "data-src": src, "data-custom-css": css, "data-with-title": "false" };
+  // Render the parsed, normalised URL (lower-case host, default port dropped), never the raw string.
+  const attributes: Record<string, string> = { "data-src": new URL(src).href, "data-custom-css": css, "data-with-title": "false" };
   if (policy.hostAttribute) attributes["data-host"] = policy.hostAttribute;
   return { kind: "sign", orgName: b.orgName, primary: b.primary, primaryText: b.primaryText, scriptSrc: policy.scriptSrc, element: EMBED_ELEMENT, attributes, expiresAt: r.expiresAt };
 }

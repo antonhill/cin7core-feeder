@@ -4,6 +4,14 @@ import { EMBED_REGIONS, embedRegionFor } from "../embed-regions";
 import { REGION_POLICIES } from "../../../../signing-app/lib/embed-policy";
 
 describe("EMBED_REGIONS", () => {
+  it("every verified entry is internally consistent: exact https origins, script under its own origin, app origin equals its key", () => {
+    for (const [host, c] of Object.entries(EMBED_REGIONS)) {
+      if (!c) continue;
+      expect(c.appOrigin).toBe(`https://${host}`);
+      expect(c.scriptSrc.startsWith(`${c.scriptOrigin}/`)).toBe(true);
+      for (const o of [c.appOrigin, c.scriptOrigin, ...c.pageImageOrigins]) expect(o).toMatch(/^https:\/\/[a-z0-9.-]+$/);
+    }
+  });
   it("US is verified; EU is not (yet), so nothing is ever assumed for EU", () => {
     expect(embedRegionFor("docuseal.com")?.scriptSrc).toBe("https://cdn.docuseal.com/js/form.js");
     expect(embedRegionFor("docuseal.eu")).toBeNull();
