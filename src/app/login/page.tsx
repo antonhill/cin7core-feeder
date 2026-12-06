@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createBrowserSupabaseClient } from "@/supabase/browser";
+import { isUnknownAccountRefusal, otpErrorLogFields, otpErrorMessage } from "@/lib/auth-otp-error";
+import { verifyEmailCode } from "@/lib/verify-email-code";
 import { Spinner } from "@/app/Spinner";
 
 type Step = "email" | "code";
@@ -32,8 +34,11 @@ export default function LoginPage() {
     // with no org. /signup remains the only self-registration path.
     const { error: signInError } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
     setIsSubmitting(false);
-    if (signInError) {
-      setError(signInError.message);
+    // No account for this email: answer exactly as if a code was sent (no account enumeration).
+    // Any code then entered is refused like a wrong code.
+    if (signInError && !isUnknownAccountRefusal(signInError)) {
+      console.error("[auth] send code failed", otpErrorLogFields(signInError, "send"));
+      setError(otpErrorMessage(signInError, "send"));
       return;
     }
     setStep("code");
@@ -51,14 +56,15 @@ export default function LoginPage() {
     // request time, only in which email-template variable gets rendered),
     // so it must be verified with the matching (deprecated but still
     // functional) "magiclink" type instead of "email".
-    const { error: verifyError } = await supabase.auth.verifyOtp({ email, token: code, type: "magiclink" });
+    const { error: verifyError } = await verifyEmailCode(supabase.auth, email, code);
     if (verifyError) {
       // Only re-enable the button on failure — on success, keep it disabled
       // through the redirect below so an impatient second click can't
       // resubmit the same (now-consumed) one-time code and show a confusing
       // "invalid" error immediately after a real, successful sign-in.
       setIsSubmitting(false);
-      setError(verifyError.message);
+      console.error("[auth] verify code failed", otpErrorLogFields(verifyError, "verify"));
+      setError(otpErrorMessage(verifyError, "verify"));
       return;
     }
     // A hard navigation, not router.push()/router.refresh() — right after
@@ -77,7 +83,7 @@ export default function LoginPage() {
       <p className="mt-2 text-lg text-slate-500">
         {step === "email"
           ? "Enter your email and we'll send you a sign-in code."
-          : `Enter the 6-digit code we sent to ${email}.`}
+          : `If an account exists for ${email}, we've sent it a 6-digit code. Enter it below.`}
       </p>
 
       {step === "email" ? (
