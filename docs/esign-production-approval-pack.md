@@ -1,7 +1,44 @@
 # E-sign: consolidated production-release approval
 
-Status: **proposed. Nothing here has been executed.** Prepared 2026-12-06. Supersedes the decision items in
+Status: **proposed. Nothing here has been executed.** Prepared 2026-12-06; updated after DocuSeal's reply (section 0). Supersedes the decision items in
 `esign-production-release-plan.md` (which keeps the detail); infrastructure files are in `docs/esign/infra/`.
+
+## 0. Update after DocuSeal's written reply (2026-12-06) - read this first
+
+Full record: `docs/esign-docuseal-answers.md`. Where this section differs from sections 2-5, this section wins.
+
+**Confirmed in writing:** `api.docuseal.eu`; six-digit single-use email OTP valid 10 minutes (resend 2 per 45 s, lock after 20 wrong attempts in 23 h, permanent lock after 100); `require_email_2fa` works with `send_email=false`; no OTP fee; `DELETE ...?permanently=true` supported, backups kept 30 days, only signed-PDF checksums remain in logs, no auto-delete; EU data in AWS Ireland with EU backups; EU DPA includes SCCs (Module 2), audit rights, deletion or return on termination, 72-hour breach notice; Pro $20/month or $200/year plus $0.20 per completed API document, no minimum, USD invoices, reverse charge (no VAT collected); **no SLA**, no API rate limit (max 5 simultaneous calls recommended).
+
+**Technical blocker found (new): the signing app is not EU-ready.** The API client, webhook verification, reconcile and evidence download all work with the EU host. The signing app's embed policy is pinned to docuseal.com (frame, script and image origins), so an EU signing link would be refused. A small, reviewed, fail-closed region change plus one observed EU test-mode run is needed before anything is trusted. It is a blocker for the EU choice, not new feature work (see answers record).
+
+**Not answered / not readable:** the DPA text itself is behind the DocuSeal EU console login; the trust site (SOC 2) refused automated access; custom SMTP for OTP on Pro; which sub-processors touch signer data; the EU embed origins.
+
+### Decisions for counsel (the DPA text itself still has to be read)
+1. **Read the DPA first** (login or PDF): contracting DocuSeal entity and country, governing law, liability cap, general or specific sub-processor authorisation with an objection right, security annex, and whether it can be accepted by click.
+2. **POPIA s72:** is a GDPR-style DPA with SCCs (Module 2) a binding agreement giving adequate protection for transfers of South African signer data to an EU-hosted, US-owned processor? *Default: yes, with the EU region; the DPA does not mention POPIA.*
+3. **Remote support and engineering access from outside the EU** under the SCCs: acceptable? *Default: yes, disclose in the notice.*
+4. **US sub-processors** (mail, error logging, CRM, payments): do any receive signer names or emails (OTP emails go via DocuSeal's mail)? If yes, accept with disclosure or ask DocuSeal for custom SMTP. *Default: ask first; accept with disclosure if unavailable.*
+5. **72-hour breach notice from DocuSeal versus POPIA s22 ("as soon as reasonably possible") and our own duty to notify our customers promptly as operator:** accept and adjust our operator terms to give DocuSeal-originated notices without delay once received? *Default: yes, state it.*
+6. **Vendor-copy deletion (L6) with the workflow in `docs/esign/infra/vendor-document-deletion-workflow.md`:** keep DocuSeal's copy indefinitely, or delete it N days (recommended 30) after completion once our verified, off-site, held evidence exists? Accept that permanent deletion completes only 30 days later and that checksums remain. *Recommended: delete at 30 days, owner-approved batches, only after the workflow is built and reviewed; until then keep and disclose.*
+7. **Retention (L1):** 5-year statutory minimum, 7-year policy, measured from signature; Object Lock mode GOVERNANCE until confirmed, then COMPLIANCE. *Default: as written.*
+8. **Operator chain:** Spark as operator for the Toolbox customer and DocuSeal as its sub-operator; flow-down terms in the Toolbox customer terms and signer notice. *Default: yes.*
+9. **Tax adviser, not counsel:** DocuSeal invoices in USD without VAT under reverse charge. Does Spark have to account for VAT on imported services? *Refer to the accountant.*
+10. **SARS s30(2)** authorisation for tax-relevant records stored outside South Africa. *Counsel to confirm whether quotations qualify.*
+
+### Revised procurement and Stage A recommendation
+- **Do not buy DocuSeal Pro yet.** Order of events:
+  1. **Free EU account** (owner, no payment; accepts the free-tier terms of service only). It should let the owner read the DPA in the console and may provide an EU test mode. I will not create it; the owner enters the email code.
+  2. Engineer makes the EU region change and records the real EU origins in a test-mode run (no purchase, if the free account's test mode allows API use; otherwise the owner's monthly Pro seat at $20 is the cheapest unlock, still before any live use).
+  3. Counsel reads the DPA and decides items 1-10.
+  4. **Then** buy Pro EU, monthly, and sign the DPA yourself (owner).
+  5. Stage B live test.
+- **Stage A (inert merge and migrations):** do **not** authorise yet. The EU fix changes the signing-app and adapter heads, and your approvals are pinned to exact heads. I recommend one Stage A approval after the EU change is reviewed, listing the final heads. Nothing in Stage A is blocked by DocuSeal's answers otherwise.
+- **Approved already:** D4 (done). **New approvals needed:**
+  - **D5:** send DocuSeal the follow-up in the box below.
+  - **E1:** approve the small EU region change (signing-app embed policy and adapter descriptor, fail-closed, independent review).
+  - **A1:** owner creates the free DocuSeal EU account (or tells me to wait for DocuSeal's written origins and DPA PDF).
+
+> **Draft follow-up to DocuSeal (not sent):** (1) For docuseal.eu, please state the embed script URL, whether `<docuseal-form>` needs a host attribute for docuseal.eu, and the full list of hosts the form loads (script, frame, API, page-image or file storage) so we can write an exact CSP. (2) Please send the EU DPA as a PDF, and access to your trust centre for the SOC 2 Type II report. (3) Does Pro allow OTP emails to be sent through our SMTP? (4) Which sub-processors receive signer names or email addresses?
 
 ## 1. Verified now (not repeated tests)
 
