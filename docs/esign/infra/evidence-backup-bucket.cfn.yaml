@@ -24,8 +24,13 @@ Parameters:
   RetentionDays:
     Type: Number
     Default: 2557
-    MinValue: 2557
-    Description: Default Object Lock COMPLIANCE retention in days. 2557 = 7 x 365 + 2 leap days. Raising later is possible; lowering is not.
+    MinValue: 1827
+    Description: Default Object Lock retention in days. 2557 = 7 x 365 + 2 leap days (current provisional policy); 1827 = 5 years + 2 leap days (statutory tax minimum). Set only after counsel confirms the period. Raising later is possible; lowering is not once objects are written in COMPLIANCE mode.
+  LockMode:
+    Type: String
+    Default: GOVERNANCE
+    AllowedValues: [GOVERNANCE, COMPLIANCE]
+    Description: GOVERNANCE until counsel has signed off the retention period (privileged admins can still correct a mistake; the writer role is denied bypass). Switch to COMPLIANCE for production use once confirmed. COMPLIANCE is irreversible per object.
   GitHubRepo:
     Type: String
     Default: antonhill/cin7core-feeder
@@ -101,7 +106,7 @@ Resources:
         ObjectLockEnabled: Enabled
         Rule:
           DefaultRetention:
-            Mode: COMPLIANCE
+            Mode: !Ref LockMode
             Days: !Ref RetentionDays
       BucketEncryption:
         ServerSideEncryptionConfiguration:
