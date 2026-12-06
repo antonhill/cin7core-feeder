@@ -81,6 +81,7 @@ async function main() {
   const { missingCapabilities } = await import("../src/esign/provider");
   const { DocusealClient } = await import("../src/esign/docuseal/client");
   const { buildCreateBody } = await import("../src/esign/docuseal/adapter");
+  const { embedRegionFor } = await import("../src/esign/docuseal/embed-regions");
   const { docusealSubmissionSchema, docusealSubmitterListSchema, docusealCreateResponseSchema, docusealDocumentsSchema } = await import("../src/esign/docuseal/types");
   const { computeSignature } = await import("../src/esign/docuseal/webhook-signature");
   type Ref = import("../src/esign/provider").EnvelopeRef;
@@ -169,7 +170,7 @@ async function main() {
     // ---- embed descriptor: built URL equals the provider's own embed_src (compared, never printed)
     const embed = await provider.getEmbed(b, { primary: "#0b6e4f", primaryText: "#ffffff" });
     check("embed_src_matches_provider", typeof rawB.submitters[0].embed_src === "string" && embed.attributes["data-src"] === rawB.submitters[0].embed_src);
-    check("embed_element_and_script", embed.element === "docuseal-form" && embed.scriptSrc === "https://cdn.docuseal.com/js/form.js");
+    check("embed_element_and_script", embed.element === "docuseal-form" && embed.scriptSrc === embedRegionFor(raw.appHost)?.scriptSrc);
 
     // ---- documents: list and download (host allow-list, no redirect, PDF magic)
     const docs = await raw.request("GET", `/submissions/${a.envelopeId}/documents`, docusealDocumentsSchema, { query: { merge: "true" } });

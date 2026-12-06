@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { createHmac, createHash } from "node:crypto";
 import { clientIpFrom, resolveForPage, toPageModel, RESOLVE_PATH } from "../lib/toolbox";
 import { REQ_HEADERS, RESP_HEADERS, requestSigningString } from "../lib/protocol";
+import { EU_POLICY, US_POLICY, type RegionPolicy } from "../lib/embed-policy";
 
 const key = Buffer.alloc(32, 9);
-const env = { toolboxOrigin: "https://toolbox.example.test", keyId: "k1", key, toolboxBypass: null as string | null };
+const env = { region: "com" as const, toolboxOrigin: "https://toolbox.example.test", keyId: "k1", key, toolboxBypass: null as string | null };
 const TOKEN = "T".repeat(43);
 const NOW = 1_796_000_000;
 
@@ -121,7 +122,67 @@ describe("toPageModel: a descriptor can never widen what the page renders", () =
     ["an over-long org name", { ...goodOk, branding: { ...goodOk.branding, orgName: "x".repeat(121) } }],
     ["a bad expiry", { ...goodOk, expiresAt: "soon" }],
   ])("refuses %s", (_l, json) => {
-    expect(toPageModel(json)).toEqual({ kind: "unavailable" });
+    expect(toPageModel(json, US_POLICY)).toEqual({ kind: "unavailable" });
+  });
+});
+
+
+// ---- EU compatibility (owner directive 2026-12-06): explicit region, fail closed, no US endpoint in EU mode.
+// The EU policy is vendor-stated (2026-12-06); the real EU test-mode run is still to come.
+const EU_TEST_POLICY: RegionPolicy = EU_POLICY;
+const euOk = (over: object = {}) => ({
+  ...goodOk,
+  embed: {
+    ...goodOk.embed,
+    scriptSrc: EU_TEST_POLICY.scriptSrc,
+    attributes: { ...goodOk.embed.attributes, "data-src": "https://docuseal.eu/s/AbCdEf123456", "data-host": "docuseal.eu" },
+    ...over,
+  },
+});
+
+describe("EU region (fail closed, no US endpoint in EU mode)", () => {
+  it("renders a descriptor for the matching verified region policy, with the host attribute built locally", () => {
+    const m = toPageModel(euOk(), EU_TEST_POLICY);
+    expect(m).toMatchObject({ kind: "sign", scriptSrc: "https://cdn.docuseal.eu/js/form.js" });
+    expect(m.kind === "sign" && m.attributes["data-host"]).toBe("docuseal.eu");
+    expect(m.kind === "sign" && m.attributes["data-src"]).toBe("https://docuseal.eu/s/AbCdEf123456");
+  });
+  it("EU mode never accepts a US script or a US signing URL, and US mode never accepts the EU ones", () => {
+    expect(toPageModel(euOk({ scriptSrc: US_POLICY.scriptSrc }), EU_TEST_POLICY)).toEqual({ kind: "unavailable" });
+    expect(toPageModel(euOk({ attributes: { ...euOk().embed.attributes, "data-src": "https://docuseal.com/s/AbCdEf123456" } }), EU_TEST_POLICY)).toEqual({ kind: "unavailable" });
+    expect(toPageModel(euOk(), US_POLICY)).toEqual({ kind: "unavailable" });
+    expect(toPageModel(goodOk, EU_TEST_POLICY)).toEqual({ kind: "unavailable" });
+  });
+  it("data-host may only repeat the region's own value; a region without one refuses it", () => {
+    expect(toPageModel(euOk({ attributes: { ...euOk().embed.attributes, "data-host": "docuseal.com" } }), EU_TEST_POLICY)).toEqual({ kind: "unavailable" });
+    expect(toPageModel({ ...goodOk, embed: { ...goodOk.embed, attributes: { ...goodOk.embed.attributes, "data-host": "docuseal.eu" } } }, US_POLICY)).toEqual({ kind: "unavailable" });
+  });
+  it("US rendering is unchanged: no data-host attribute", () => {
+    const m = toPageModel(goodOk, US_POLICY);
+    expect(m.kind === "sign" && Object.keys(m.attributes).sort()).toEqual(["data-custom-css", "data-src", "data-with-title"]);
+  });
+  it("an upper-case host or an explicit default port is rendered in normalised form, never as the raw string", () => {
+    for (const raw of ["https://DOCUSEAL.COM/s/AbCdEf123456", "https://docuseal.com:443/s/AbCdEf123456"]) {
+      const m = toPageModel({ ...goodOk, embed: { ...goodOk.embed, attributes: { ...goodOk.embed.attributes, "data-src": raw } } }, US_POLICY);
+      expect(m.kind === "sign" && m.attributes["data-src"]).toBe("https://docuseal.com/s/AbCdEf123456");
+    }
+  });
+  it("no verified policy (null): unavailable", () => {
+    expect(toPageModel(goodOk, null)).toEqual({ kind: "unavailable" });
+  });
+  it("an EU deployment renders the EU descriptor end to end (signed resolve, EU host attribute, no US value)", async () => {
+    const t = fakeToolbox(euOk());
+    const m = await resolveForPage(TOKEN, "203.0.113.9", "ua", { env: { ...env, region: "eu" }, fetchImpl: t.f, nowSeconds: () => NOW });
+    expect(m).toMatchObject({ kind: "sign", scriptSrc: "https://cdn.docuseal.eu/js/form.js" });
+    expect(JSON.stringify(m)).not.toMatch(/docuseal\.com/);
+  });
+  it("an EU deployment refuses a US descriptor", async () => {
+    const m = await resolveForPage(TOKEN, "203.0.113.9", "ua", { env: { ...env, region: "eu" }, fetchImpl: fakeToolbox(goodOk).f, nowSeconds: () => NOW });
+    expect(m).toEqual({ kind: "unavailable" });
+  });
+  it("a Toolbox pointed at the other region cannot make this app render: US app, EU descriptor", async () => {
+    const m = await run(fakeToolbox(euOk()));
+    expect(m).toEqual({ kind: "unavailable" });
   });
 });
 

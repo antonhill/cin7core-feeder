@@ -20,6 +20,7 @@ import {
 } from "../provider";
 import { parseAuditLogPdf, type AuditLogFacts } from "./audit-log";
 import { DocusealClient, isOpaqueToken } from "./client";
+import { EMBED_REGIONS, embedRegionFor, type EmbedRegionTable } from "./embed-regions";
 import { checkPdfSignature } from "./pdf-signature";
 import {
   docusealArchiveResponseSchema,
@@ -37,9 +38,6 @@ import { parseDocusealWebhook, verifyDocusealSignature } from "./webhook-signatu
 
 /** The only signer role Toolbox creates. One signer per envelope in the pilot. */
 export const SIGNER_ROLE = "Customer";
-
-/** Embed script origin VERIFIED in Phase 0. Further CSP origins are captured in PR5 (O7). */
-const EMBED_SCRIPT = "https://cdn.docuseal.com/js/form.js";
 
 const FIELD_TYPE: Record<CreateEnvelopeInput["fields"][number]["kind"], string> = {
   signature: "signature",
@@ -238,6 +236,8 @@ export type DocusealAdapterConfig = {
   apiKey: string;
   webhookSecret: string;
   fetchImpl?: typeof fetch;
+  /** Tests only: an injected embed table. Production always uses the pinned EMBED_REGIONS. */
+  embedRegions?: EmbedRegionTable;
 };
 
 export class DocusealAdapter implements SigningProvider {
@@ -254,10 +254,12 @@ export class DocusealAdapter implements SigningProvider {
   };
   private readonly client: DocusealClient;
   private readonly webhookSecret: string;
+  private readonly embedRegions: EmbedRegionTable;
 
   constructor(cfg: DocusealAdapterConfig) {
     this.client = new DocusealClient({ apiBase: cfg.apiBase, apiKey: cfg.apiKey, fetchImpl: cfg.fetchImpl });
     this.webhookSecret = cfg.webhookSecret;
+    this.embedRegions = cfg.embedRegions ?? EMBED_REGIONS;
   }
 
   private submissionId(ref: EnvelopeRef): string {
@@ -273,6 +275,9 @@ export class DocusealAdapter implements SigningProvider {
   }
 
   async createEnvelope(input: CreateEnvelopeInput): Promise<EnvelopeRef> {
+    // Fail closed BEFORE anything is created or emailed: a signer must never be sent a link that the
+    // signing app would then refuse because this region's embed origins are not verified.
+    if (!embedRegionFor(this.client.appHost, this.embedRegions)) throw new ProviderError("refused_locally", "embed configuration for this DocuSeal region is not verified; no envelope was created");
     const body = buildCreateBody(input);
     DocusealClient.assertSafeCreateBody(body);
     const res = await this.client.request("POST", "/submissions/pdf", docusealCreateResponseSchema, { body });
@@ -329,17 +334,23 @@ export class DocusealAdapter implements SigningProvider {
     const sub = soleSubmitter(s);
     // Accept only slugs that `redact` would mask (consistent with the redaction threshold).
     if (!sub.slug || sub.slug.length > 64 || !isOpaqueToken(sub.slug)) throw new ProviderError("ambiguous", "DocuSeal submitter has no usable signing slug");
-    const appOrigin = `https://${this.client.appHost}`;
+    // Fail closed: a region with no verified embed configuration (EU until its origins are
+    // observed) never gets a descriptor, and no other region's script or host is substituted.
+    const region = embedRegionFor(this.client.appHost, this.embedRegions);
+    if (!region) throw new ProviderError("refused_locally", "embed configuration for this DocuSeal region is not verified");
+    const appOrigin = region.appOrigin;
+    if (appOrigin !== `https://${this.client.appHost}`) throw new ProviderError("refused_locally", "embed configuration does not match the DocuSeal region");
     return {
-      scriptSrc: EMBED_SCRIPT,
+      scriptSrc: region.scriptSrc,
       element: "docuseal-form",
       attributes: {
         "data-src": `${appOrigin}/s/${sub.slug}`,
         "data-custom-css": brandingCss(branding),
         "data-with-title": "false",
+        ...(region.hostAttribute ? { "data-host": region.hostAttribute } : {}),
       },
-      // Provisional: only origins used in Phase 0. PR5 records the observed set (O7).
-      cspOrigins: { script: ["https://cdn.docuseal.com"], connect: [appOrigin], img: [appOrigin], frame: [appOrigin], style: [] },
+      // The signing app builds its CSP from its own pinned table (a test keeps the two equal).
+      cspOrigins: { script: [region.scriptOrigin], connect: [appOrigin], img: [appOrigin, ...region.pageImageOrigins], frame: [appOrigin], style: [] },
     };
   }
 

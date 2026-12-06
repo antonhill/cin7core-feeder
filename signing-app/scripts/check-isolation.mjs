@@ -1,7 +1,7 @@
 // SA-1 / SA-6 isolation check. A guard against drift and accidental widening, not against a
 // deliberately obfuscated change (code review is that control). Runs before every `npm run build` of the signing app (prebuild), so
 // the app's own build fails on a violation, and from the Toolbox test suite.
-//   - environment: only lib/env.ts may touch process.env, and only its four named variables (three required, the O12 bypass optional);
+//   - environment: only lib/env.ts may touch process.env, and only its five named variables (four required including the explicit DocuSeal region, the O12 bypass optional);
 //     no `process[...]`, no destructuring of process.env, no other `env.X` names in env.ts;
 //   - imports: own files, next, react and node builtins only (import, export-from, dynamic import, require);
 //   - no cookies, server actions or Supabase client.
@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ALLOWED_ENV = new Set(["ESIGN_TOOLBOX_ORIGIN", "ESIGN_SIGNING_APP_KEY_ID", "ESIGN_SIGNING_APP_KEY", "ESIGN_TOOLBOX_BYPASS"]);
+export const ALLOWED_ENV = new Set(["ESIGN_TOOLBOX_ORIGIN", "ESIGN_SIGNING_APP_KEY_ID", "ESIGN_SIGNING_APP_KEY", "ESIGN_DOCUSEAL_REGION", "ESIGN_TOOLBOX_BYPASS"]);
 const ALLOWED_PACKAGES = /^(?:next(?:\/[a-z/-]+)?|react|react-dom|node:[a-z/]+)$/;
 const ENV_FILE = join("lib", "env.ts");
 

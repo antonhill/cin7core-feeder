@@ -3,7 +3,7 @@
 // signed for this request's nonce, and its content must fit the embed policy.
 import { readEnv, type SigningAppEnv } from "./env";
 import { REQ_HEADERS, newNonce, signRequest, verifyResponse } from "./protocol";
-import { allowedEmbedSrc, brandingCss, DESCRIPTOR_ATTRIBUTES, EMBED_ELEMENT, EMBED_SCRIPT_SRC } from "./embed-policy";
+import { allowedEmbedSrc, brandingCss, DESCRIPTOR_ATTRIBUTES, EMBED_ELEMENT, policyFor, type RegionPolicy } from "./embed-policy";
 
 export const RESOLVE_PATH = "/api/esign/internal/resolve";
 const TIMEOUT_MS = 8000;
@@ -50,8 +50,13 @@ async function readBounded(res: Response): Promise<Uint8Array | null> {
   return out;
 }
 
-/** Validates the signed JSON from Toolbox into what the page may render. Exported for tests. */
-export function toPageModel(json: unknown): PageModel {
+/**
+ * Validates the signed JSON from Toolbox into what the page may render, against ONE region policy
+ * (this app's own explicit region). A descriptor for any other region, or with no verified policy,
+ * is "unavailable". Exported for tests.
+ */
+export function toPageModel(json: unknown, policy: RegionPolicy | null): PageModel {
+  if (!policy) return UNAVAILABLE;
   if (!json || typeof json !== "object") return UNAVAILABLE;
   const r = json as Record<string, unknown>;
   if (r.ok === false) {
@@ -62,24 +67,33 @@ export function toPageModel(json: unknown): PageModel {
   const e = r.embed as Record<string, unknown> | undefined;
   if (!b || !e || typeof r.expiresAt !== "string" || Number.isNaN(Date.parse(r.expiresAt))) return UNAVAILABLE;
   if (typeof b.orgName !== "string" || b.orgName.length > 120 || typeof b.primary !== "string" || !COLOUR.test(b.primary) || typeof b.primaryText !== "string" || !COLOUR.test(b.primaryText)) return UNAVAILABLE;
-  if (e.scriptSrc !== EMBED_SCRIPT_SRC || e.element !== EMBED_ELEMENT) return UNAVAILABLE;
+  if (e.scriptSrc !== policy.scriptSrc || e.element !== EMBED_ELEMENT) return UNAVAILABLE;
   const attrs = e.attributes as Record<string, unknown> | undefined;
   if (!attrs || typeof attrs !== "object") return UNAVAILABLE;
-  // Only the three expected attributes may be present, and only data-src is taken from Toolbox.
+  // Only the expected attributes may be present, and only data-src is taken from Toolbox.
   for (const k of Object.keys(attrs)) if (!DESCRIPTOR_ATTRIBUTES.has(k)) return UNAVAILABLE;
   const src = attrs["data-src"];
-  if (typeof src !== "string" || !allowedEmbedSrc(src)) return UNAVAILABLE;
+  if (typeof src !== "string" || !allowedEmbedSrc(src, policy)) return UNAVAILABLE;
+  // data-host is never taken from Toolbox: it may only repeat this region's own policy value, and
+  // a region whose policy has no host attribute refuses a descriptor that carries one.
+  if (attrs["data-host"] !== undefined && attrs["data-host"] !== policy.hostAttribute) return UNAVAILABLE;
   if (attrs["data-with-title"] !== undefined && attrs["data-with-title"] !== "false") return UNAVAILABLE;
   const css = brandingCss(b.primary, b.primaryText);
   // The incoming CSS must be exactly what the fixed template gives for these tokens.
   if (attrs["data-custom-css"] !== undefined && attrs["data-custom-css"] !== css) return UNAVAILABLE;
-  const attributes: Record<string, string> = { "data-src": src, "data-custom-css": css, "data-with-title": "false" };
-  return { kind: "sign", orgName: b.orgName, primary: b.primary, primaryText: b.primaryText, scriptSrc: EMBED_SCRIPT_SRC, element: EMBED_ELEMENT, attributes, expiresAt: r.expiresAt };
+  // Render the parsed, normalised URL (lower-case host, default port dropped), never the raw string.
+  const attributes: Record<string, string> = { "data-src": new URL(src).href, "data-custom-css": css, "data-with-title": "false" };
+  if (policy.hostAttribute) attributes["data-host"] = policy.hostAttribute;
+  return { kind: "sign", orgName: b.orgName, primary: b.primary, primaryText: b.primaryText, scriptSrc: policy.scriptSrc, element: EMBED_ELEMENT, attributes, expiresAt: r.expiresAt };
 }
 
 export async function resolveForPage(token: string, clientIp: string, userAgent: string, deps: ToolboxDeps = {}): Promise<PageModel> {
   const env = deps.env === undefined ? readEnv() : deps.env;
   if (!env) return UNAVAILABLE;
+  // No verified policy for this app's region (for example EU before its origins are verified):
+  // refuse before anything is sent to Toolbox or the provider.
+  const policy = policyFor(env.region);
+  if (!policy) return UNAVAILABLE;
   // A token that cannot be ours is never sent anywhere.
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return UNAVAILABLE;
   const now = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
@@ -112,7 +126,7 @@ export async function resolveForPage(token: string, clientIp: string, userAgent:
   const bytes = await readBounded(res).catch(() => null);
   if (!bytes || !verifyResponse(env.key, nonce, res.headers, bytes, now())) return UNAVAILABLE;
   try {
-    return toPageModel(JSON.parse(Buffer.from(bytes).toString("utf8")));
+    return toPageModel(JSON.parse(Buffer.from(bytes).toString("utf8")), policy);
   } catch {
     return UNAVAILABLE;
   }
