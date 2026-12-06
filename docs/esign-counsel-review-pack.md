@@ -1,11 +1,11 @@
 # Counsel review pack: electronic signing of quotations (Cin7 Core Toolbox)
 
-Prepared for Michalsons on behalf of Spark Consulting. Draft of 2026-12-06; **not yet sent**. This is a briefing, not a legal
+Prepared for Michalsons on behalf of Spark Consulting. Draft v2 of 2026-12-06 (adds topic H, South African hosting and a possible second provider); **not yet sent**. This is a briefing, not a legal
 position: where we have researched a point we say so and mark what we could not confirm. Nothing has been bought, signed or
 accepted, and the feature is switched off in production.
 
 ## 1. What we are asking for
-Written advice (or a marked-up position) on the six topics below, in this priority order. Items marked **[gate]** must be settled
+Written advice (or a marked-up position) on the seven topics below, in this priority order. Items marked **[gate]** must be settled
 before the first live signing; the rest before any customer is enabled.
 
 | # | Topic | Needed |
@@ -17,6 +17,7 @@ before the first live signing; the rest before any customer is enabled.
 | E | Seven-year retention | [gate] (it sets the backup lock period, which cannot be shortened once written in compliance mode) |
 | F | Deletion and erasure, including DocuSeal's copy and locked backups | before customers |
 | G | Breach obligations and notification chain | before customers |
+| H | South African hosting and a possible second provider | before customers (not a gate for the first test) |
 
 We would also value a template operator agreement, signer notice text and privacy-notice wording (section 8).
 
@@ -91,6 +92,20 @@ What we found: the Tax Administration Act s29 sets **five years** from the retur
 1. As operator, our duty to notify the responsible party "immediately" (s21(2)) against DocuSeal's DPA, which says "without undue delay" (its separate policy says 72 hours). How should our operator agreement allocate notification so customers can meet s22 ("as soon as reasonably possible")? Who notifies the Information Regulator and data subjects, and on whose template?
 2. Our incident process: high-severity alerts page two engineers during business hours (acknowledge within one hour); a security incident follows our existing incident-record practice. Is a documented response timeline expected by customers?
 3. Signed-evidence integrity failures (hash mismatch, tenancy mismatch) are treated as potential security compromises. Agree?
+
+### H. South African hosting and a possible second provider
+Background: we plan to launch with DocuSeal's EU cloud only. We are considering whether to add a **South African provider** later and
+to route each customer organisation to one provider or the other by a setting we control (not by guessing the signer's location).
+We have not chosen a provider, researched costs, or contacted any vendor. What we found (secondary sources only, please verify):
+no South African law prohibits storing or processing e-signature data outside South Africa; advanced electronic signatures (ECTA
+s37) come only from accredited providers (for example LAWtrust/Altron and TrustFactory; we did not verify the current list) and are
+needed for categories such as suretyships, not for quotations.
+1. Is South African hosting legally or practically advisable for any customer type (for example public sector, financial services, regulated entities), or is it a commercial preference only?
+2. Would South African hosting change or simplify the s72 analysis in topic C, and would it change the retention, deletion or breach analysis in E to G?
+3. If we later sign categories that need an **advanced** signature, what must the provider and our process provide (accreditation, certificate, evidence), and should that be a separate product with separate terms?
+4. Is routing by **customer organisation** (set by us, recorded on each request) the right basis, or does the signer's residence matter for notices and transfer rules? What must the signer notice say when two providers are in use?
+5. Does running two providers need a second operator and sub-operator chain, a second privacy-notice disclosure and a second breach path? Any reason not to start with one provider?
+6. If a customer demands South African-resident data, is **self-hosting an open-source signing platform on South African infrastructure** acceptable to you in principle, given that we would then be the operator of the platform (licence terms to be checked separately)?
 
 ## 5. Other points for your or our accountant's attention
 - **VAT:** DocuSeal bills in USD without VAT under reverse charge. Whether Spark must account for VAT on imported services is a question for our accountant.
