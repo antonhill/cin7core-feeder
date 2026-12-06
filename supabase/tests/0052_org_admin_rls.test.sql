@@ -132,9 +132,13 @@ begin
 
   -- Anonymous: nothing.
   perform pg_temp.act_as_anon();
-  if exists (select 1 from cin7_instances where id = inst_a) then
-    raise exception 'FAIL: anonymous can SELECT cin7_instances';
-  end if;
+  begin
+    if exists (select 1 from cin7_instances where id = inst_a) then
+      raise exception 'FAIL: anonymous can SELECT cin7_instances';
+    end if;
+  exception when insufficient_privilege then
+    null; -- since migration 0134 anon cannot even evaluate the is_org_admin() policy: refusal by 42501 is as good a denial as an empty result
+  end;
 
   ------------------------------------------------ purchase_planner_settings
   reset role;
