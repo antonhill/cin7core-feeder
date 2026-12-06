@@ -39,7 +39,7 @@ Missing functionality and design: `product-template-builder-design.md` (same fol
 | S1 | RC base on a current, buildable dependency set | **Done** on `feature/newquip-rc-base`; CI pending |
 | S2 | Two local-only branches on GitHub; applied migration reconciled with source | **Done**: `fix/newquip-manager-role-model` (contains `fix/newquip-approved-customer-address-refresh`) pushed. History: 7 commits, one author, no secret patterns. Applied migration 0130 matches the committed file after comment/whitespace normalisation |
 | S3 | UAT isolation (see section 4) | **Blocker: owner decision and verification needed** |
-| S4 | Revoke `anon` EXECUTE on `is_org_admin` / `is_org_member` | Migration, test and write-up on branch `security/revoke-anon-org-membership-functions` (status in section 6); **not applied; needs separate approval** |
+| S4 | Revoke `anon` EXECUTE on `is_org_admin` / `is_org_member` | Migration 0134, rollback, test and write-up built; own verification 16/16; independent review running; **not applied; needs separate approval** |
 | S5 | Customer portal still uses the service-role client (posture item A) | Open. Portal stays internal-only; needs a narrowly scoped credential design before any external customer link |
 | S6 | Acceptance-verification separation of duties (posture item C) | Open policy decision |
 | S7 | Notification environment isolation (posture item D) | Partial; production email must stay OFF |
@@ -72,7 +72,7 @@ Verified (Vercel, project `newquip-uat`, non-secret metadata and repository code
 |---|---|---|
 | 0 | `fix/newquip-manager-role-model` (contains address-refresh, on top of #302 stack) | Pushed |
 | 1 | `feature/newquip-rc-base` = step 0 + `main` (084962d3) | Done, draft PR #323, review approved, CI running |
-| 2 | `security/revoke-anon-org-membership-functions` (0134), based on `main`, merged into the RC base only after approval of the migration | In progress (section 6) |
+| 2 | `security/revoke-anon-org-membership-functions` (0134), based on `main`, merged into the RC base only after approval of the migration | Built and pushed; independent review running |
 | 3 | `feature/newquip-separation-manifest` (closure and export tooling, docs): rebase onto step 1 and make the 11 guard tests profile-aware | Next |
 | 4 | Deployment profile switch S1 (`DEPLOYMENT_PROFILE`), replacing the organisation-id constant and the two overlays | Next, after step 1 CI |
 | 5 | Builder slices B1-B6 on `feature/newquip-builder-*` branches off the RC base, **one migration owner**, numbers after 0134 and clear of e-sign 0131-0133 | Blocked on owner decisions (section 8) |
@@ -82,8 +82,24 @@ Verified (Vercel, project `newquip-uat`, non-secret metadata and repository code
 Stack PRs #126-#302 are preserved untouched. The e-sign stack (#305-#322) is untouched. An open note: stack PRs #126... all target one another; the RC base PR #323 targets `main` as a **draft** and is not intended to merge.
 
 ## 6. Database separation rehearsal and decision gate
-Status: the rehearsal (bootstrap, SQL tests, data-transfer script with a leak test, authentication plan, storage recovery runbook, measured results) and the revocation migration with its tests are being built by an engineer agent in isolated worktrees (`feature/newquip-dedicated-db-rehearsal`, `security/revoke-anon-org-membership-functions`), on an in-process Postgres because no Docker or Postgres is installed here. **Results are not claimed yet**; they are added to this section when the branches land and are independently reviewed.
-Decision gate (for 15 Dec, owner): (a) schema bootstrap passes on the full migration history; (b) SQL tests pass or each failure is explained as a shim limit; (c) transfer leak test shows zero other-tenant rows; (d) measured downtime acceptable; (e) authentication plan accepted (re-invite vs export); (f) **purchase approved** for the project(s); (g) cutover window agreed. Default if not passed or not approved: stay on the shared database with the controls in section 4.
+Built on branch `feature/newquip-dedicated-db-rehearsal` (`a08923f6`, pushed, no PR; scripts and docs only; own changes scanned: no secret patterns). Full write-up: `docs/newquip/architecture/db-rehearsal.md` on that branch. Results below are the engineer's measurements on an in-process Postgres (PGlite), **not yet independently reviewed**, and PGlite is not Supabase.
+
+| Item | Result |
+|---|---|
+| Schema bootstrap | **128/128 migrations pass** (union of the stack and main's extra 0121/0124/0125), 1.2-4 s; 0095 excluded (including it also passes with identical object names). 114 tables, 1 view, 126 functions, 56 policies, 65 triggers. **Must replay in byte-wise filename order** (`00461_*`, `00521_*`): numeric order fails at 0058 |
+| SQL tests | 53/55 as-is. 0057/0058 fail and 0059 flaps because PGlite's `clock_timestamp()` has 1 ms resolution; with a patched in-memory tick all 55 pass (not counted as a fix). The stack's copy of the 0092 test is stale against main's 0121 |
+| Production comparison | Not done (production was not queried). Name-comparison script plus read-only catalog SQL are provided for a human to run |
+| Data transfer | `copy-org.mjs`: one org, FK order, one atomic target transaction, per-table count and checksum, FK orphan check, other-tenant leak scan, refuses unclassified tables. Synthetic dry run at spec volume: 484 rows in about 100 ms; scaled 4,327 rows in 0.3 s and 42,757 rows in 2.4 s. **17/17 checks pass: 0 rows of the other organisation, 0 canary hits**; tampering, missing users, unknown org, re-run and an unclassified table are refused leaving the target empty |
+| Authentication plan | Login is email code (no passwords) plus TOTP MFA. Recommended: recreate users with the **same UUIDs** through the admin API; all users signed out at cutover; owners and admins re-enrol TOTP; SMTP and OTP template must match |
+| Storage recovery | Two buckets: `newquip-quote-documents` (SHA-256 per document) and `org-logos`. Copy fails closed on hash mismatch and verifies by read-back; self-test 14/14 on an in-memory fake; `organizations.logo_url` embeds the project ref and must be rewritten |
+| Downtime | 45-60 minute write freeze is an **estimate, not a measurement** |
+| Not tested | Real Supabase/GoTrue, the Storage REST driver, the real network, whether the hosted `postgres` role may `SET session_replication_role`, a `pg` driver for real source and target; 13 core tables had no synthetic rows (CHECK constraints), so their row content is unproven |
+| Hard requirement | The new deployment must use the **same `ENCRYPTION_KEY`** or every stored Cin7 credential becomes unreadable (key never exposed or copied by these scripts) |
+
+Decision gate (owner, 15 Dec): (a) bootstrap passes on the full history (met in rehearsal); (b) SQL tests pass or each failure is a documented shim limit (met: 2 clock-resolution failures explained); (c) leak test shows zero other-tenant rows (met on synthetic data); (d) downtime acceptable (estimate only; needs a rehearsal on a real Supabase test project); (e) authentication plan accepted; (f) **purchase approved**; (g) cutover window agreed. Default if not approved: stay on the shared database with the section 4 controls.
+
+### S4 revocation migration (0134)
+Branch `security/revoke-anon-org-membership-functions` (`efd872fc`, based on `main`, pushed, **not applied anywhere**): `0134` revokes EXECUTE from PUBLIC and anon, keeps authenticated, service_role, postgres; rollback file; SQL test; security write-up. Engineer's verification: 16/16 checks on main alone and on main plus the stack; anon denied (42501); authenticated/service_role/postgres retain access; representative RLS policy still admits a member and hides another organisation; idempotent; the only existing test touched is `0052_org_admin_rls` (widened to accept 42501). Corrections to my earlier wording: **for anon these functions return false today (no data disclosed)**, so this is defence in depth, not a live leak. **No application code calls them via rpc; 77 RLS policies use them.** Behaviour change: an anon-key read of an RLS-gated table errors instead of returning empty. An **independent review is in progress**; not applied until you approve.
 
 ## 7. Executable critical path to 31 December
 
