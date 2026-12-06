@@ -1,0 +1,44 @@
+# E-sign production activation runbook (NOT EXECUTED)
+
+Status: template. Nothing here is authorised until the owner approves each step in writing. Source of truth for
+what and why: `docs/esign-production-release-plan.md` (sections 2, 3, 7). Variable names below were checked against the
+PR9 workflows and scripts (`esign-evidence-backup.yml`, `esign-reconcile.yml`).
+
+**Who:** O = owner (holds the accounts, enters secrets). E = engineer (prepares, verifies, records evidence).
+**Secrets rule:** O enters every secret value through a hidden prompt (`vercel env add NAME production --sensitive`,
+`gh secret set NAME --env esign-production`, vendor dashboards). E never sees, pastes, logs or screenshots a value. Evidence
+is a name, a timestamp, a run URL or a screenshot with values masked.
+**Evidence log:** one dated entry per step in the incident/activation log (name, who, what was seen, link).
+Mandatory checks: M1-M4 alerting/scheduler, B1-B5 backup, D1 DocuSeal (release plan section 7). Activation (step 15) needs all of them.
+
+| # | Who | Step | Evidence to record | Satisfies |
+|---|---|---|---|---|
+| 0 | O | Written approval to start infrastructure work; confirm legal/POPIA position on 7-year retention, DPA, EU residency before step 1 | Approval note, legal sign-off reference | gate for 1, 9 |
+| 1 | O | Create a **separate AWS account** (own billing/root MFA, not shared with other workloads). Enable MFA on root; create an SSO/IAM admin with MFA | Account id (not credentials), MFA confirmed | B2 prerequisite |
+| 2 | E | Run `cfn-lint docs/esign/infra/evidence-backup-bucket.cfn.yaml` (clean today). Review parameters with O: BucketName, RetentionDays=2557, GitHubRepo, GitHubEnvironment=`esign-production`, optional access-log bucket | Lint output, agreed parameter sheet | B1, B2 |
+| 3 | O | Deploy the stack in **eu-west-1** (console or `aws cloudformation deploy`). Re-read: compliance retention is irreversible. Copy the Outputs | Stack id, Outputs (BucketName, RoleArn, Region) | B1, B2 |
+| 4 | E | Verify (read-only): Object Lock enabled + COMPLIANCE 2557d, versioning on, SSE-KMS default, public access blocked, key rotation on, role trust equals `repo:antonhill/cin7core-feeder:environment:esign-production` | CLI/console output screenshots | B2 |
+| 5 | O | GitHub: create environment `esign-production`; deployment branch rule = `main` only; **no required reviewers** (scheduled runs would block forever) | Environment settings screenshot | M3, B1 |
+| 6 | O | GitHub environment variables/secrets (names only): vars `ESIGN_BACKUP_BUCKET`, `ESIGN_BACKUP_ROLE_ARN`, `ESIGN_BACKUP_REGION`, `ESIGN_BACKUP_SUPABASE_URL`, `ESIGN_RECONCILE_URL`; secrets `ESIGN_BACKUP_SUPABASE_SERVICE_ROLE_KEY`, `ESIGN_RECONCILE_KEY_ID`, `ESIGN_RECONCILE_KEY`. **Leave repo vars `ESIGN_BACKUP_ENABLED` and `ESIGN_RECONCILE_SCHEDULE_ENABLED` unset/false** | `gh variable list` names; register entries | M3, B1 |
+| 7 | O | Vercel: new Production project for `signing-app/` (separate from `esign-signing-app-sandbox`). Turn `autoAssignCustomDomains` off; deny-all-except-signing-paths firewall rule before first deploy; no `ESIGN_TOOLBOX_BYPASS` | Project id, firewall rule screenshot | - |
+| 8 | O | Domain on a different registrable domain from Toolbox; buy/DNS; HTTPS + HSTS; verify, then assign | Domain, `get_domain_config` ok, HSTS header | - |
+| 9 | O | DocuSeal **EU** account (docuseal.eu), Pro seat; sign the DPA in the console; create live API key (hidden prompt) | DPA signed date, region = EU | D1 |
+| 10 | O | Resend production sending domain verified (SPF/DKIM/DMARC); **click tracking OFF**; API key via hidden prompt | DNS verification screenshot, tracking-off screenshot | - |
+| 11 | O | Toolbox Production secrets per release plan 2.3 (`DOCUSEAL_API_KEY`, `DOCUSEAL_API_BASE=https://api.docuseal.eu`, `DOCUSEAL_WEBHOOK_SECRET`, `ESIGN_SIGNING_APP_KEYS`, `ESIGN_RECONCILE_KEYS`, origins, Resend vars, `ESIGN_PROVIDER_MODE=live`, `ESIGN_PROFILE=production`, `ESIGN_SIGNING_APP_PRODUCTION`=signing project id). **`ESIGN_ENABLED` stays UNSET.** None of the sandbox-only variables | `vercel env ls --project` names only; register | - |
+| 12 | O | DocuSeal webhook -> `https://<toolbox-prod>/api/webhooks/esign-docuseal`; events form.viewed/started/completed/declined (+ submission.archived/expired optional); secret = step 11 value | Webhook config screenshot (secret hidden) | D1 |
+| 13 | O+E | Log drain from **both** production projects to the alerting service; create alert rules from `alert-rules.md`; subscribe primary and backup | Drain id; rules list; M1 test event seen in <= 5 min | M1 |
+| 14a | E | M2: send a forged webhook to the prod route (expect 401; needs ESIGN_ENABLED, so run in the activation window or on the drill preview per owner). Both people receive email + push and acknowledge | Alert screenshots, ack times | M2 |
+| 14b | O | Set `ESIGN_RECONCILE_SCHEDULE_ENABLED=true` for the M3/M4 window; run `esign-reconcile` via workflow_dispatch (green, counts). Run once with a deliberately wrong `ESIGN_RECONCILE_KEY` (expect exit 1 / HTTP 401, failure email to both). Disable scheduler 35 min; heartbeat alert fires; re-enable | Run URLs, emails, alert | M3, M4 |
+| 14c | O | Supabase PITR purchase (approval: plan cost) | Plan screenshot | B5 |
+| 15 | O | **Activation approval (separate, written).** Pre-requisites: step 3 of release plan 3.2 complete, all M/B/D evidence present, M-checks green | Approval note | all |
+| 16 | O | Set `ESIGN_ENABLED=true`, redeploy; set `ESIGN_BACKUP_ENABLED=true` | Deployment id, var list | - |
+| 17 | E+O | One internal live quote: send, OTP, sign, accept. Record `email_otp` passed | Request id, acceptance re-check output | D1 |
+| 18 | E | B1: next hourly (minute :17) backup run copies the 3 objects; manifest lists them. B2: attempt delete/overwrite of one version (refused). B3: restore drill (see recovery runbook R6). B4: backup run against a mismatched row on a Supabase **branch** exits 4 and alerts. B5: PITR restore to a branch, counts match | Run URL, refusal message, drill record | B1-B5 |
+
+If any step fails: stop, do not improvise; the kill switch (R1) is always safe. Rollback of infrastructure steps 1-4 is
+not possible once objects exist (Object Lock); that is why the stack is deployed only after step 0.
+
+## Known gaps between plan and code (read before executing)
+See "Discrepancies" in `recovery-and-incident-runbooks.md` section R0. The two that change this checklist: the reconcile script
+emits no heartbeat of its own (M4 relies on the Toolbox log line `[esign] reconcile run` through the log drain), and the writer
+role needs `s3:GetObject` on `state/*` and `s3:ListBucket` (the plan said Put only).
