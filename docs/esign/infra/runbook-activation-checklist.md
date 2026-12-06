@@ -11,9 +11,27 @@ is a name, a timestamp, a run URL or a screenshot with values masked.
 **Evidence log:** one dated entry per step in the incident/activation log (name, who, what was seen, link).
 Mandatory checks: M1-M4 alerting/scheduler, B1-B5 backup, D1 DocuSeal (release plan section 7). Activation (step 15) needs all of them.
 
+## Readiness gates (status 2026-12-06)
+
+| Gate | Status | Owner of next move |
+|---|---|---|
+| G1 DocuSeal written answers (OTP, deletion, EU, DPA text, SLA, costs) | **Questions sent 2026-12-06 12:47 UTC** to support@ and sales@docuseal.com from the owner's mailbox; no reply yet | Engineer records replies in `docs/esign-docuseal-answers.md` |
+| G2 Legal decisions L1-L6 (approval pack section 5) | Open; defaults proposed; L1 and L6 depend on G1 | Owner / counsel |
+| G3 Purchases P1-P3 (DocuSeal Pro EU, AWS account, signing domain) | **Not purchased**; held until G1 and G2 | Owner |
+| G4 Primary and backup engineer named (H1) | Open | Owner |
+| G5 Weekly database export (DB-02) | **Formally addressed below; owner to accept** | Owner |
+| G6 Stage A inert release (R1) | Not authorised | Owner |
+
+### DB-02: weekly `esign_*` database export (not built)
+- **Finding:** the plan listed a weekly logical export of the `esign_*` tables to the locked bucket; neither the script nor the workflow does it.
+- **What is already protected off-site:** every request's three PDFs (original, signed, audit log) are copied hourly to the locked bucket with SHA-256 manifests. Those files are self-contained evidence: the signed document, its signatures and the signer/timestamp/IP audit trail.
+- **What is not copied off-site:** operational metadata (request status, recipient mapping, event and hold tables). Loss of that data would not destroy legal evidence, but would require rebuilding the request index from the PDFs and DocuSeal's records.
+- **Compensating controls:** Supabase automated database backups (Pro plan; owner to confirm the retention shown in the dashboard) and optional PITR (P5, $100/month); object paths embed organisation and request ids; legal holds are recorded in `esign_hold_events` in the database.
+- **Decision requested (default: accept):** do not build the export for Stage B (one internal quote). **Before any customer enablement**, either buy PITR (P5) or approve a small reviewed addition to the backup script (metadata JSONL per run, same locked bucket, about one day including independent review). Reassess at the earlier of the first customer enablement or 100 signed requests. Until then B5 is satisfied by a restore of the Supabase daily backup to a branch if PITR is not bought.
+
 | # | Who | Step | Evidence to record | Satisfies |
 |---|---|---|---|---|
-| 0 | O | Written approval to start infrastructure work; confirm legal/POPIA position on 7-year retention, DPA, EU residency before step 1 | Approval note, legal sign-off reference | gate for 1, 9 |
+| 0 | O | Written approval to start infrastructure work; gates G1-G5 closed (answers received, L1-L6 decided, names, DB-02 accepted) before step 1 | Approval note, legal sign-off reference | gate for 1, 9 |
 | 1 | O | Create a **separate AWS account** (own billing/root MFA, not shared with other workloads). Enable MFA on root; create an SSO/IAM admin with MFA | Account id (not credentials), MFA confirmed | B2 prerequisite |
 | 2 | E | Run `cfn-lint docs/esign/infra/evidence-backup-bucket.cfn.yaml` (clean today). Review parameters with O: BucketName, RetentionDays=2557, GitHubRepo, GitHubEnvironment=`esign-production`, optional access-log bucket | Lint output, agreed parameter sheet | B1, B2 |
 | 3 | O | Deploy the stack in **eu-west-1** (console or `aws cloudformation deploy`). Re-read: compliance retention is irreversible. Copy the Outputs | Stack id, Outputs (BucketName, RoleArn, Region) | B1, B2 |
@@ -29,7 +47,7 @@ Mandatory checks: M1-M4 alerting/scheduler, B1-B5 backup, D1 DocuSeal (release p
 | 13 | O+E | Log drain from **both** production projects to the alerting service; create alert rules from `alert-rules.md`; subscribe primary and backup | Drain id; rules list; M1 test event seen in <= 5 min | M1 |
 | 14a | E | M2: send a forged webhook to the prod route (expect 401; needs ESIGN_ENABLED, so run in the activation window or on the drill preview per owner). Both people receive email + push and acknowledge | Alert screenshots, ack times | M2 |
 | 14b | O | Set `ESIGN_RECONCILE_SCHEDULE_ENABLED=true` for the M3/M4 window; run `esign-reconcile` via workflow_dispatch (green, counts). Run once with a deliberately wrong `ESIGN_RECONCILE_KEY` (expect exit 1 / HTTP 401, failure email to both). Disable scheduler 35 min; heartbeat alert fires; re-enable | Run URLs, emails, alert | M3, M4 |
-| 14c | O | Supabase PITR purchase (approval: plan cost) | Plan screenshot | B5 |
+| 14c | O | Supabase PITR purchase (optional, P5; approval: plan cost). If not bought, B5 uses a restore of the daily backup to a branch (DB-02) | Plan screenshot or backup restore record | B5 |
 | 15 | O | **Activation approval (separate, written).** Pre-requisites: step 3 of release plan 3.2 complete, all M/B/D evidence present, M-checks green | Approval note | all |
 | 16 | O | Set `ESIGN_ENABLED=true`, redeploy; set `ESIGN_BACKUP_ENABLED=true` | Deployment id, var list | - |
 | 17 | E+O | One internal live quote: send, OTP, sign, accept. Record `email_otp` passed | Request id, acceptance re-check output | D1 |
