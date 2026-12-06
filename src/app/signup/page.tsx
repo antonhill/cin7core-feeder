@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createBrowserSupabaseClient } from "@/supabase/browser";
+import { otpErrorLogFields, otpErrorMessage } from "@/lib/auth-otp-error";
+import { verifyEmailCode } from "@/lib/verify-email-code";
 import { createSelfServeOrgAction } from "./actions";
 import { Spinner } from "@/app/Spinner";
 
@@ -29,7 +31,8 @@ export default function SignupPage() {
     const { error: signInError } = await supabase.auth.signInWithOtp({ email });
     setIsSubmitting(false);
     if (signInError) {
-      setError(signInError.message);
+      console.error("[auth] send code failed", otpErrorLogFields(signInError, "send"));
+      setError(otpErrorMessage(signInError, "send"));
       return;
     }
     setStep("code");
@@ -40,10 +43,11 @@ export default function SignupPage() {
     setIsSubmitting(true);
     setError(null);
     const supabase = createBrowserSupabaseClient();
-    const { error: verifyError } = await supabase.auth.verifyOtp({ email, token: code, type: "magiclink" });
+    const { error: verifyError } = await verifyEmailCode(supabase.auth, email, code);
     if (verifyError) {
       setIsSubmitting(false);
-      setError(verifyError.message);
+      console.error("[auth] verify code failed", otpErrorLogFields(verifyError, "verify"));
+      setError(otpErrorMessage(verifyError, "verify"));
       return;
     }
 
