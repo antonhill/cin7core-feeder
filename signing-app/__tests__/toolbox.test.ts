@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHmac, createHash } from "node:crypto";
 import { clientIpFrom, resolveForPage, toPageModel, RESOLVE_PATH } from "../lib/toolbox";
 import { REQ_HEADERS, RESP_HEADERS, requestSigningString } from "../lib/protocol";
-import { US_POLICY, type RegionPolicy } from "../lib/embed-policy";
+import { EU_POLICY, US_POLICY, type RegionPolicy } from "../lib/embed-policy";
 
 const key = Buffer.alloc(32, 9);
 const env = { region: "com" as const, toolboxOrigin: "https://toolbox.example.test", keyId: "k1", key, toolboxBypass: null as string | null };
@@ -128,15 +128,8 @@ describe("toPageModel: a descriptor can never widen what the page renders", () =
 
 
 // ---- EU compatibility (owner directive 2026-12-06): explicit region, fail closed, no US endpoint in EU mode.
-// A SYNTHETIC verified EU policy is used below only to exercise the machinery; the shipped EU policy
-// is still null (unverified), which the next block proves.
-const EU_TEST_POLICY: RegionPolicy = {
-  appOrigin: "https://docuseal.eu",
-  scriptSrc: "https://cdn.docuseal.eu/js/form.js",
-  scriptOrigin: "https://cdn.docuseal.eu",
-  pageImageOrigins: ["https://eu-pages.example.test"],
-  hostAttribute: "docuseal.eu",
-};
+// The EU policy is vendor-stated (2026-12-06); the real EU test-mode run is still to come.
+const EU_TEST_POLICY: RegionPolicy = EU_POLICY;
 const euOk = (over: object = {}) => ({
   ...goodOk,
   embed: {
@@ -177,11 +170,15 @@ describe("EU region (fail closed, no US endpoint in EU mode)", () => {
   it("no verified policy (null): unavailable", () => {
     expect(toPageModel(goodOk, null)).toEqual({ kind: "unavailable" });
   });
-  it("the shipped EU region is unverified, so EU mode refuses BEFORE any request is made to Toolbox", async () => {
+  it("an EU deployment renders the EU descriptor end to end (signed resolve, EU host attribute, no US value)", async () => {
     const t = fakeToolbox(euOk());
     const m = await resolveForPage(TOKEN, "203.0.113.9", "ua", { env: { ...env, region: "eu" }, fetchImpl: t.f, nowSeconds: () => NOW });
+    expect(m).toMatchObject({ kind: "sign", scriptSrc: "https://cdn.docuseal.eu/js/form.js" });
+    expect(JSON.stringify(m)).not.toMatch(/docuseal\.com/);
+  });
+  it("an EU deployment refuses a US descriptor", async () => {
+    const m = await resolveForPage(TOKEN, "203.0.113.9", "ua", { env: { ...env, region: "eu" }, fetchImpl: fakeToolbox(goodOk).f, nowSeconds: () => NOW });
     expect(m).toEqual({ kind: "unavailable" });
-    expect(t.seen).toHaveLength(0);
   });
   it("a Toolbox pointed at the other region cannot make this app render: US app, EU descriptor", async () => {
     const m = await run(fakeToolbox(euOk()));

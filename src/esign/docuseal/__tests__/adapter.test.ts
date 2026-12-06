@@ -462,49 +462,45 @@ describe("DocusealAdapter via the registry", () => {
 });
 
 // ---- EU compatibility (owner directive 2026-12-06): explicit region, fail closed, no US endpoint in EU mode.
-describe("EU region embed (fail closed until the EU origins are verified)", () => {
+describe("EU region embed (vendor-stated origins; fail closed when a region has no entry)", () => {
   const EU_ENV = { ...ENV, DOCUSEAL_API_BASE: "https://api.docuseal.eu" };
-  const EU_TEST: EmbedRegionConfig = {
-    appOrigin: "https://docuseal.eu",
-    scriptSrc: "https://cdn.docuseal.eu/js/form.js",
-    scriptOrigin: "https://cdn.docuseal.eu",
-    pageImageOrigins: ["https://eu-pages.example.test"],
-    hostAttribute: "docuseal.eu",
-  };
+  const NO_EU: Record<string, EmbedRegionConfig | null> = { ...EMBED_REGIONS, "docuseal.eu": null };
   const brand = { primary: "#123456", primaryText: "#ffffff" };
   const euAdapter = (table?: Record<string, EmbedRegionConfig | null>) => {
     const { f } = fakeFetch({ "GET api.docuseal.eu/submissions/4001": () => json(submission()) });
     return new DocusealAdapter({ apiBase: "https://api.docuseal.eu", apiKey: "synthetic-key-not-real", webhookSecret: "whsec_synthetic", fetchImpl: f, embedRegions: table });
   };
 
-  it("getEmbed refuses while the EU configuration is unverified: no US script or host is ever substituted", async () => {
-    await expect(createSigningProvider("docuseal", EU_ENV, fakeFetch({ "GET api.docuseal.eu/submissions/4001": () => json(submission()) }).f).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
+  it("EU descriptor uses only EU values (script, signing URL, data-host, page-image bucket) and no US endpoint", async () => {
+    const { f } = fakeFetch({ "GET api.docuseal.eu/submissions/4001": () => json(submission()) });
+    const d = await createSigningProvider("docuseal", EU_ENV, f).getEmbed(REF, brand);
+    expect(d.scriptSrc).toBe("https://cdn.docuseal.eu/js/form.js");
+    expect(d.attributes["data-src"]).toBe("https://docuseal.eu/s/SyntheticSlug01");
+    expect(d.attributes["data-host"]).toBe("docuseal.eu");
+    expect(d.cspOrigins).toEqual({ script: ["https://cdn.docuseal.eu"], connect: ["https://docuseal.eu"], img: ["https://docuseal.eu", "https://docuseal-eu.s3.eu-west-1.amazonaws.com"], frame: ["https://docuseal.eu"], style: [] });
+    expect(JSON.stringify(d)).not.toMatch(/docuseal\.com|docuseal\.s3/);
   });
 
-  it("createEnvelope refuses BEFORE any request, so nothing is created or emailed for an unverified region", async () => {
+  it("a region with no table entry never gets a descriptor: no US script or host is substituted", async () => {
+    await expect(euAdapter(NO_EU).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
+  });
+
+  it("createEnvelope refuses BEFORE any request when the region has no entry, so nothing is created or emailed", async () => {
     const f = vi.fn(async () => json({}));
-    const a = new DocusealAdapter({ apiBase: "https://api.docuseal.eu", apiKey: "synthetic-key-not-real", webhookSecret: "whsec_synthetic", fetchImpl: f as unknown as typeof fetch });
+    const a = new DocusealAdapter({ apiBase: "https://api.docuseal.eu", apiKey: "synthetic-key-not-real", webhookSecret: "whsec_synthetic", fetchImpl: f as unknown as typeof fetch, embedRegions: NO_EU });
     await expect(a.createEnvelope({ externalId: "00000000-0000-4000-8000-000000000001" } as unknown as Parameters<DocusealAdapter["createEnvelope"]>[0])).rejects.toMatchObject({ kind: "refused_locally" });
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("with a verified EU table the descriptor carries only EU values and the host attribute", async () => {
-    const d = await euAdapter({ ...EMBED_REGIONS, "docuseal.eu": EU_TEST }).getEmbed(REF, brand);
-    expect(d.scriptSrc).toBe("https://cdn.docuseal.eu/js/form.js");
-    expect(d.attributes["data-src"]).toBe("https://docuseal.eu/s/SyntheticSlug01");
-    expect(d.attributes["data-host"]).toBe("docuseal.eu");
-    expect(d.cspOrigins.script).toEqual(["https://cdn.docuseal.eu"]);
-    expect(d.cspOrigins.img).toEqual(["https://docuseal.eu", "https://eu-pages.example.test"]);
-    expect(JSON.stringify(d)).not.toMatch(/docuseal\.com/);
-  });
-
   it("a table entry that does not match the region's own host is refused (no cross-wiring)", async () => {
-    await expect(euAdapter({ ...EMBED_REGIONS, "docuseal.eu": { ...EU_TEST, appOrigin: "https://docuseal.com" } }).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
+    const wrong = { ...EMBED_REGIONS, "docuseal.eu": { ...(EMBED_REGIONS["docuseal.eu"] as EmbedRegionConfig), appOrigin: "https://docuseal.com" } };
+    await expect(euAdapter(wrong).getEmbed(REF, brand)).rejects.toMatchObject({ kind: "refused_locally" });
   });
 
   it("US mode is unchanged: same script, source and attributes, no host attribute", async () => {
     const { f } = fakeFetch({ "GET api.docuseal.com/submissions/4001": () => json(submission()) });
     const d = await createSigningProvider("docuseal", ENV, f).getEmbed(REF, brand);
+    expect(d.scriptSrc).toBe("https://cdn.docuseal.com/js/form.js");
     expect(Object.keys(d.attributes).sort()).toEqual(["data-custom-css", "data-src", "data-with-title"]);
     expect(d.cspOrigins).toEqual({ script: ["https://cdn.docuseal.com"], connect: ["https://docuseal.com"], img: ["https://docuseal.com", "https://docuseal.s3.amazonaws.com"], frame: ["https://docuseal.com"], style: [] });
   });

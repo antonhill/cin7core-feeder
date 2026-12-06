@@ -1,38 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { allowedEmbedSrc, buildCsp, parseRegion, policyFor, REGION_POLICIES, REGIONS, US_POLICY, type RegionPolicy } from "../lib/embed-policy";
+import { allowedEmbedSrc, buildCsp, EU_POLICY, parseRegion, policyFor, REGION_POLICIES, REGIONS, US_POLICY, type RegionPolicy } from "../lib/embed-policy";
 import { NextRequest } from "next/server";
 import { proxy, securityHeaders } from "../proxy";
 
-// EU compatibility (owner directive 2026-12-06). The EU policy shipped here is null until the real
-// origins are observed or stated in writing by the vendor; the SYNTHETIC policy below only exercises
-// the machinery with example hosts.
-const EU_TEST: RegionPolicy = {
-  appOrigin: "https://docuseal.eu",
-  scriptSrc: "https://cdn.docuseal.eu/js/form.js",
-  scriptOrigin: "https://cdn.docuseal.eu",
-  pageImageOrigins: ["https://eu-pages.example.test"],
-  hostAttribute: "docuseal.eu",
-};
+// EU compatibility (owner directive 2026-12-06). The EU policy is VENDOR-STATED (DocuSeal's written
+// answer and published CSP page, 2026-12-06) and still needs one observed EU test-mode run.
+const EU_TEST: RegionPolicy = EU_POLICY;
 const dir = (csp: string, name: string) => csp.split("; ").find((d) => d.startsWith(`${name} `)) ?? "";
-const US_HOSTS = /docuseal\.com|amazonaws/;
+const US_HOSTS = /docuseal\.com|docuseal\.s3/;
 
 describe("region policy table", () => {
-  it("knows exactly two regions, US verified and EU not (yet)", () => {
+  it("knows exactly two regions with their pinned policies", () => {
     expect(REGIONS).toEqual(["com", "eu"]);
     expect(REGION_POLICIES.com).toBe(US_POLICY);
-    expect(REGION_POLICIES.eu).toBeNull();
+    expect(REGION_POLICIES.eu).toBe(EU_POLICY);
+  });
+  it("the EU policy is exactly what DocuSeal stated in writing: script, data-host, hosts; no eID host", () => {
+    expect(EU_POLICY).toEqual({
+      appOrigin: "https://docuseal.eu",
+      scriptSrc: "https://cdn.docuseal.eu/js/form.js",
+      scriptOrigin: "https://cdn.docuseal.eu",
+      pageImageOrigins: ["https://docuseal-eu.s3.eu-west-1.amazonaws.com"],
+      hostAttribute: "docuseal.eu",
+      styleFontOrigins: ["https://docuseal.eu"],
+    });
+    expect(JSON.stringify(EU_POLICY)).not.toMatch(/eideasy|docuseal\.com/);
   });
   it("selection is explicit: only exact 'com' or 'eu', nothing derived or defaulted", () => {
     expect(parseRegion("com")).toBe("com");
     expect(parseRegion("eu")).toBe("eu");
     for (const v of [undefined, null, "", "EU", " eu", "us", "docuseal.eu", "https://docuseal.eu"]) expect(parseRegion(v as string)).toBeNull();
   });
-  it("policyFor fails closed for a missing region and for an unverified one", () => {
+  it("policyFor fails closed for a missing region and for a region with no policy", () => {
     expect(policyFor(null)).toBeNull();
     expect(policyFor(undefined)).toBeNull();
-    expect(policyFor("eu")).toBeNull();
     expect(policyFor("com")).toBe(US_POLICY);
-    expect(policyFor("eu", { com: US_POLICY, eu: EU_TEST })).toBe(EU_TEST);
+    expect(policyFor("eu")).toBe(EU_POLICY);
+    expect(policyFor("eu", { com: US_POLICY, eu: null })).toBeNull();
   });
   it("every verified policy uses exact https origins: no wildcard, no path, no port, no credentials", () => {
     for (const p of [US_POLICY, EU_TEST]) {
@@ -60,8 +64,12 @@ describe("CSP per region", () => {
     expect(dir(csp, "script-src")).toBe("script-src 'self' 'nonce-n' 'strict-dynamic' https://cdn.docuseal.eu");
     expect(dir(csp, "frame-src")).toBe("frame-src https://docuseal.eu");
     expect(dir(csp, "form-action")).toBe("form-action https://docuseal.eu");
-    expect(dir(csp, "img-src")).toContain("https://eu-pages.example.test");
-    for (const other of ["script-src", "connect-src", "frame-src", "form-action", "style-src", "font-src"]) expect(dir(csp, other)).not.toContain("example.test");
+    expect(dir(csp, "img-src")).toContain("https://docuseal-eu.s3.eu-west-1.amazonaws.com");
+    expect(dir(csp, "style-src")).toBe("style-src 'self' 'unsafe-inline' https://cdn.docuseal.eu https://docuseal.eu");
+    expect(dir(csp, "font-src")).toBe("font-src 'self' data: https://cdn.docuseal.eu https://docuseal.eu");
+    expect(dir(csp, "connect-src")).toBe("connect-src 'self' https://cdn.docuseal.eu https://docuseal.eu");
+    expect(csp).not.toMatch(/eideasy/);
+    for (const other of ["script-src", "connect-src", "frame-src", "form-action", "style-src", "font-src"]) expect(dir(csp, other)).not.toContain("amazonaws");
   });
   it("no policy (unset, invalid or unverified region): no provider origin at all, frames and forms 'none'", () => {
     const csp = buildCsp("n", null);
@@ -82,13 +90,16 @@ describe("CSP per region", () => {
       expect(dir(csp, "script-src")).not.toContain("unsafe");
     }
   });
-  it("the proxy uses the deployment's own region by default: no region means no provider origin", () => {
+  it("the proxy uses the deployment's own region by default: no (or an invalid) region means no provider origin", () => {
     const saved = process.env.ESIGN_DOCUSEAL_REGION;
     try {
       delete process.env.ESIGN_DOCUSEAL_REGION;
       expect(securityHeaders("n")["Content-Security-Policy"]).not.toMatch(/docuseal/);
       process.env.ESIGN_DOCUSEAL_REGION = "eu";
-      expect(securityHeaders("n")["Content-Security-Policy"]).not.toMatch(/docuseal/); // EU not verified yet
+      expect(securityHeaders("n")["Content-Security-Policy"]).toContain("frame-src https://docuseal.eu");
+      expect(securityHeaders("n")["Content-Security-Policy"]).not.toMatch(/docuseal\.com/);
+      process.env.ESIGN_DOCUSEAL_REGION = "us"; // not a region: fails closed
+      expect(securityHeaders("n")["Content-Security-Policy"]).not.toMatch(/docuseal/);
       process.env.ESIGN_DOCUSEAL_REGION = "com";
       expect(securityHeaders("n")["Content-Security-Policy"]).toContain("https://docuseal.com");
     } finally {

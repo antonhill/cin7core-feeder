@@ -12,9 +12,18 @@ describe("EMBED_REGIONS", () => {
       for (const o of [c.appOrigin, c.scriptOrigin, ...c.pageImageOrigins]) expect(o).toMatch(/^https:\/\/[a-z0-9.-]+$/);
     }
   });
-  it("US is verified; EU is not (yet), so nothing is ever assumed for EU", () => {
+  it("US and EU entries are exactly the verified / vendor-stated values; nothing else resolves", () => {
     expect(embedRegionFor("docuseal.com")?.scriptSrc).toBe("https://cdn.docuseal.com/js/form.js");
-    expect(embedRegionFor("docuseal.eu")).toBeNull();
+    expect(embedRegionFor("docuseal.eu")).toEqual({
+      appOrigin: "https://docuseal.eu",
+      scriptSrc: "https://cdn.docuseal.eu/js/form.js",
+      scriptOrigin: "https://cdn.docuseal.eu",
+      pageImageOrigins: ["https://docuseal-eu.s3.eu-west-1.amazonaws.com"],
+      hostAttribute: "docuseal.eu",
+      styleFontOrigins: ["https://docuseal.eu"],
+    });
+    expect(JSON.stringify(embedRegionFor("docuseal.eu"))).not.toMatch(/docuseal\.com|eideasy/);
+    expect(embedRegionFor("docuseal.eu", { "docuseal.eu": null })).toBeNull();
     expect(embedRegionFor("evil.example")).toBeNull();
     expect(embedRegionFor("constructor")).toBeNull();
     expect(embedRegionFor("__proto__")).toBeNull();
@@ -27,7 +36,7 @@ describe("EMBED_REGIONS", () => {
       const a = toolbox[host];
       const b = REGION_POLICIES[region];
       expect(a === null).toBe(b === null);
-      if (a && b) expect(a).toEqual({ appOrigin: b.appOrigin, scriptSrc: b.scriptSrc, scriptOrigin: b.scriptOrigin, pageImageOrigins: b.pageImageOrigins, hostAttribute: b.hostAttribute });
+      if (a && b) expect(a).toEqual({ appOrigin: b.appOrigin, scriptSrc: b.scriptSrc, scriptOrigin: b.scriptOrigin, pageImageOrigins: b.pageImageOrigins, hostAttribute: b.hostAttribute, styleFontOrigins: b.styleFontOrigins });
     }
   });
 });

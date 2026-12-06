@@ -8,15 +8,15 @@ import "server-only";
 // signing or script endpoint is ever used for the EU region.
 //
 // This table must equal the signing app's own table (signing-app/lib/embed-policy.ts, which builds
-// the CSP): a test pins the two together. An EU entry is added only after the exact script URL,
-// host attribute and image host are observed on a real EU test-mode run or stated in writing by
-// DocuSeal.
+// the CSP): a test pins the two together. An entry is added only after its exact origins are
+// stated in writing by DocuSeal or observed on a real test-mode run; a host with no entry is refused.
 export interface EmbedRegionConfig {
   appOrigin: string;
   scriptSrc: string;
   scriptOrigin: string;
   pageImageOrigins: readonly string[];
   hostAttribute: string | null;
+  styleFontOrigins: readonly string[];
 }
 
 export type EmbedRegionTable = Readonly<Record<string, EmbedRegionConfig | null>>;
@@ -29,9 +29,19 @@ export const EMBED_REGIONS: EmbedRegionTable = {
     scriptOrigin: "https://cdn.docuseal.com",
     pageImageOrigins: ["https://docuseal.s3.amazonaws.com"],
     hostAttribute: null,
+    styleFontOrigins: [],
   },
-  // NOT VERIFIED: refused until the origins above are known for this region.
-  "docuseal.eu": null,
+  // VENDOR-STATED in writing by DocuSeal on 2026-12-06 and matching the vendor's published CSP page;
+  // NOT yet observed on a real EU test-mode run (a required gate before live EU use). The eID Easy
+  // hosts the vendor lists are for eID signing only and are deliberately excluded.
+  "docuseal.eu": {
+    appOrigin: "https://docuseal.eu",
+    scriptSrc: "https://cdn.docuseal.eu/js/form.js",
+    scriptOrigin: "https://cdn.docuseal.eu",
+    pageImageOrigins: ["https://docuseal-eu.s3.eu-west-1.amazonaws.com"],
+    hostAttribute: "docuseal.eu",
+    styleFontOrigins: ["https://docuseal.eu"],
+  },
 };
 
 export function embedRegionFor(appHost: string, table: EmbedRegionTable = EMBED_REGIONS): EmbedRegionConfig | null {

@@ -5,10 +5,10 @@
 // REGIONS (EU compatibility, owner directive 2026-12-06): DocuSeal runs two separate systems,
 // docuseal.com (US) and docuseal.eu (Ireland). The region is chosen explicitly by this app's own
 // ESIGN_DOCUSEAL_REGION setting (lib/env.ts); nothing is derived from a descriptor, a request or a
-// default. A region with no VERIFIED policy yields `null`, and `null` means the app serves nothing
-// that talks to the provider: pages show "unavailable" and the CSP names no provider origin. An
-// origin enters a policy only after it has been observed on a real test-mode run for that region
-// (the method used for O7) or stated in writing by the vendor, never by assumption.
+// default. A region with no policy yields `null`, and `null` means the app serves nothing that
+// talks to the provider: pages show "unavailable" and the CSP names no provider origin. An origin
+// enters a policy only after it has been observed on a real test-mode run for that region (the
+// method used for O7) or stated in writing by the vendor, never by assumption.
 export type Region = "com" | "eu";
 export const REGIONS: readonly Region[] = ["com", "eu"];
 
@@ -22,6 +22,8 @@ export interface RegionPolicy {
   pageImageOrigins: readonly string[];
   /** Value for the component's `data-host` attribute where the region needs one, else null. */
   hostAttribute: string | null;
+  /** Further exact origins the vendor lists for styles and fonts (besides the script origin). */
+  styleFontOrigins: readonly string[];
 }
 
 /** Verified on the live US sandbox run (Phase 0 and O7, 2026-12-04). */
@@ -31,15 +33,30 @@ export const US_POLICY: RegionPolicy = {
   scriptOrigin: "https://cdn.docuseal.com",
   pageImageOrigins: ["https://docuseal.s3.amazonaws.com"],
   hostAttribute: null,
+  styleFontOrigins: [],
 };
 
 /**
- * `null` = NOT VERIFIED. The EU entry stays null until the vendor's written answers (or one real
- * EU test-mode run) give the exact script URL, host attribute and image host. Filling it in is a
- * code change that must update the Toolbox table in src/esign/docuseal/embed-regions.ts; a test
- * pins the two tables together.
+ * EU: VENDOR-STATED in writing by DocuSeal on 2026-12-06 (script URL, host attribute, hosts) and
+ * matching the vendor's published CSP page. NOT yet observed on a real EU test-mode run: that run
+ * is a required gate before any live EU use, and may trim these entries. Deliberately excluded:
+ * the eID Easy hosts the vendor lists for eID signing only (this app never uses eID).
  */
-export const REGION_POLICIES: Readonly<Record<Region, RegionPolicy | null>> = { com: US_POLICY, eu: null };
+export const EU_POLICY: RegionPolicy = {
+  appOrigin: "https://docuseal.eu",
+  scriptSrc: "https://cdn.docuseal.eu/js/form.js",
+  scriptOrigin: "https://cdn.docuseal.eu",
+  pageImageOrigins: ["https://docuseal-eu.s3.eu-west-1.amazonaws.com"],
+  hostAttribute: "docuseal.eu",
+  styleFontOrigins: ["https://docuseal.eu"],
+};
+
+/**
+ * `null` = NOT VERIFIED (fail closed). A region enters this table only with origins stated by the
+ * vendor in writing or observed on a real test-mode run. The Toolbox table
+ * (src/esign/docuseal/embed-regions.ts) must equal this one; a test pins the two together.
+ */
+export const REGION_POLICIES: Readonly<Record<Region, RegionPolicy | null>> = { com: US_POLICY, eu: EU_POLICY };
 
 export function parseRegion(value: string | undefined | null): Region | null {
   return value === "com" || value === "eu" ? value : null;
@@ -76,15 +93,16 @@ export function buildCsp(nonce: string, policy: RegionPolicy | null): string {
   const app = policy ? ` ${policy.appOrigin}` : "";
   const script = policy ? ` ${policy.scriptOrigin}` : "";
   const images = policy ? ` ${policy.pageImageOrigins.join(" ")}` : "";
+  const styleFont = policy ? script + policy.styleFontOrigins.map((o) => ` ${o}`).join("") : "";
   return [
     "default-src 'none'",
     // Nonce + strict-dynamic: Next's own scripts and the nonced vendor loader only; anything the
     // loader adds inherits trust (no 'unsafe-inline' for scripts on this origin).
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${script}`,
     // Inline styles: the vendor web component and the colour-token header. No script capability.
-    `style-src 'self' 'unsafe-inline'${script}`,
+    `style-src 'self' 'unsafe-inline'${styleFont}`,
     `img-src 'self' data: blob:${script}${app}${images}`,
-    `font-src 'self' data:${script}`,
+    `font-src 'self' data:${styleFont}`,
     `connect-src 'self'${script}${app}`,
     `frame-src ${policy ? policy.appOrigin : "'none'"}`,
     `form-action ${policy ? policy.appOrigin : "'none'"}`,
