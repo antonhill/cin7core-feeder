@@ -36,6 +36,7 @@ describe("EMBED_REGIONS", () => {
       const a = toolbox[host];
       const b = REGION_POLICIES[region];
       expect(a === null).toBe(b === null);
+      if (a && b) expect(Object.keys(a).sort()).toEqual(Object.keys(b).sort()); // a field added to only one table fails
       if (a && b) expect(a).toEqual({ appOrigin: b.appOrigin, scriptSrc: b.scriptSrc, scriptOrigin: b.scriptOrigin, pageImageOrigins: b.pageImageOrigins, hostAttribute: b.hostAttribute, styleFontOrigins: b.styleFontOrigins });
     }
   });
