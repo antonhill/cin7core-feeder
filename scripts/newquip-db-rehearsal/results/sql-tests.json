@@ -1,6 +1,6 @@
 {
- "total": 51,
- "passed": 49,
+ "total": 55,
+ "passed": 53,
  "failed": 2,
  "results": [
   {
@@ -13,7 +13,7 @@
   {
    "file": "0054_cin7_rate_limit.test.sql",
    "ok": true,
-   "ms": 3,
+   "ms": 2,
    "error": null,
    "passMessage": "ALL 0054 RATE-LIMIT ASSERTIONS PASSED"
   },
@@ -35,7 +35,7 @@
    "file": "0057_sync_locks.test.sql",
    "ok": false,
    "ms": 2,
-   "error": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-06 19:55:49.608+00",
+   "error": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-06 20:05:18.709+00",
    "passMessage": null
   },
   {
@@ -69,7 +69,7 @@
   {
    "file": "0063_box_label_queue.test.sql",
    "ok": true,
-   "ms": 5,
+   "ms": 4,
    "error": null,
    "passMessage": "ALL 0063 BOX-LABEL-QUEUE ASSERTIONS PASSED"
   },
@@ -81,9 +81,16 @@
    "passMessage": "ALL P5.2 BACKORDER-PO-LINKAGE ASSERTIONS PASSED"
   },
   {
+   "file": "0074_replace_purchase_detail.test.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null,
+   "passMessage": "ALL 0074 REPLACE_PURCHASE_DETAIL ASSERTIONS PASSED"
+  },
+  {
    "file": "0075_cin7_rate_limit_fingerprint_and_cooldown.test.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 1,
    "error": null,
    "passMessage": "ALL 0075 RATE-LIMIT ASSERTIONS PASSED"
   },
@@ -97,7 +104,7 @@
   {
    "file": "0078_fix_admin_only_settings_rls.test.sql",
    "ok": true,
-   "ms": 4,
+   "ms": 3,
    "error": null,
    "passMessage": "ALL 0078 RLS-FIX ASSERTIONS PASSED"
   },
@@ -132,35 +139,35 @@
   {
    "file": "0091_order_fulfillment_server_paging.test.sql",
    "ok": true,
-   "ms": 84,
+   "ms": 83,
    "error": null,
    "passMessage": null
   },
   {
    "file": "0092_warehouse_performance_scorecard.test.sql",
    "ok": true,
-   "ms": 8,
+   "ms": 11,
    "error": null,
    "passMessage": "ALL 0092 WAREHOUSE PERFORMANCE SCORECARD TESTS PASSED"
   },
   {
    "file": "0093_warehouse_performance_bottleneck_queues.test.sql",
    "ok": true,
-   "ms": 23,
+   "ms": 25,
    "error": null,
    "passMessage": "ALL 0093 WAREHOUSE PERFORMANCE BOTTLENECK QUEUE TESTS PASSED"
   },
   {
    "file": "0097_warehouse_queue_fulfilment_level_shipping.test.sql",
    "ok": true,
-   "ms": 33,
+   "ms": 36,
    "error": null,
    "passMessage": "ALL 0097 FULFILMENT-LEVEL SHIPPING QUEUE TESTS PASSED"
   },
   {
    "file": "0098_warehouse_queue_view_scan_consolidation.test.sql",
    "ok": true,
-   "ms": 19,
+   "ms": 21,
    "error": null,
    "passMessage": "ALL 0098 WAREHOUSE QUEUE VIEW CONSOLIDATION TESTS PASSED"
   },
@@ -174,7 +181,7 @@
   {
    "file": "0100_warehouse_closed_shipped_uninvoiced_control.test.sql",
    "ok": true,
-   "ms": 16,
+   "ms": 17,
    "error": null,
    "passMessage": "ALL 0100 CLOSED / SHIPPED BUT UNINVOICED TESTS PASSED"
   },
@@ -244,7 +251,7 @@
   {
    "file": "0110_newquip_commercial_approvals.test.sql",
    "ok": true,
-   "ms": 12,
+   "ms": 13,
    "error": null,
    "passMessage": null
   },
@@ -258,7 +265,7 @@
   {
    "file": "0112_d12_estimator_edit_after_signoff.test.sql",
    "ok": true,
-   "ms": 6,
+   "ms": 7,
    "error": null,
    "passMessage": null
   },
@@ -312,9 +319,16 @@
    "passMessage": null
   },
   {
+   "file": "0121_warehouse_performance_review_audit_and_reversal.test.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null,
+   "passMessage": "ALL 0121 WAREHOUSE PERFORMANCE AUDIT/REVERSAL TESTS PASSED"
+  },
+  {
    "file": "0122_newquip_database_level_rep_isolation.test.sql",
    "ok": true,
-   "ms": 22,
+   "ms": 23,
    "error": null,
    "passMessage": null
   },
@@ -324,6 +338,20 @@
    "ms": 7,
    "error": null,
    "passMessage": null
+  },
+  {
+   "file": "0124_purchase_receipt_key_includes_purchase.test.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null,
+   "passMessage": "ALL 0124 PURCHASE_RECEIPT_KEY ASSERTIONS PASSED"
+  },
+  {
+   "file": "0125_purchase_refresh_queue_and_guarded_replace.test.sql",
+   "ok": true,
+   "ms": 15,
+   "error": null,
+   "passMessage": "ALL 0125 PURCHASE_REFRESH_QUEUE / GUARDED_REPLACE ASSERTIONS PASSED"
   },
   {
    "file": "0126_newquip_apply_pricing_revision_contract.test.sql",
@@ -356,7 +384,7 @@
   {
    "file": "newquip_customer_lookup_schema.test.sql",
    "ok": true,
-   "ms": 17,
+   "ms": 18,
    "error": null,
    "passMessage": null
   }

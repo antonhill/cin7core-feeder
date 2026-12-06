@@ -4,30 +4,30 @@
   "0095"
  ],
  "pgVersion": "19.0",
- "startMs": 12,
- "shimMs": 760,
- "totalMs": 1081,
- "migrations": 125,
- "passed": 124,
+ "startMs": 63,
+ "shimMs": 2526,
+ "totalMs": 3822,
+ "migrations": 128,
+ "passed": 127,
  "failed": 1,
  "failures": [
   {
    "file": "0058_job_locks.sql",
    "ok": false,
-   "ms": 1,
+   "ms": 6,
    "error": "relation \"push_jobs\" does not exist"
   }
  ],
  "counts": {
-  "tables": 113,
+  "tables": 114,
   "views": 1,
   "materialized_views": 0,
-  "functions": 121,
-  "policies": 55,
-  "triggers": 64,
-  "indexes": 259,
+  "functions": 126,
+  "policies": 56,
+  "triggers": 65,
+  "indexes": 261,
   "types_enum": 14,
-  "rls_enabled_tables": 113
+  "rls_enabled_tables": 114
  },
  "names": {
   "tables": [
@@ -126,6 +126,7 @@
    "scorecard_definitions",
    "scorecard_metric_definitions",
    "scorecard_metric_results",
+   "scorecard_review_events",
    "scorecard_reviews",
    "scorecard_sections",
    "ship_by_change_notifications",
@@ -196,6 +197,7 @@
    "po_creation_claim",
    "prevent_finalised_result_mutation",
    "prevent_finalised_review_mutation",
+   "prevent_scorecard_review_event_mutation",
    "project_append_only_guard",
    "project_cin7_sale_creations_guard",
    "project_cin7_sale_links_creation_guard",
@@ -222,6 +224,7 @@
    "projects_closure_guard",
    "projects_guard",
    "projects_original_contract_guard",
+   "purchase_refresh_queue",
    "quote_creation_claim",
    "recompute_customer_hash",
    "recompute_product_hash",
@@ -230,6 +233,7 @@
    "record_ship_by_change_pending",
    "replace_product_availability",
    "replace_purchase_detail",
+   "replace_purchase_detail_guarded",
    "report_calendar_banner_counts",
    "report_inventory_movement",
    "report_inventory_movement_lines",
@@ -255,6 +259,8 @@
    "report_stock_health",
    "report_stocktake_staged_stock",
    "report_supplier_plan_location_demand",
+   "scorecard_finalise_review",
+   "scorecard_reverse_finalisation",
    "set_member_modules",
    "stock_transfer_creation_claim",
    "trg_child_touch",
@@ -314,6 +320,7 @@
    "scorecard_definitions.authenticated users read scorecard_definitions",
    "scorecard_metric_definitions.authenticated users read scorecard_metric_definitions",
    "scorecard_metric_results.org members read scorecard_metric_results",
+   "scorecard_review_events.org members read scorecard_review_events",
    "scorecard_reviews.org members read scorecard_reviews",
    "scorecard_sections.authenticated users read scorecard_sections",
    "ship_by_notification_reps.org admins manage ship_by_notification_reps",
@@ -386,6 +393,7 @@
    "projects.projects_guard_trg",
    "projects.projects_original_contract_guard_trg",
    "scorecard_metric_results.scorecard_metric_results_prevent_finalised_mutation",
+   "scorecard_review_events.scorecard_review_events_append_only",
    "scorecard_reviews.scorecard_reviews_prevent_finalised_mutation",
    "scorecard_sections.scorecard_section_weights_delete",
    "scorecard_sections.scorecard_section_weights_insert",
@@ -399,19 +407,19 @@
   {
    "file": "0001_canonical_schema.sql",
    "ok": true,
-   "ms": 21,
+   "ms": 29,
    "error": null
   },
   {
    "file": "0002_harden_function_search_paths.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 4,
    "error": null
   },
   {
    "file": "0003_production_bom_items_unique.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
@@ -441,7 +449,7 @@
   {
    "file": "0008_product_full_fields.sql",
    "ok": true,
-   "ms": 6,
+   "ms": 7,
    "error": null
   },
   {
@@ -471,19 +479,19 @@
   {
    "file": "0013_customers_suppliers.sql",
    "ok": true,
-   "ms": 5,
+   "ms": 21,
    "error": null
   },
   {
    "file": "0014_customer_supplier_sync.sql",
    "ok": true,
-   "ms": 4,
+   "ms": 6,
    "error": null
   },
   {
    "file": "0015_customer_supplier_contacts.sql",
    "ok": true,
-   "ms": 6,
+   "ms": 24,
    "error": null
   },
   {
@@ -501,13 +509,13 @@
   {
    "file": "0018_sales_reporting.sql",
    "ok": true,
-   "ms": 4,
+   "ms": 5,
    "error": null
   },
   {
    "file": "0019_sales_report_function.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 3,
    "error": null
   },
   {
@@ -525,7 +533,7 @@
   {
    "file": "0022_activity_log.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
@@ -537,19 +545,19 @@
   {
    "file": "0024_purchase_receipts.sql",
    "ok": true,
-   "ms": 3,
+   "ms": 4,
    "error": null
   },
   {
    "file": "0025_purchase_receipt_lines_key.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
    "file": "0026_assembly_builds.sql",
    "ok": true,
-   "ms": 3,
+   "ms": 4,
    "error": null
   },
   {
@@ -561,7 +569,7 @@
   {
    "file": "0028_custom_reports.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
@@ -597,13 +605,13 @@
   {
    "file": "0034_order_fulfillment_improvements.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 5,
    "error": null
   },
   {
    "file": "0035_backorder_eta.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 3,
    "error": null
   },
   {
@@ -639,25 +647,25 @@
   {
    "file": "0041_production_tracking.sql",
    "ok": true,
-   "ms": 3,
+   "ms": 4,
    "error": null
   },
   {
    "file": "0042_production_tracking_stage_detail.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 3,
    "error": null
   },
   {
    "file": "0043_production_tracking_planned_quantity.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
    "file": "0044_production_tracking_current_input_shortfall.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
@@ -675,7 +683,7 @@
   {
    "file": "0047_pull_jobs.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 6,
    "error": null
   },
   {
@@ -693,7 +701,7 @@
   {
    "file": "0050_supplier_plan_created_po_lines.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
@@ -705,19 +713,19 @@
   {
    "file": "0052_org_admin_rls.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
    "file": "0053_stocktake_staged_stock.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
    "file": "0054_cin7_rate_limit.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 3,
    "error": null
   },
   {
@@ -729,73 +737,73 @@
   {
    "file": "0056_stock_transfer_creation_claims.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 6,
    "error": null
   },
   {
    "file": "0057_sync_locks.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 7,
    "error": null
   },
   {
    "file": "0058_job_locks.sql",
    "ok": false,
-   "ms": 1,
+   "ms": 6,
    "error": "relation \"push_jobs\" does not exist"
   },
   {
    "file": "0059_sync_route_locks.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 5,
    "error": null
   },
   {
    "file": "0060_purchases_sync_state.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
    "file": "0061_fulfilment_view_start_date.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
    "file": "0062_ready_to_invoice.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
    "file": "0063_box_label_queue.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 6,
    "error": null
   },
   {
    "file": "0064_fix_report_order_fulfillment_lines_perf.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
    "file": "0065_picking_calendar.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 3,
    "error": null
   },
   {
    "file": "0066_ship_by_notifications.sql",
    "ok": true,
-   "ms": 5,
+   "ms": 14,
    "error": null
   },
   {
    "file": "0067_bom_alerts.sql",
    "ok": true,
-   "ms": 3,
+   "ms": 9,
    "error": null
   },
   {
@@ -813,13 +821,13 @@
   {
    "file": "0070_order_fulfillment_export_columns.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
    "file": "0071_box_label_snapshot_requalify.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 3,
    "error": null
   },
   {
@@ -831,7 +839,7 @@
   {
    "file": "0074_atomic_snapshot_replace.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
@@ -855,7 +863,7 @@
   {
    "file": "0078_fix_admin_only_settings_rls.sql",
    "ok": true,
-   "ms": 3,
+   "ms": 4,
    "error": null
   },
   {
@@ -873,31 +881,31 @@
   {
    "file": "0081_fulfilment_grain_invoicing.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 121,
    "error": null
   },
   {
    "file": "0082_order_fulfillment_date_scoping.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
    "file": "0083_fix_date_scoping_performance.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 3,
    "error": null
   },
   {
    "file": "0084_quotes.sql",
    "ok": true,
-   "ms": 5,
+   "ms": 7,
    "error": null
   },
   {
    "file": "0085_hide_quotes_module_by_default.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 1,
    "error": null
   },
   {
@@ -909,7 +917,7 @@
   {
    "file": "0087_fix_order_fulfillment_timeout.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
@@ -927,7 +935,7 @@
   {
    "file": "0090_calendar_ship_by_window.sql",
    "ok": true,
-   "ms": 1,
+   "ms": 2,
    "error": null
   },
   {
@@ -939,7 +947,7 @@
   {
    "file": "0092_warehouse_performance_scorecard.sql",
    "ok": true,
-   "ms": 11,
+   "ms": 12,
    "error": null
   },
   {
@@ -987,19 +995,19 @@
   {
    "file": "0101_newquip_projects.sql",
    "ok": true,
-   "ms": 16,
+   "ms": 19,
    "error": null
   },
   {
    "file": "0102_newquip_quotes_and_variations.sql",
    "ok": true,
-   "ms": 5,
+   "ms": 6,
    "error": null
   },
   {
    "file": "0103_project_opening_commitments.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 3,
    "error": null
   },
   {
@@ -1011,7 +1019,7 @@
   {
    "file": "0105_project_multi_sale_variation_billing.sql",
    "ok": true,
-   "ms": 10,
+   "ms": 21,
    "error": null
   },
   {
@@ -1023,13 +1031,13 @@
   {
    "file": "0107_project_delivery_allocation_and_milestones.sql",
    "ok": true,
-   "ms": 7,
+   "ms": 8,
    "error": null
   },
   {
    "file": "0108_project_cost_entries.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 3,
    "error": null
   },
   {
@@ -1041,7 +1049,7 @@
   {
    "file": "0110_newquip_commercial_approvals.sql",
    "ok": true,
-   "ms": 10,
+   "ms": 180,
    "error": null
   },
   {
@@ -1053,7 +1061,7 @@
   {
    "file": "0112_newquip_roles_and_staged_approvals.sql",
    "ok": true,
-   "ms": 7,
+   "ms": 8,
    "error": null
   },
   {
@@ -1071,7 +1079,7 @@
   {
    "file": "0115_newquip_customer_quotation_delivery.sql",
    "ok": true,
-   "ms": 12,
+   "ms": 23,
    "error": null
   },
   {
@@ -1083,19 +1091,25 @@
   {
    "file": "0117_newquip_customer_response_portal.sql",
    "ok": true,
-   "ms": 12,
+   "ms": 15,
    "error": null
   },
   {
    "file": "0120_project_partial_claim_lines.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0121_warehouse_performance_review_audit_and_reversal.sql",
+   "ok": true,
+   "ms": 4,
    "error": null
   },
   {
    "file": "0122_newquip_database_level_rep_isolation.sql",
    "ok": true,
-   "ms": 10,
+   "ms": 11,
    "error": null
   },
   {
@@ -1105,15 +1119,27 @@
    "error": null
   },
   {
+   "file": "0124_purchase_receipt_key_includes_purchase.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null
+  },
+  {
+   "file": "0125_purchase_refresh_queue_and_guarded_replace.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
    "file": "0126_newquip_pricing_revisions.sql",
    "ok": true,
-   "ms": 4,
+   "ms": 11,
    "error": null
   },
   {
    "file": "0127_toolbox_cost_confidentiality.sql",
    "ok": true,
-   "ms": 4,
+   "ms": 12,
    "error": null
   },
   {
@@ -1125,25 +1151,25 @@
   {
    "file": "0129_org_member_module_access_audit.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 7,
    "error": null
   },
   {
    "file": "0130_newquip_approved_quote_billing_address_refresh.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 2,
    "error": null
   },
   {
    "file": "00461_reconstruct_push_jobs.sql",
    "ok": true,
-   "ms": 2,
+   "ms": 4,
    "error": null
   },
   {
    "file": "00521_reorder_report_net_on_order.sql",
    "ok": true,
-   "ms": 0,
+   "ms": 2,
    "error": null
   }
  ]

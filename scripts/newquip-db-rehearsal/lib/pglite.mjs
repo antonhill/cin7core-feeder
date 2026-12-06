@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 
 export const HERE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const REPO = resolve(HERE, '..', '..')
@@ -21,9 +22,31 @@ export async function newDb(opts = {}) {
   return new PGlite(opts)
 }
 
+/**
+ * The stack under rehearsal (PR #302 stack + 0130) and origin/main DIVERGED: main has 0121/0124/0125 (and tests) that the stack lacks, the stack has 0107-0130 NewQuip
+ * migrations that main lacks. Production has applied both. To rehearse the schema production actually has, files that exist only on EXTRA_REF are replayed too
+ * (read with `git show`, never checked out). Set REHEARSAL_EXTRA_REF=none to replay the working tree only.
+ */
+export const EXTRA_REF = process.env.REHEARSAL_EXTRA_REF === 'none' ? null : (process.env.REHEARSAL_EXTRA_REF || 'origin/main')
+const git = args => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+export function extraFiles(subdir, suffix) {
+  if (!EXTRA_REF) return new Map()
+  const local = new Set(readdirSync(join(REPO, subdir)))
+  const m = new Map()
+  for (const f of git(['ls-tree', '--name-only', EXTRA_REF, subdir + '/']).split('\n').filter(Boolean).map(x => x.split('/').pop())) {
+    if (f.endsWith(suffix) && !local.has(f)) m.set(f, () => git(['show', `${EXTRA_REF}:${subdir}/${f}`]))
+  }
+  return m
+}
+export function readMigration(f) {
+  const p = join(REPO, 'supabase/migrations', f)
+  try { return readFileSync(p, 'utf8') } catch { return extraFiles('supabase/migrations', '.sql').get(f)() }
+}
+
 /** Migration files in either 'bytewise' (what `sort`/Go Glob/the Supabase CLI produce) or 'numeric' (intended) order. */
 export function listMigrations({ order = 'bytewise', exclude = [], dir = join(REPO, 'supabase/migrations') } = {}) {
   let files = readdirSync(dir).filter(f => f.endsWith('.sql'))
+  for (const f of extraFiles('supabase/migrations', '.sql').keys()) files.push(f)
   if (order === 'bytewise') files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   else {
     // numeric: compare the leading digit run as a decimal string padded to 5, so 00461 -> 461 sorts after 0046 -> 46
@@ -43,7 +66,7 @@ export async function bootstrap(db, { order = 'bytewise', exclude = ['0095'], lo
   const shimMs = performance.now() - t0
   const results = []
   for (const f of listMigrations({ order, exclude })) {
-    const sql = readFileSync(join(REPO, 'supabase/migrations', f), 'utf8')
+    const sql = readMigration(f)
     const t = performance.now()
     let ok = true, error = null
     try { await db.exec(sql) } catch (e) { ok = false; error = String(e.message || e).slice(0, 600); try { await db.exec('rollback') } catch {} }

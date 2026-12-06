@@ -4,7 +4,8 @@
 // Usage: PGLITE_DIR=... node scripts/newquip-db-rehearsal/run-sql-tests.mjs [--only substring] [--out file.json]
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { newDb, bootstrap, REPO, HERE } from './lib/pglite.mjs'
+import { execFileSync } from 'node:child_process'
+import { newDb, bootstrap, REPO, HERE, extraFiles, EXTRA_REF } from './lib/pglite.mjs'
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > -1 ? process.argv[i + 1] : d }
 const only = arg('--only', '')
@@ -18,10 +19,24 @@ const boot = await bootstrap(db, { order: 'bytewise', exclude: ['0095'] })
 if (boot.results.some(r => !r.ok)) { console.error('bootstrap failed; aborting'); process.exit(2) }
 
 const dir = join(REPO, 'supabase/tests')
-const files = readdirSync(dir).filter(f => f.endsWith('.test.sql') && f.includes(only)).sort((a, b) => (a < b ? -1 : 1))
+const extraTests = extraFiles('supabase/tests', '.test.sql')
+// A test the stack never touched but main updated (e.g. 0092's test after main's 0121) must be taken from main: the stack's copy is simply stale, and would fail against the
+// combined schema for a reason unrelated to the stack. Detected by blob id: stack copy == merge-base copy AND main copy differs.
+const g = a => { try { return execFileSync('git', a, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return null } }
+const usedMain = []
+if (EXTRA_REF) {
+  const base = g(['merge-base', 'HEAD', EXTRA_REF])
+  for (const f of readdirSync(join(REPO, 'supabase/tests'))) {
+    if (!f.endsWith('.test.sql')) continue
+    const rel = 'supabase/tests/' + f, mainBlob = g(['rev-parse', `${EXTRA_REF}:${rel}`]), baseBlob = base && g(['rev-parse', `${base}:${rel}`]), headBlob = g(['rev-parse', `HEAD:${rel}`])
+    if (mainBlob && baseBlob && headBlob === baseBlob && mainBlob !== baseBlob) { extraTests.set(f, () => g(['show', `${EXTRA_REF}:${rel}`])); usedMain.push(f) }
+  }
+}
+if (usedMain.length) console.log('using origin/main version of unmodified-by-stack tests:', usedMain.join(', '))
+const files = [...new Set([...readdirSync(dir), ...extraTests.keys()])].filter(f => f.endsWith('.test.sql') && f.includes(only)).sort((a, b) => (a < b ? -1 : 1))
 const results = []
 for (const f of files) {
-  let sql = readFileSync(join(dir, f), 'utf8')
+  let sql = extraTests.has(f) ? extraTests.get(f)() : readFileSync(join(dir, f), 'utf8')
   if (tickPatch && /^005[789]_/.test(f)) {
     sql = sql.replace(/^(\s*)(select \* into r1 from try_acquire_sync(?:_route)?_lock\([^;]*, 0\);)/gm, '$1perform pg_sleep(0.02);\n$1$2')
              .replace(/^(\s*)(update push_jobs set locked_at = clock_timestamp\(\)\s+where id = job and \(locked_at is null or locked_at < clock_timestamp\(\) - make_interval\(secs => 0\)\);)/gm, '$1perform pg_sleep(0.02);\n$1$2')
