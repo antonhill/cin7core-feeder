@@ -293,12 +293,16 @@ export async function middleware(request: NextRequest) {
   // membership instead — confusing either way. You can't have two accounts
   // in one session; sign out first to genuinely start a second trial.
   //
+  // /signup's own Server Action (createSelfServeOrgAction) POSTs back to /signup immediately AFTER verifyOtp has signed the new user in; redirecting that
+  // POST to / meant the organisation was never created and the page hung on "Verifying…" (seen live on the e-sign sandbox Preview, 2026-12-04). Exempt exactly
+  // that: a Server Action POST (Next's `next-action` header) to /signup. Every other signed-in request to /login, /signup or the NewQuip sign-in is still handled as before.
+  const isSignupAction = request.method === "POST" && request.nextUrl.pathname === "/signup" && request.headers.has("next-action");
   // getClaims() above only proves the access-token JWT is correctly signed and unexpired; it cannot see a session the Auth server has since REVOKED (a global sign-out
   // from another browser, a password reset, an admin revoke). For these two public pages we therefore confirm the session with the Auth server before bouncing: with
   // a revoked session the JWT still verifies for up to its lifetime, so trusting it alone sent the user from /login to a home page that (rightly) saw no user and
   // showed the marketing page, leaving no way to reach the form. This is a redirect-convenience check on public pages, not an authorisation gate (protected routes
   // are unchanged), and any failure to confirm (revoked, error, rate limit) simply shows the form.
-  if (userId && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup") || request.nextUrl.pathname === NEWQUIP_LOGIN_PATH)) {
+  if (userId && !isSignupAction && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup") || request.nextUrl.pathname === NEWQUIP_LOGIN_PATH)) {
     let confirmed = false;
     try {
       const { data, error } = await supabase.auth.getUser();

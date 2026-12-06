@@ -400,3 +400,24 @@ describe("NewQuip-only member with an individual Toolbox grant", () => {
     expect(redirectTo(await middleware(req("/quotes")), "/")).toBe(false);
   });
 });
+
+describe("signed-in users on /signup and /login", () => {
+  it("redirects a signed-in page visit to /signup or /login home", async () => {
+    expect(redirectTo(await middleware(new NextRequest("https://app.example.com/signup")), "/")).toBe(true);
+    expect(redirectTo(await middleware(new NextRequest("https://app.example.com/login")), "/")).toBe(true);
+  });
+
+  it("lets /signup's own Server Action POST through right after sign-in (no org yet)", async () => {
+    cfg.memberships = [];
+    const req = new NextRequest("https://app.example.com/signup", { method: "POST", headers: { "next-action": "abc123", "content-type": "text/plain;charset=UTF-8" }, body: "[]" });
+    const res = await middleware(req);
+    expect(res.status >= 300 && res.status < 400).toBe(false);
+  });
+
+  it("still redirects other signed-in POSTs to /login or /signup", async () => {
+    const plain = new NextRequest("https://app.example.com/signup", { method: "POST", body: "x" });
+    expect(redirectTo(await middleware(plain), "/")).toBe(true);
+    const loginAction = new NextRequest("https://app.example.com/login", { method: "POST", headers: { "next-action": "abc123" }, body: "[]" });
+    expect(redirectTo(await middleware(loginAction), "/")).toBe(true);
+  });
+});

@@ -16,7 +16,8 @@ const snapRow = (draft: ReturnType<typeof readyDraft>, revision: number, seq: nu
 /** A db whose every select records its filters; rows are returned only when org and quote match. */
 function dbOf(rows: ReturnType<typeof snapRow>[], orgOk = "org-1", quoteOk = "q-1") {
   const seen: Array<[string, unknown]> = [];
-  const chain: any = { select: () => chain, eq: (k: string, v: unknown) => { seen.push([k, v]); return chain; }, order: () => chain, then: (res: any) => { const org = seen.find(([k]) => k === "org_id")?.[1]; const q = seen.find(([k]) => k === "quote_id")?.[1]; return Promise.resolve({ data: org === orgOk && q === quoteOk ? rows : [], error: null }).then(res); } };
+  type Chain = { select: () => Chain; eq: (k: string, v: unknown) => Chain; order: () => Chain; then: (res: (v: { data: unknown; error: null }) => unknown) => Promise<unknown> };
+  const chain: Chain = { select: () => chain, eq: (k: string, v: unknown) => { seen.push([k, v]); return chain; }, order: () => chain, then: (res) => { const org = seen.find(([k]) => k === "org_id")?.[1]; const q = seen.find(([k]) => k === "quote_id")?.[1]; return Promise.resolve({ data: org === orgOk && q === quoteOk ? rows : [], error: null }).then(res); } };
   return { db: { from: () => chain } as never, seen };
 }
 const quote = (draft: ReturnType<typeof readyDraft>, over: Record<string, unknown> = {}) => ({ id: "q-1", org_id: "org-1", state: "REP_DRAFT", revision: 2, draft, draft_hash: "h", quote_ref: "NQ-Q-1", ...over }) as never;

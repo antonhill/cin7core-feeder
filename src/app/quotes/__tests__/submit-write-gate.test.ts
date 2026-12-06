@@ -23,7 +23,7 @@ describe("Toolbox Quotes submit honours the NewQuip Cin7 write switch (NewQuip o
     vi.mocked(requireModuleWrite).mockResolvedValue({ userId: "u", orgId: NEWQUIP_POC_ORG_IDS[0], email: "s@newquip.co.za" });
     const r = await submitQuoteAction("q1");
     expect(r.ok).toBe(false);
-    expect(r.ok === false && r.error).toMatch(/Cin7 writes are switched off/);
+    expect(r.ok === false && r.error).toMatch(/not enabled for this organization yet|Cin7 writes are switched off/);
     expect(createSaleQuote).not.toHaveBeenCalled();
     expect(createServiceRoleClient).not.toHaveBeenCalled();
   });
