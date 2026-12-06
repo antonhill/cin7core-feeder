@@ -40,7 +40,7 @@ export const EXCLUDED = { // table -> reason
   sync_route_attempts: 'runtime telemetry', cin7_rate_limits: 'runtime token buckets, no org_id', billing_checkout_tokens: 'Toolbox billing, not used by NewQuip',
   import_batches: 'Toolbox import tooling', import_rows: 'child of import_batches', super_admins: 'platform-level (cross-org) privilege list; re-grant deliberately in the new project',
   organization_scorecards: 'LBL warehouse scorecard assignment (other customer)', scorecard_actions: 'LBL warehouse scorecards', scorecard_definitions: 'platform scorecard definitions (seeded by migrations)',
-  scorecard_metric_definitions: 'seeded definitions', scorecard_metric_results: 'LBL warehouse scorecards', scorecard_reviews: 'LBL warehouse scorecards', scorecard_sections: 'seeded definitions',
+  scorecard_metric_definitions: 'seeded definitions', scorecard_metric_results: 'LBL warehouse scorecards', scorecard_reviews: 'LBL warehouse scorecards', scorecard_review_events: 'LBL warehouse scorecards (0121 audit; surfaced by the unclassified-table guard)', scorecard_sections: 'seeded definitions',
 }
 export const TIERS = { core: CORE, reference: REFERENCE, ops: OPS, cache_small: CACHE_SMALL, cache_large: CACHE_LARGE }
 

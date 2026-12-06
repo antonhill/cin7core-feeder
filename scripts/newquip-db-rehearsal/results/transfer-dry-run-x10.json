@@ -18,22 +18,85 @@
    }
   },
   "auth precondition blocks copy when users missing": {
-   "ok": false,
-   "detail": "unclassified public tables (update manifest.mjs): scorecard_review_events"
+   "ok": true,
+   "detail": "auth precondition failed: 5 of 5 org members missing from target auth.users"
   },
   "tampered row is caught by checksum and rolled back": {
-   "ok": false,
-   "detail": "unclassified public tables (update manifest.mjs): scorecard_review_events"
+   "ok": true,
+   "detail": "verification failed: approval_requests: source 880/4d08fed909e7d2cf2a6af7e238c7ab69 vs target 880/2e40d5f06616"
   },
   "unknown org refused": {
-   "ok": false,
-   "detail": "unclassified public tables (update manifest.mjs): scorecard_review_events"
+   "ok": true,
+   "detail": "organisation not found in source"
+  },
+  "copy committed with all checksums matching": {
+   "ok": true,
+   "detail": {
+    "tables": 66,
+    "rows": 4327
+   }
+  },
+  "no FK orphans in target": {
+   "ok": true,
+   "detail": []
+  },
+  "LEAK TEST: no org B rows in any org-scoped table": {
+   "ok": true,
+   "detail": "102 org-scoped tables scanned"
+  },
+  "LEAK TEST: org B id/canary text in NO table (text scan of every row)": {
+   "ok": true,
+   "detail": []
+  },
+  "LEAK TEST: only org A in organizations/org_members; no org-B-only auth users": {
+   "ok": true,
+   "detail": {
+    "extraAuthUsers": 0
+   }
+  },
+  "shared user (member of A and B) copied exactly once, B membership NOT copied": {
+   "ok": true
+  },
+  "credential columns copied byte-identical as opaque ciphertext": {
+   "ok": true
+  },
+  "immutability trigger still enforced in target after copy (approval_events append-only)": {
+   "ok": true
+  },
+  "session_replication_role back to origin": {
+   "ok": true
+  },
+  "cache_large / excluded tables stay empty (re-sync / not migrated)": {
+   "ok": true,
+   "detail": {
+    "sales": 0,
+    "purchases": 0,
+    "products": 1,
+    "push_jobs": 0,
+    "scorecard_reviews": 0
+   }
+  },
+  "second run into populated target refused": {
+   "ok": true,
+   "detail": "target is not empty: activity_log has 1 rows"
+  },
+  "unclassified new table blocks the copy": {
+   "ok": true,
+   "detail": "unclassified public tables (update manifest.mjs): zz_new_table"
+  },
+  "default tiers copy committed; customers cache NOT copied (re-sync path)": {
+   "ok": true,
+   "detail": {
+    "rows": 3794,
+    "totalMs": 250
+   }
   }
  },
  "timings": {
-  "bootstrapSourceMs": 1177,
-  "bootstrapTargetMs": 796,
-  "seedSourceMs": 530
+  "bootstrapSourceMs": 1205,
+  "bootstrapTargetMs": 822,
+  "seedSourceMs": 539,
+  "copyOrgTotalMs": 302
  },
  "seed": {
   "hand": {
@@ -71,5 +134,568 @@
   "orgA": 4363,
   "orgB": 261
  },
- "fatal": "unclassified public tables (update manifest.mjs): scorecard_review_events"
+ "copy": {
+  "committed": true,
+  "tables": 66,
+  "totalRows": 4327,
+  "timings": {
+   "preflightMs": 28,
+   "copyMs": 154,
+   "verifyMs": 106,
+   "totalMs": 302
+  },
+  "cycles": [
+   "projects>project_variations>projects"
+  ],
+  "perTable": [
+   {
+    "table": "organizations",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "cin7_instances",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "activity_log",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "approval_requests",
+    "rows": 880,
+    "ms": 41,
+    "srcRows": 880,
+    "tgtRows": 880,
+    "checksum": "match"
+   },
+   {
+    "table": "approval_events",
+    "rows": 1700,
+    "ms": 41,
+    "srcRows": 1700,
+    "tgtRows": 1700,
+    "checksum": "match"
+   },
+   {
+    "table": "project_variations",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "quotes",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "projects",
+    "rows": 200,
+    "ms": 6,
+    "srcRows": 200,
+    "tgtRows": 200,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_quotes",
+    "rows": 200,
+    "ms": 6,
+    "srcRows": 200,
+    "tgtRows": 200,
+    "checksum": "match"
+   },
+   {
+    "table": "approval_notifications",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "approval_policies",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "approval_policy_events",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "approval_settings",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "categories",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "category_instances",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "customer_addresses",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "customer_contacts",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "customers",
+    "rows": 520,
+    "ms": 20,
+    "srcRows": 520,
+    "tgtRows": 520,
+    "checksum": "match"
+   },
+   {
+    "table": "customer_sync_state",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_company_profiles",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_fx_rates",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_indicative_price_snapshots",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_package_mappings",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_pricing_revisions",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_project_templates",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_project_template_versions",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_quote_customers",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_quote_documents",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_quote_sends",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_response_links",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_quote_responses",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_response_evidence",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "newquip_response_reviews",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "org_functional_role_events",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "org_functional_roles",
+    "rows": 8,
+    "ms": 0,
+    "srcRows": 8,
+    "tgtRows": 8,
+    "checksum": "match"
+   },
+   {
+    "table": "org_member_module_audit",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "org_members",
+    "rows": 5,
+    "ms": 0,
+    "srcRows": 5,
+    "tgtRows": 5,
+    "checksum": "match"
+   },
+   {
+    "table": "po_creation_claims",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "uoms",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "products",
+    "rows": 1,
+    "ms": 1,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "price_tiers",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_claims",
+    "rows": 170,
+    "ms": 6,
+    "srcRows": 170,
+    "tgtRows": 170,
+    "checksum": "match"
+   },
+   {
+    "table": "project_cin7_links",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_cin7_sale_creations",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_cin7_sale_links",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_claim_cin7_postings",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "project_stages",
+    "rows": 600,
+    "ms": 12,
+    "srcRows": 600,
+    "tgtRows": 600,
+    "checksum": "match"
+   },
+   {
+    "table": "project_claim_lines",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "project_cost_entries",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_deliveries",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_delivery_allocations",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_delivery_events",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_milestone_confirmations",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_opening_commitments",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_progress_events",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_stage_allocations",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "project_variation_schedule_amendments",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "project_variation_stages",
+    "rows": 0,
+    "ms": 0,
+    "srcRows": 0,
+    "tgtRows": 0,
+    "checksum": "match"
+   },
+   {
+    "table": "quote_creation_claims",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "quote_lines",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "stock_transfer_creation_claims",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "supplier_addresses",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "supplier_contacts",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "suppliers",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "supplier_sync_state",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   },
+   {
+    "table": "sync_state",
+    "rows": 1,
+    "ms": 0,
+    "srcRows": 1,
+    "tgtRows": 1,
+    "checksum": "match"
+   }
+  ]
+ },
+ "leak": {
+  "orgScopedTablesChecked": 102,
+  "foreignOrgRows": [],
+  "canaryHits": [],
+  "orgRows": 1,
+  "orgMembersOk": true,
+  "authUsersOk": true,
+  "extraAuthUsers": 0,
+  "clean": true
+ },
+ "copyDefaultTiers": {
+  "totalRows": 3794,
+  "timings": {
+   "preflightMs": 32,
+   "copyMs": 120,
+   "verifyMs": 86,
+   "totalMs": 250
+  }
+ },
+ "allPassed": true
 }
