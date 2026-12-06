@@ -260,8 +260,65 @@ export interface Cin7SaleAttachment {
   DownloadUrl?: string;
 }
 
+/**
+ * One Quote line, as `GET /sale` returns it. Verified read-only against the Spark Demo instance
+ * on 2026-12-02/03 (e-sign Phase 0: 300 sales scanned, 18 read in detail; see the e-sign design
+ * record §3.3). `Discount` is a percentage. `AverageCost` is internal cost data: it is modelled
+ * here only so it can be named and dropped (src/esign/quote/normalize.ts never copies it).
+ */
+export interface Cin7SaleQuoteLine {
+  ProductID?: string;
+  SKU?: string;
+  Name?: string;
+  Quantity?: number;
+  Price?: number;
+  Discount?: number;
+  Tax?: number;
+  TaxRule?: string;
+  Total?: number;
+  AverageCost?: number;
+}
+
+/** An Additional Charge on the Quote (no product): same arithmetic as a line, Description instead of SKU. */
+export interface Cin7SaleQuoteCharge {
+  Description?: string;
+  Quantity?: number;
+  Price?: number;
+  Discount?: number;
+  Tax?: number;
+  TaxRule?: string;
+  Total?: number;
+}
+
+/**
+ * The sale's Quote stage. `Status` is the QUOTE's own status (e.g. AUTHORISED) and is independent
+ * of the sale-level `Status`: Phase 0 saw sales already ORDERED/INVOICED/CREDITED whose
+ * `Quote.Status` still read AUTHORISED, so callers must check both.
+ */
+export interface Cin7SaleQuote {
+  Status?: string;
+  Memo?: string | null;
+  Lines?: Cin7SaleQuoteLine[];
+  AdditionalCharges?: Cin7SaleQuoteCharge[];
+  TotalBeforeTax?: number;
+  Tax?: number;
+  Total?: number;
+  Prepayments?: unknown[];
+}
+
 export interface Cin7SaleDetail {
   ID: string;
+  /** Sale-level status (e.g. ESTIMATING on a fresh quote, ORDERED, BACKORDERED, PACKED, INVOICED). Distinct from Quote.Status. */
+  Status?: string;
+  CustomerID?: string;
+  Terms?: string | null;
+  /** "Exclusive" or "Inclusive" on read (the write side takes a boolean TaxInclusive instead; see updateSaleShipBy). */
+  TaxCalculation?: string;
+  CustomerCurrency?: string;
+  CurrencyRate?: number;
+  /** Changes on non-commercial events too, so it is NOT a quote revision. */
+  LastModifiedOn?: string | null;
+  Quote?: Cin7SaleQuote;
   /** "Default location to pick stock from" — the only place Location is exposed; /saleList only has a Location GUID (OrderLocationID). */
   Location?: string;
   /**
