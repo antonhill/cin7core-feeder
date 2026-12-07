@@ -1,12 +1,13 @@
 -- NEWQUIP UAT BOOTSTRAP: POST-FLIGHT (READ-ONLY). Target: bsjxshhpsvdecwtevrer ONLY. Run after the last migration.
 -- Expected values come from scripts/newquip-uat-bootstrap/expected-inventory.json (PGlite replay of the same manifest) and manifest.json.
 
--- V1 ledger vs manifest (expect 135 rows; versions 0001..0140 with the manifest gaps; NO 0095; 0134..0140 each exactly once)
+-- V1 ledger vs manifest, compared BY NAME AND APPLY ORDER ONLY. apply_migration records its OWN timestamp as the ledger version, so versions are
+-- NOT compared (they will not equal 0001..0140). Expect 135 rows; 0095 absent by name; names of 0134..0140 present exactly once.
 select count(*) as applied from supabase_migrations.schema_migrations;
-select version, name from supabase_migrations.schema_migrations where version in ('0095','0131','0132','0133') ;           -- expect 0 rows
-select version, count(*) from supabase_migrations.schema_migrations where version in ('0134','0135','0136','0137','0138','0139','0140') group by 1 order by 1;  -- expect 7 rows, each 1
-select string_agg(version || E'\t' || name, E'\n' order by (version || '_' || name) collate "C") as ledger_in_bytewise_order from supabase_migrations.schema_migrations;
--- feed ledger_in_bytewise_order to: node scripts/newquip-uat-bootstrap/verify-ledger.mjs <file>   (compares version+name+order with manifest.json)
+select version, name from supabase_migrations.schema_migrations where name like '%lbl_warehouse_performance_scorecard%';   -- expect 0 rows (0095 excluded)
+select name, count(*) from supabase_migrations.schema_migrations where name in ('revoke_anon_execute_org_membership_functions','newquip_builder_catalogue','newquip_builder_rules','newquip_quote_templates','newquip_builder_revision_counter','newquip_builder_review_hardening','newquip_builder_publish_integrity') group by 1 order by 1;  -- expect 7 rows, each 1
+select string_agg(version || E'\t' || name, E'\n' order by (version || '_' || name) collate "C") as ledger_in_apply_order from supabase_migrations.schema_migrations;
+-- feed ledger_in_apply_order to: node scripts/newquip-uat-bootstrap/verify-ledger.mjs <file>   (compares NAME + order with manifest.json; versions ignored)
 
 -- V2 object counts (public schema). Expected from PGlite replay: tables 121, views 1, matviews 0, functions 137, policies 56, triggers 78, indexes 278, enums 14, rls_enabled_tables 121
 select
@@ -53,5 +54,16 @@ select p.proname, r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronam
 where n.nspname='public' and p.proname ~ '^newquip_(builder_|products_|rule_sets_|quote_template|quotes_template_pin)'
   and has_function_privilege(r.rolname, p.oid, 'execute');
 
--- V8 still empty of data (expect 0,0,0): schema only
-select (select count(*) from auth.users) as auth_users, (select count(*) from storage.objects) as storage_objects, (select count(*) from public.newquip_quotes) as newquip_quotes;
+-- V8 SCHEMA ONLY, NO DATA. (a) row-count sweep over ALL public tables: expect 0 rows returned (any table with rows is listed)
+select t.table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', t.table_name), false, true, '')))[1]::text::int as n
+from information_schema.tables t where t.table_schema = 'public' and t.table_type = 'BASE TABLE'
+and (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', t.table_name), false, true, '')))[1]::text::int > 0 order by 1;
+-- (b) auth and storage: expect auth_users 0, storage_objects 0, storage_buckets exactly 2
+select (select count(*) from auth.users) as auth_users, (select count(*) from storage.objects) as storage_objects, (select count(*) from storage.buckets) as storage_buckets;
+-- (c) buckets: expect exactly org-logos (public=true) and newquip-quote-documents (public=false)
+select id, public from storage.buckets order by id;
+
+-- V9 function-definition fidelity (byte-fidelity of what was applied). Save the JSON object as live-fndefs.json and run:
+--    node scripts/newquip-uat-bootstrap/compare-fndefs.mjs live-fndefs.json     (against expected-fndefs.json from the PGlite replay of the same files)
+select json_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) order by p.oid::regprocedure::text)
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind in ('f','p');

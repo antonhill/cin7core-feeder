@@ -30,6 +30,12 @@ const digest = sha(present.map((e) => `${e.version}\t${e.name}\t${e.sha256}\n`).
 const nums = versions.filter((v) => v.length === 4).map(Number).sort((a, b) => a - b);
 const gaps = [];
 for (let n = nums[0]; n <= nums[nums.length - 1]; n++) if (!nums.includes(n)) gaps.push(String(n).padStart(4, "0"));
+const BATCH = 10; // executor applies 10 migrations per batch and runs the identity + ledger checks before EACH batch
+const batches = [];
+for (let i = 0; i < present.length; i += BATCH) {
+  const chunk = present.slice(i, i + BATCH);
+  batches.push({ batch: batches.length + 1, files: chunk.map((e) => e.file), expectedCountBefore: i, expectedLastNameBefore: i === 0 ? null : present[i - 1].name, expectedCountAfter: i + chunk.length, expectedLastNameAfter: chunk[chunk.length - 1].name });
+}
 const must = ["0134", "0135", "0136", "0137", "0138", "0139", "0140"];
 const out = {
   purpose: "Schema-and-functions-only bootstrap of Supabase test project bsjxshhpsvdecwtevrer (NEVER production pnzwjqjovxxdikxtfngq)",
@@ -43,6 +49,8 @@ const out = {
   versionGaps: { missingNumbers: gaps, note: "0073, 0118, 0119 have no file in this repo (owner states 0118/0119 do not exist); 0131-0133 are reserved for e-sign and are intentionally absent from this stack" },
   requiredPresentExactlyOnce: Object.fromEntries(must.map((v) => [v, present.filter((e) => e.version === v).length])),
   digestSha256: digest,
+  batchSize: BATCH,
+  batches,
   migrations: present,
 };
 for (const [v, c] of Object.entries(out.requiredPresentExactlyOnce)) if (c !== 1) throw new Error(`migration ${v} appears ${c} times`);

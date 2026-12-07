@@ -28,7 +28,7 @@ select to_regclass('supabase_migrations.schema_migrations') as ledger_table;
 select (select count(*) from auth.users) as auth_users, (select count(*) from storage.objects) as storage_objects, (select count(*) from storage.buckets) as storage_buckets;
 
 -- P6 NOT PRODUCTION markers: production-only objects must not exist (expect all NULL)
-select to_regclass('public.cin7_instances') as cin7_instances, to_regclass('public.organisations') as organisations,
+select to_regclass('public.cin7_instances') as cin7_instances, to_regclass('public.organizations') as organizations,
        to_regclass('public.newquip_quotes') as newquip_quotes, to_regclass('public.org_members') as org_members;
 
 -- P7 baseline platform roles exist (informational: anon, authenticated, service_role, postgres must all be present)
