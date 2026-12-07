@@ -39,3 +39,37 @@ Exact figures could NOT be confirmed with the tools available in this session. T
 
 ## 6. Interim controls for the current deployment
 No staff invited. Owner reads the write flag in the dashboard and removes it or sets it to anything other than "true". Confirm the Cin7 company identity. Consider password-protecting the deployment.
+
+## 7. Update 2026-12-07 (C2): boolean-only flag verification, Cin7 identity, verified cost
+
+Owner authorised boolean-only checks. No credential or secret value was printed, stored or returned. The comparison ran in a scratch directory outside the repository; the pulled env file was deleted immediately.
+
+### 7.1 Flags on `newquip-uat` (Production target), boolean-only
+| Variable | Result |
+|---|---|
+| `NEWQUIP_CIN7_WRITES_ENABLED` | Present, **not equal to exactly "true"** (so `cin7WritesEnabled` is false; Cin7 writes are closed on this deployment). Value not shown. |
+| `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED` | Absent (default off) |
+| `NEWQUIP_PRODUCTION_EMAIL_ENABLED` | Absent (production email off; restricted allowlist mode because `CIN7_CREDENTIAL_STORE=uat`) |
+| `CIN7_CREDENTIAL_STORE` | "uat" (plain config) |
+
+Limits: this is a point-in-time check of the Production target of the Vercel project; the Preview target had no NewQuip flags. A later settings change or redeploy invalidates it. Preview deployments and the other Vercel projects were not checked.
+Recommendation: keep this as a recorded observation, and have the owner optionally set the variable to an explicit `false` so the closed state is not an accident of an unusual value.
+
+### 7.2 Which Cin7 company is connected to UAT
+**NOT VERIFIED.**
+- The read-only company tool bound to this assistant session returned "Spark Demo Company". That is the Spark Demo instance's account, **not** evidence about UAT: the NewQuip POC instance's Cin7 account id differs from the Spark Demo instance's (boolean comparison; 6 instances, 6 distinct accounts).
+- The `NewQuip POC` instance row holds both a production key and a UAT key against ONE account id, so the UAT application key belongs to the same Cin7 company as the instance's account id. That company's name could only be read by decrypting the stored key (needs the encryption key and the ciphertext), which I did not do without explicit permission for that specific step.
+- Cheapest safe confirmations (owner picks one): (a) in Cin7 Core, open Settings > Integrations > API for the account and read the company name against the application's account id (first 4 characters on request); (b) use the app's own UAT-credentials page test-connection if it prints only the company name; (c) explicitly authorise a one-off in-memory GET /me with the UAT key that prints only the company name.
+Until confirmed, treat the UAT Cin7 company as possibly a live company. The write flag being not "true" is the control that currently stands between UAT and Cin7 writes.
+
+### 7.3 Verified monthly cost for the dedicated test Supabase project
+- Organisation "Spark": plan **Pro** (confirmed through the Supabase tool). Three projects already exist (cin7toolbox, tradingbot-control-plane, Cashflow App), so the Pro plan's USD 10 compute credit is already consumed.
+- Supabase published pricing (docs, compute): Micro USD 0.01344/hour, about USD 10/month. A fourth project at Micro costs **about USD 10/month (about USD 9.81 for a 730-hour month)**, billed hourly while it exists; pausing or deleting stops compute billing. Disk and egress within Pro allowances should add nothing at test volumes.
+- The figure comes from published list pricing; the tool cannot return a project-specific quote and the creation screen shows the exact price. **No project was created and nothing was charged.** Approval required before creation.
+- Vercel: a second project on the existing team adds no seat cost; function usage is minor. About USD 0 incremental (not billable-verified).
+
+### 7.4 UAT accounts and separation of duties
+- Seed **two separate Manager accounts** (for example Manager A "submitter" and Manager B "approver") plus one Estimator and one Rep, all on dedicated test email addresses that route to allowlisted Spark mailboxes.
+- `NEWQUIP_BUILDER_ALLOW_SELF_APPROVAL` stays **unset** (disabled).
+- UAT cases: A submits a template for review and B approves and publishes (passes); A attempts to approve their own submission (refused by the store and by the database trigger); returning to draft and resubmitting as B, then B approving (refused); the approver differing from the author but not the submitter is allowed by design.
+- Keep `NEWQUIP_CIN7_WRITES_ENABLED` and `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED` unset or false, production email off, and use a Cin7 demo company or none on this environment.
