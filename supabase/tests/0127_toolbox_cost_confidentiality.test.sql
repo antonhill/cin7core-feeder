@@ -7,6 +7,8 @@
 --   * unrelated Toolbox tables keep their client access;
 --   * catalogue guard: ANY public table matching the cost-table names (present or added by a later migration) carries no client privilege and no policy.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.as_user(uid uuid, mail text) returns void language plpgsql as $$
 begin

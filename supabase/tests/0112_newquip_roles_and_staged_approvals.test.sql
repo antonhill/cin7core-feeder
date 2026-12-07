@@ -2,6 +2,8 @@
 -- Covers: role assignment + immutable history, policy validation, staged submit (estimator -> manager), exact digest/version, separation of duties for
 -- the preparer AND the originator, override rules, return destinations, stage immutability, one PENDING per document, 0110 functions still working, RLS.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.act_as(uid uuid, mail text) returns void language plpgsql as $$
 begin

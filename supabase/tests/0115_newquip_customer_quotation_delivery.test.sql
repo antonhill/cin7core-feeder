@@ -1,5 +1,7 @@
 -- Transactional test for migration 0115 (customer snapshots, company profile, issued documents, sends, responses, grandfathering). BEGIN/ROLLBACK - leaves no rows.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.act_as(uid uuid) returns void language plpgsql as $$
 begin

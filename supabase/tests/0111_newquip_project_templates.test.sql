@@ -1,6 +1,8 @@
 -- Transactional test for migration 0111 (versioned project templates). BEGIN/ROLLBACK - leaves no rows.
 -- Covers: stage validation (100% total, names, positive whole bps), server-assigned versions, immutable history, no delete, one default per org, org isolation, RLS.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.act_as(uid uuid) returns void language plpgsql as $$
 begin

@@ -9,6 +9,8 @@
 --   * nothing else changed: unrelated Toolbox tables keep their grants.
 -- Plus a catalogue guard: ANY table in the protected families (present or added by a later migration) must have no client privilege and no policy, so a future migration that forgets it fails CI.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.as_user(uid uuid, mail text) returns void language plpgsql as $$
 begin

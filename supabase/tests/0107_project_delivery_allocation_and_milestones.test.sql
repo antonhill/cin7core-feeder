@@ -3,6 +3,8 @@
 -- append-only audit and confirmation history, RLS (member read / cross-org denial / no member writes), cascade on project delete.
 -- Expect "ALL 0107 ... PASSED". No Cin7 call is made by anything here.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.act_as(uid uuid) returns void language plpgsql as $$
 begin

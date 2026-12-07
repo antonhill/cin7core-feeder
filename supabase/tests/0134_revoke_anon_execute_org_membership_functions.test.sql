@@ -4,6 +4,8 @@
 -- and gives anon no rows; a policy that uses is_org_admin (cin7_instances) allows an admin and denies a plain member; service_role can still call both; `create or replace`
 -- keeps the revoke. Run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/0134_revoke_anon_execute_org_membership_functions.test.sql  -> "ALL 0134 ... ASSERTIONS PASSED".
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on uoms, cin7_instances, org_members to authenticated, anon;
 
