@@ -63,3 +63,16 @@ Past reviews on record: 0134 APPROVE (conditional on test-environment validation
 2. Name the separate independent reviewer (section 0).
 3. Approve the cost of the dedicated test Supabase project (about US$10/month, to be confirmed on the creation screen); no hosted work can start before this.
 4. Confirm that no production migration of 0134-0139 is requested for December.
+
+## 6. Record for the UAT test-project bootstrap (project `bsjxshhpsvdecwtevrer`, 2026-12-07)
+
+Owner approval (Anton Hill, chat, 7 Dec 2026): "Proceed with preparation of the isolated test database bootstrap for Supabase project `bsjxshhpsvdecwtevrer` only." Approval to execute is conditional on the pre-conditions in `docs/newquip/architecture/uat-bootstrap-plan.md` section 8, after which he approves bootstrapping the "**schema and functions only**" into this isolated project. He excluded "real customer records, production users, Cin7 credentials or storage files" and said "Do not modify the production Supabase project."
+
+| Role for THIS bootstrap | Nominee | Standing |
+|---|---|---|
+| Technical migration engineer | The Claude builder stream (nominated technical executor) | Executes only the manifest in `scripts/newquip-uat-bootstrap/manifest.json`; human accountability: Anton Hill |
+| Independent reviewer | A separate reviewer agent that did NOT author the plan, the manifest or the migrations | Reviews the execution and rollback plan, then the post-flight evidence; advisory, cannot approve |
+| Approver: environment targeting, application, rollback, verification sign-off | Anton Hill | Sole approver (section 0 table) |
+
+Scope limits (binding): project `bsjxshhpsvdecwtevrer` only; never `pnzwjqjovxxdikxtfngq` (production); migrations only from the checksummed manifest (135 files, 0095 excluded); no data copied from production; no Cin7 credentials; no storage files; email and Cin7 writes stay disabled.
+Named human engineer and reviewer remain to be named by Anton Hill (section 0); this record does not replace that.
