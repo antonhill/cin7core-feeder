@@ -15,6 +15,8 @@
 -- Expect: "ALL 0091 PARITY ASSERTIONS PASSED" and a ROLLBACK.
 
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.assert(cond boolean, label text) returns void language plpgsql as $$
 begin

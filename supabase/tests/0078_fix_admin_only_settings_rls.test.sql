@@ -13,6 +13,8 @@
 -- Expect: "ALL 0078 RLS-FIX ASSERTIONS PASSED" and a ROLLBACK.
 
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on cin7_instances to authenticated, anon;
 grant select, insert, update, delete on ship_by_notification_settings to authenticated, anon;

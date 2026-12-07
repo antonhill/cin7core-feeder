@@ -3,6 +3,8 @@
 -- one-time project link, variation lifecycle (decisions final, amount frozen, ACTIVE project only), and that the
 -- ORIGINAL contract value is immutable once a project is active. Expect it to print "ALL 0102 ... PASSED".
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on newquip_quotes, project_variations to authenticated, anon;
 

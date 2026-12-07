@@ -35,6 +35,7 @@ begin
   select * into r3 from try_acquire_sync_route_lock('sync-sales', org2, 900);
   if not r3.acquired then raise exception 'a different org should get its own lock'; end if;
 
+  perform pg_sleep(0.01); -- "older than now" needs the clock to have moved; not guaranteed between two statements
   -- Expiry: ttl=0 makes the existing lock already stale → reclaimable with a fresh locked_at.
   select * into r1 from try_acquire_sync_route_lock('sync-sales', org, 0);
   if not r1.acquired or r1.locked_at <= first_locked_at then
