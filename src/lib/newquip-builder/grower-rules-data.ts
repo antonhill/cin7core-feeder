@@ -416,4 +416,3 @@ export const GROWER_RULES_DATA: RuleDef[] = [
     "seanQuestion": "If selected: engineering review, then the estimator enters the 250mm manure plug (tube, seal, plug w/ breather) quantity (AS.03 not yet ingested)."
   }
 ];
-
