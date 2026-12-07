@@ -10,6 +10,8 @@
 -- raises an exception and aborts (ON_ERROR_STOP).
 
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 -- Table-level GRANTs to authenticated/anon (RLS then restricts which ROWS
 -- are visible/writable within that) are applied by the Supabase platform

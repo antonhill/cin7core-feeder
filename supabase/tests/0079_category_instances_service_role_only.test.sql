@@ -14,6 +14,8 @@
 -- Expect: "ALL 0079 CATEGORY_INSTANCES SERVICE-ROLE-ONLY ASSERTIONS PASSED" and a ROLLBACK.
 
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on category_instances to authenticated, anon;
 grant select, insert, update, delete on categories to authenticated, anon;

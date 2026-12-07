@@ -4,6 +4,8 @@
 -- controlled amendment (audit, rebalance, refused after claims, service-role only), Sale role guard, immutable posting lines, RLS.
 -- Expect it to print "ALL 0105 ... PASSED". No Cin7 call is made by anything here.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on project_cin7_sale_creations, project_variation_stages, project_variation_schedule_amendments, projects, project_cin7_sale_links, project_claim_cin7_postings to authenticated, anon;
 
