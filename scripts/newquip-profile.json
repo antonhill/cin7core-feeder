@@ -60,5 +60,96 @@
   "knownNonTables": [],
   "neverExportMigrations": [
     "0095_seed_lbl_warehouse_performance_scorecard.sql"
+  ],
+  "exportExtraFiles": [
+    "docs/newquip-grower-poc-rule-register.md",
+    "src/cin7/sale-inspect.ts"
+  ],
+  "exportExcludeTests": [
+    {
+      "file": "src/test/__tests__/bulk-write-aal2.test.ts",
+      "reason": "Guards src/app/pricing/actions.ts and audit actions (Toolbox SaaS billing/pricing); those files are never-export, so the guarded code is absent from the NewQuip export."
+    },
+    {
+      "file": "src/test/__tests__/import-push-aal2.test.ts",
+      "reason": "Guards src/app/import/actions.ts (Toolbox bulk import), not part of the NewQuip closure."
+    },
+    {
+      "file": "src/test/__tests__/po-create-aal2.test.ts",
+      "reason": "Guards src/app/supplier-planner/actions.ts (Toolbox purchasing), not part of the NewQuip closure."
+    },
+    {
+      "file": "src/test/__tests__/cin7-post-classification.test.ts",
+      "reason": "Compares docs/cin7-post-classification.json (whole-repo Cin7 POST inventory) with a scan of src; the export contains a subset of src, so the inventory legitimately differs. The Cin7 write boundary itself is still covered by src/test/__tests__/cin7-gateway-boundary.test.ts and src/lib/projects/__tests__/no-cin7-write.test.ts."
+    },
+    {
+      "file": "src/test/__tests__/internal-tenant-scoping-route.test.ts",
+      "reason": "Asserts the whole-repo count of internal API routes (>=9) and named Toolbox sync routes; the export contains only the NewQuip subset (2). Route tenant-scoping for exported routes is covered by the service-role allowlist test."
+    },
+    {
+      "file": "src/test/__tests__/locale-independent-messages.test.ts",
+      "reason": "Reads src/lib/csv-upload-limits.ts (Toolbox CSV import), not part of the NewQuip closure."
+    },
+    {
+      "file": "src/test/__tests__/module-action-boundary.test.ts",
+      "reason": "Whole-repo inventory of org-toggleable Toolbox module actions (Reporting, Picking Calendar, Purchase Planner, customer-specific report actions); none ship in the NewQuip export."
+    },
+    {
+      "file": "src/test/__tests__/scheduled-push-boundary.test.ts",
+      "reason": "Reads Toolbox sync/migrate modules (sync-purchases, sync-assembly-builds, pull-instance...) that are not exported. The push gate itself (src/sync scheduled-push-gate) is still tested by scheduled-push-gate.test.ts."
+    },
+    {
+      "file": "supabase/migrations/__tests__/0095_seed_reconciliation.test.ts",
+      "reason": "Tests migration 0095, another customer's seed data, which is never exported (neverExportMigrations)."
+    },
+    {
+      "file": "src/lib/projects/__tests__/p0-checklist.test.ts",
+      "reason": "Hard-codes the shared deployment's operational-customer names. In a newquip profile the denylist is environment-supplied (NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST); that mechanism is covered by src/newquip/__tests__/deployment-profile.test.ts."
+    },
+    {
+      "file": "src/lib/projects/__tests__/p0-project.test.ts",
+      "reason": "Same as p0-checklist.test.ts (hard-coded shared-deployment customer names)."
+    }
+  ],
+  "exportPseudonymise": {
+    "src/sync/__tests__/scheduled-push-gate.test.ts": [
+      [
+        "\\bI_LIGHT\\b",
+        "TENANT_B"
+      ],
+      [
+        "\\bLBL\\b",
+        "TENANT_A"
+      ],
+      [
+        "\\bCASA\\b",
+        "TENANT_C"
+      ],
+      [
+        "I-Light",
+        "tenant B"
+      ],
+      [
+        "\\bCasa\\b",
+        "tenant C"
+      ]
+    ],
+    "src/test/__tests__/cin7-gateway-boundary.test.ts": [
+      [
+        "rwtsa-live",
+        "partner-live"
+      ],
+      [
+        "RWTSA",
+        "partner"
+      ]
+    ]
+  },
+  "exportJustifiedMentions": [
+    {
+      "file": "supabase/tests/0097_warehouse_queue_fulfilment_level_shipping.test.sql",
+      "pattern": "lbl",
+      "reason": "'lbl' is a SQL column alias (label), not a customer reference."
+    }
   ]
 }

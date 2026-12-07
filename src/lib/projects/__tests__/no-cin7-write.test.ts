@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
@@ -96,7 +96,8 @@ describe("the physical-visibility path can only read", () => {
   });
 });
 
-describe.each(["probe-sale-invoices-readonly.mjs", "probe-product-costs-readonly.mjs"])("%s: the read-only Cin7 probe script can only read (see also probe-support.test.ts)", (file) => {
+// Ops probe scripts are Spark tooling and are not part of the NewQuip export; the checks apply wherever the script exists.
+describe.each(["probe-sale-invoices-readonly.mjs", "probe-product-costs-readonly.mjs"].filter((f) => existsSync(join(ROOT, "scripts", f))))("%s: the read-only Cin7 probe script can only read (see also probe-support.test.ts)", (file) => {
   const script = readFileSync(join(ROOT, "scripts", file), "utf8");
   it("contains no write verbs and a single network function", () => {
     expect(script).not.toMatch(/\b(POST|PUT|PATCH|DELETE)\b/);

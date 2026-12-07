@@ -1,0 +1,312 @@
+[
+  {
+    "name": "CIN7_CREDENTIAL_STORE",
+    "kind": "config",
+    "requirement": "required",
+    "purpose": "`uat` selects the UAT credential column; anything else uses production credentials.",
+    "files": [
+      "src/cin7/credential-store.ts"
+    ]
+  },
+  {
+    "name": "CIN7_MANUAL_PUSH_PROTECTED_INSTANCE_IDS",
+    "kind": "config",
+    "requirement": "safety-flag",
+    "purpose": "Instances no actor may push master data to.",
+    "files": [
+      "src/sync/scheduled-push-policy.ts"
+    ]
+  },
+  {
+    "name": "CIN7_RATE_LIMIT_BURST",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Limiter burst (clamped <= 10).",
+    "files": [
+      "src/cin7/rate-limit.ts"
+    ]
+  },
+  {
+    "name": "CIN7_SCHEDULED_PUSH_INSTANCE_IDS",
+    "kind": "config",
+    "requirement": "safety-flag",
+    "purpose": "Default-deny allowlist of instances the scheduled job may push to. Empty = none.",
+    "files": [
+      "src/sync/scheduled-push-policy.ts"
+    ]
+  },
+  {
+    "name": "CRON_SECRET",
+    "kind": "secret",
+    "requirement": "required",
+    "purpose": "Bearer secret for scheduled/internal routes.",
+    "files": [
+      "src/lib/internal-auth.ts"
+    ]
+  },
+  {
+    "name": "DEPLOYMENT_PROFILE",
+    "kind": "config",
+    "requirement": "required",
+    "purpose": "Selects the deployment profile. Must be `newquip` for a dedicated NewQuip deployment; unknown values stop the app (fail closed).",
+    "files": [
+      "src/lib/deployment-profile.ts"
+    ]
+  },
+  {
+    "name": "ENCRYPTION_KEY",
+    "kind": "secret",
+    "requirement": "required",
+    "purpose": "AES-GCM key (32 random bytes, base64) protecting stored Cin7 credentials. NEVER deposited; see credential re-encryption plan.",
+    "files": [
+      "src/cin7/crypto.ts",
+      "src/lib/approvals/active-role-token.ts",
+      "src/lib/demo-mode/token.ts"
+    ]
+  },
+  {
+    "name": "LEMONSQUEEZY_STORE_ACTIVE",
+    "kind": "config",
+    "requirement": "not-needed",
+    "purpose": "Spark SaaS billing; unused by the dedicated profile (billing overlay).",
+    "files": [
+      "src/lib/lemonsqueezy.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_CIN7_DIAGNOSTIC_ENABLED",
+    "kind": "config",
+    "requirement": "safety-flag",
+    "purpose": "Enables the read-only Cin7 diagnostic.",
+    "files": [
+      "src/app/newquip-grower/diagnostics/authorise.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_CIN7_INSTANCE_ID",
+    "kind": "config",
+    "requirement": "required",
+    "purpose": "uuid of the NewQuip Cin7 instance row the acceptance proofs may use.",
+    "files": [
+      "src/newquip/access.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_CIN7_WRITES_ENABLED",
+    "kind": "config",
+    "requirement": "safety-flag",
+    "purpose": "Cin7 writes from Projects. OFF unless exactly `true` AND other gates pass (src/lib/projects/write-flag.ts).",
+    "files": [
+      ""
+    ]
+  },
+  {
+    "name": "NEWQUIP_DEMO_QUOTE_ID",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Demo quote reference.",
+    "files": [
+      "src/app/presenter/actions.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Comma-separated customer-name substrings that proof projects must never use.",
+    "files": [
+      "src/newquip/access.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_ORG_IDS",
+    "kind": "config",
+    "requirement": "required",
+    "purpose": "Comma-separated NewQuip organisation uuid(s). Unset/malformed => no organisation is NewQuip (fail closed).",
+    "files": [
+      "src/newquip/access.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_PRESENTER_ACCESS_KEY",
+    "kind": "secret",
+    "requirement": "optional",
+    "purpose": "Access key for the presenter/demo view.",
+    "files": [
+      "src/app/presenter/actions.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_PRODUCTION_EMAIL_ENABLED",
+    "kind": "config",
+    "requirement": "safety-flag",
+    "purpose": "Production customer email. OFF unless exactly `true`.",
+    "files": [
+      "src/lib/approvals/email-policy.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_ROLE_SWITCH_EMAILS",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Allowlist of emails that may use the POC role switch.",
+    "files": [
+      "src/lib/approvals/role-switch-store.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED",
+    "kind": "config",
+    "requirement": "safety-flag",
+    "purpose": "Toolbox Quote -> Cin7 write switch for the NewQuip org. OFF unless exactly `true` (src/newquip/toolbox-quote-write.ts).",
+    "files": [
+      "src/newquip/toolbox-quote-write.ts"
+    ]
+  },
+  {
+    "name": "NEWQUIP_UAT_TEST_CUSTOMER_EMAIL",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Test recipient used in UAT.",
+    "files": [
+      "src/app/newquip-grower/budget-actions.ts",
+      "src/app/newquip-grower/document-actions.ts"
+    ]
+  },
+  {
+    "name": "NEXT_PUBLIC_BUILD_REF",
+    "kind": "platform",
+    "requirement": "build",
+    "purpose": "Set by next.config from the git ref.",
+    "files": [
+      "src/components/BuildStamp.tsx"
+    ]
+  },
+  {
+    "name": "NEXT_PUBLIC_BUILD_SHA",
+    "kind": "platform",
+    "requirement": "build",
+    "purpose": "Set by next.config from the git SHA.",
+    "files": [
+      "src/components/BuildStamp.tsx"
+    ]
+  },
+  {
+    "name": "NEXT_PUBLIC_NEWQUIP_APPROVALS_DISABLED",
+    "kind": "public",
+    "requirement": "optional",
+    "purpose": "UI flag.",
+    "files": [
+      "src/lib/approvals/kill-switch.ts"
+    ]
+  },
+  {
+    "name": "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "kind": "public",
+    "requirement": "required",
+    "purpose": "Supabase anon (publishable) key; public by design, RLS protects data.",
+    "files": [
+      "src/middleware.ts",
+      "src/supabase/browser.ts",
+      "src/supabase/server-session.ts"
+    ]
+  },
+  {
+    "name": "NEXT_PUBLIC_SUPABASE_URL",
+    "kind": "public",
+    "requirement": "required",
+    "purpose": "Same URL, exposed to the browser; also drives the CSP.",
+    "files": [
+      "next.config.ts",
+      "src/middleware.ts",
+      "src/supabase/browser.ts",
+      "src/supabase/server-session.ts"
+    ]
+  },
+  {
+    "name": "NODE_ENV",
+    "kind": "platform",
+    "requirement": "platform",
+    "purpose": "Node runtime mode.",
+    "files": [
+      "src/actions/active-org.ts",
+      "src/actions/org-switch.ts",
+      "src/app/newquip/login/complete/route.ts",
+      "src/components/BuildStamp.tsx",
+      "src/middleware.ts"
+    ]
+  },
+  {
+    "name": "RATE_LIMIT_RPS",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Cin7 API limiter refill rate (clamped <= 0.9).",
+    "files": [
+      "src/cin7/rate-limit.ts"
+    ]
+  },
+  {
+    "name": "RESEND_API_KEY",
+    "kind": "secret",
+    "requirement": "optional",
+    "purpose": "Email provider key. A key alone never enables production email.",
+    "files": [
+      "src/lib/email/resend.ts"
+    ]
+  },
+  {
+    "name": "RESEND_FROM_EMAIL",
+    "kind": "config",
+    "requirement": "optional",
+    "purpose": "Sender address on a verified domain.",
+    "files": [
+      "src/lib/email/resend.ts"
+    ]
+  },
+  {
+    "name": "SUPABASE_SERVICE_ROLE_KEY",
+    "kind": "secret",
+    "requirement": "required",
+    "purpose": "Bypasses RLS. Server-side only. Rotate in Supabase dashboard.",
+    "files": [
+      "src/supabase/server.ts"
+    ]
+  },
+  {
+    "name": "SUPABASE_URL",
+    "kind": "config",
+    "requirement": "required",
+    "purpose": "Project URL of the NewQuip Supabase project.",
+    "files": [
+      "src/supabase/server.ts"
+    ]
+  },
+  {
+    "name": "VERCEL_ENV",
+    "kind": "platform",
+    "requirement": "platform",
+    "purpose": "Provided by Vercel (production/preview/development).",
+    "files": [
+      "src/app/newquip-grower/actions.ts"
+    ]
+  },
+  {
+    "name": "VERCEL_GIT_COMMIT_REF",
+    "kind": "platform",
+    "requirement": "platform",
+    "purpose": "Provided by Vercel.",
+    "files": [
+      "next.config.ts"
+    ]
+  },
+  {
+    "name": "VERCEL_GIT_COMMIT_SHA",
+    "kind": "platform",
+    "requirement": "platform",
+    "purpose": "Provided by Vercel.",
+    "files": [
+      "next.config.ts",
+      "src/app/settings/diagnostics/actions.ts"
+    ]
+  }
+]

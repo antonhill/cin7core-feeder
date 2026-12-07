@@ -72,18 +72,58 @@ const OV = join(ROOT, "scripts/newquip-export-overlays");
 const overlays = [];
 for (const p of walk(OV)) { const f = posix(relative(OV, p)); if (f === "README.md") continue; const dst = join(tree, f); mkdirSync(dirname(dst), { recursive: true }); copyFileSync(p, dst); exported.add(f); overlays.push(f); }
 
+// 1a. profile-driven export adjustments: extra files, excluded tests (with recorded reasons), pseudonymised fixtures,
+// and a service-role allowlist filtered to the files that exist in the export (so the allowlist guard stays meaningful).
+for (const f of PROFILE.exportExtraFiles ?? []) add(f);
+const excludedTests = (PROFILE.exportExcludeTests ?? []).map((e) => e.file);
+for (const f of excludedTests) { if (exported.has(f)) { rmSync(join(tree, f)); exported.delete(f); } }
+for (const [f, rules] of Object.entries(PROFILE.exportPseudonymise ?? {})) {
+  if (!exported.has(f)) continue;
+  let t = readFileSync(join(tree, f), "utf8");
+  for (const [re, rep] of rules) t = t.replace(new RegExp(re, "g"), rep);
+  writeFileSync(join(tree, f), t);
+}
+{
+  const ap = join(tree, "scripts/service-role-allowlist.json");
+  if (existsSync(ap)) {
+    const al = JSON.parse(readFileSync(ap, "utf8"));
+    const keep = (x) => (typeof x === "string" ? exported.has(x) : true);
+    const filt = Array.isArray(al) ? al.filter(keep) : Object.fromEntries(Object.entries(al).map(([k, v]) => [k, Array.isArray(v) ? v.filter(keep) : v]));
+    writeFileSync(ap, JSON.stringify(filt, null, 2) + "\n");
+  }
+}
+
+// 1b. comment redaction. Historical code and migration comments name other Spark customers (field evidence, not behaviour).
+// In the export ONLY, such names inside COMMENT-ONLY lines are replaced by "[other customer]". Executable text is never touched:
+// a name on a code line is reported as a problem instead. The report lists every redacted file and a count, and
+// verifies that stripping comments from original vs exported text gives identical code (so behaviour cannot change).
+const OTHER_RE = /rwtsa|lights by linea|\blbl\b|casa[- ]das[- ]natas|agrico|afgri|amanzimnengi|i-light/gi;
+const COMMENT_LINE = /^\s*(\/\/|\*|\/\*|--|#)/;
+const redacted = {}; const redactionBehaviourDiffs = [];
+const codeOf = (t) => t.split("\n").filter((l) => !COMMENT_LINE.test(l)).join("\n");
+for (const f of exported) {
+  if (overlays.includes(f) || !/\.(ts|tsx|js|mjs|sql|md)$/.test(f) || /\.md$/.test(f)) continue;
+  const orig = readFileSync(join(tree, f), "utf8");
+  let n = 0;
+  const out = orig.split("\n").map((l) => (COMMENT_LINE.test(l) && OTHER_RE.test((OTHER_RE.lastIndex = 0, l)) ? l.replace(OTHER_RE, () => { n++; return "[other customer]"; }) : l)).join("\n");
+  if (n) { if (codeOf(orig) !== codeOf(out)) redactionBehaviourDiffs.push(f); writeFileSync(join(tree, f), out); redacted[f] = n; }
+}
+
 // 2. checks
 const problems = [];
+if (redactionBehaviourDiffs.length) problems.push("comment redaction changed executable text in: " + redactionBehaviourDiffs.join(", "));
 for (const f of exported) if (never(f) && !overlays.includes(f)) problems.push("never-export file present: " + f);
 const SECRET = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\./, /\bsb_secret_[A-Za-z0-9_-]{10,}/, /\bre_[A-Za-z0-9]{20,}/, /\bsk_(live|test)_[A-Za-z0-9]{10,}/, /\b(SERVICE_ROLE_KEY|ENCRYPTION_KEY|API_KEY|APP_ID)\s*[:=]\s*["'][A-Za-z0-9_\-+/=]{16,}["']/];
-const OTHER = /rwtsa|lights by linea|\blbl\b|casa[- ]das[- ]natas|agrico|afgri|amanzimnengi/i;
+const OTHER = /rwtsa|lights by linea|\blbl\b|casa[- ]das[- ]natas|agrico|afgri|amanzimnengi|i-light/i;
 const secretHits = [], otherHits = [];
 for (const f of exported) {
   if (!/\.(ts|tsx|js|mjs|json|sql|md|css|yml|yaml|html)$/.test(f)) continue;
   const s = readFileSync(join(tree, f), "utf8");
   const isTest = /\.test\.|__tests__\//.test(f);
   if (SECRET.filter((re, i) => !(isTest && i === SECRET.length - 1)).some((re) => re.test(s))) secretHits.push(f);
-  const m = s.match(new RegExp(OTHER.source, "gi")); if (m && !/\.test\.|__tests__/.test(f)) otherHits.push(`${f} (${m.length})`);
+  const m = s.match(new RegExp(OTHER.source, "gi"));
+  const just = (PROFILE.exportJustifiedMentions ?? []).find((j) => j.file === f);
+  if (m && !just) otherHits.push(`${f} (${m.length})`);
 }
 const unresolved = [];
 for (const f of exported) {
@@ -112,7 +152,7 @@ if (args.includes("--typecheck")) {
     writeFileSync(join(OUT, "tsc-errors.txt"), lines.join("\n"));
   }
 }
-const report = { overlays, exportedFiles: exported.size, testsKept, testsDropped, problems, otherCustomerMentions: otherHits, unresolvedImportCount: unresolved.length, typecheck: tsc, tree };
+const report = { excludedTests: PROFILE.exportExcludeTests ?? [], redactedFiles: Object.keys(redacted).length, redactedMentions: Object.values(redacted).reduce((a, b) => a + b, 0), overlays, exportedFiles: exported.size, testsKept, testsDropped, problems, otherCustomerMentions: otherHits, unresolvedImportCount: unresolved.length, typecheck: tsc, tree };
 writeFileSync(join(OUT, "export-report.json"), JSON.stringify({ ...report, unresolved }, null, 2));
 console.log(JSON.stringify({ ...report, otherCustomerMentions: otherHits.slice(0, 15), unresolved: unresolved.slice(0, 15) }, null, 2));
 process.exit(problems.length ? 1 : 0);

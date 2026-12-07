@@ -24,6 +24,7 @@ export type UatCredentialResult = { ok: boolean; message: string };
 const NEWQUIP_ORG_ID = NEWQUIP_POC_ORG_IDS[0];
 
 function uatOnly(): void {
+  if (!NEWQUIP_ORG_ID) throw new Error("No NewQuip organisation is configured for this deployment."); // fail closed (DEPLOYMENT_PROFILE=newquip without NEWQUIP_ORG_IDS)
   if (credentialColumn() !== "application_key_encrypted_uat") throw new Error("This screen exists only on the UAT deployment.");
 }
 
