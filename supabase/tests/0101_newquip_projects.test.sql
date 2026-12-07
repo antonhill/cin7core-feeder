@@ -4,6 +4,8 @@
 -- FAILED_UNCERTAIN stays reserved, frozen approved claim, append-only progress history, uniqueness /
 -- idempotency, org-delete cascade. Expect it to print "ALL 0101 ... PASSED".
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on projects, project_stages, project_stage_allocations,
   project_progress_events, project_claims, project_claim_lines, project_cin7_links to authenticated, anon;
