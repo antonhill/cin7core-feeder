@@ -234,7 +234,19 @@ export async function resolveCurrentPinnedTemplate(db: Db, orgId: string, templa
   const row = ((v.data ?? []) as Row[])[0];
   if (!row) fail("The quotation template has no published version yet.");
   const out = toVersion(row);
-  const rules = await loadPinnedRules(db, orgId, out.id); // verifies the template, product and rule-set hashes
+  const rules = await loadPinnedRules(db, orgId, out.id); // verifies the template, product and rule-set hashes (it deliberately still reads RETIRED inputs: historical pins stay reproducible)
+  // POLICY (owner): a NEW quotation must never silently start on a retired rule set or product version. Existing pins may keep using them; a new one is refused until a new template version is published.
+  const refs = out.resolvedRefs!;
+  const retired: string[] = [];
+  const rv = await db.from("newquip_rule_versions").select("status").eq("org_id", orgId).eq("id", refs.ruleSet.versionId).maybeSingle();
+  if (rv.error || !rv.data) fail("The rule set this template was published with could not be read.");
+  if ((rv.data as Row).status !== "PUBLISHED") retired.push(`rule set ${refs.ruleSet.key} v${refs.ruleSet.version}`);
+  for (const it of refs.items) {
+    const pv = await db.from("newquip_product_versions").select("status").eq("org_id", orgId).eq("id", it.versionId).maybeSingle();
+    if (pv.error || !pv.data) fail(`The product ${it.productKey} this template was published with could not be read.`);
+    if ((pv.data as Row).status !== "PUBLISHED") retired.push(`product ${it.productKey} v${it.version}`);
+  }
+  if (retired.length) fail(`New quotations cannot be started: the current template uses retired ${retired.join(", ")}. Publish a new template version that uses current versions first. (Existing quotations are unaffected.)`);
   return { templateVersionId: out.id, templateKey, version: out.version, contentHash: out.contentHash!, ruleSetVersionId: out.resolvedRefs!.ruleSet.versionId, ruleSetContentHash: out.resolvedRefs!.ruleSet.contentHash, rules };
 }
 
