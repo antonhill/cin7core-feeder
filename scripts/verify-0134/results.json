@@ -1,0 +1,216 @@
+{
+ "extraMig": false,
+ "migrationsReplayed": 109,
+ "failures": [],
+ "checks": {
+  "bootstrap replays every migration before 0134": {
+   "ok": true,
+   "detail": []
+  },
+  "BEFORE: anon, authenticated, service_role, postgres can all execute both functions; PUBLIC holds an ACL entry": {
+   "ok": true,
+   "detail": {
+    "public.is_org_member(uuid)": {
+     "anon": true,
+     "authenticated": true,
+     "service_role": true,
+     "postgres": true,
+     "PUBLIC_acl_entry": true,
+     "acl": "{=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+     "owner": "postgres",
+     "security_definer": true
+    },
+    "public.is_org_admin(uuid)": {
+     "anon": true,
+     "authenticated": true,
+     "service_role": true,
+     "postgres": true,
+     "PUBLIC_acl_entry": true,
+     "acl": "{=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+     "owner": "postgres",
+     "security_definer": true
+    }
+   }
+  },
+  "BEFORE: anon can call is_org_member and it returns false (auth.uid() is null, so no information is revealed)": {
+   "ok": true,
+   "detail": {
+    "anonBefore": false
+   }
+  },
+  "PITFALL shown: `revoke ... from anon` alone leaves anon able to execute (PUBLIC grant)": {
+   "ok": true,
+   "detail": {
+    "afterAnonOnly": true
+   }
+  },
+  "AFTER 0134 (0 ms): anon false; authenticated, service_role, postgres true; no PUBLIC ACL entry": {
+   "ok": true,
+   "detail": {
+    "public.is_org_member(uuid)": {
+     "anon": false,
+     "authenticated": true,
+     "service_role": true,
+     "postgres": true,
+     "PUBLIC_acl_entry": false,
+     "acl": "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+     "owner": "postgres",
+     "security_definer": true
+    },
+    "public.is_org_admin(uuid)": {
+     "anon": false,
+     "authenticated": true,
+     "service_role": true,
+     "postgres": true,
+     "PUBLIC_acl_entry": false,
+     "acl": "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+     "owner": "postgres",
+     "security_definer": true
+    }
+   }
+  },
+  "functions remain SECURITY DEFINER with the same owner": {
+   "ok": true
+  },
+  "idempotent: re-running 0134 twice leaves the ACLs byte-identical": {
+   "ok": true
+  },
+  "FUTURE functions: default privileges unchanged by 0134 (still executable by anon) -> separate decision": {
+   "ok": true,
+   "detail": {
+    "futureBefore": true,
+    "futureAfter": true
+   }
+  },
+  "(a) anon cannot execute is_org_member (42501)": {
+   "ok": true,
+   "detail": "42501"
+  },
+  "(a) anon cannot execute is_org_admin (42501)": {
+   "ok": true,
+   "detail": "42501"
+  },
+  "(b) authenticated member: is_org_member(A)=true, is_org_member(B)=false": {
+   "ok": true
+  },
+  "(b) RLS (is_org_member policy on uoms): member sees only their own org, zero rows of the other org": {
+   "ok": true,
+   "detail": {
+    "rlsMember": [
+     "00000000-0000-0000-0000-0000000000a1"
+    ],
+    "rlsOutsider": 0
+   }
+  },
+  "(c) service_role can still execute both": {
+   "ok": true
+  },
+  "anon read of a member-gated table: no rows (documented behaviour change: 42501 instead of an empty set)": {
+   "ok": true,
+   "detail": {
+    "anonRead": "ERR 42501",
+    "before0134": "empty result"
+   }
+  },
+  "(d) the new SQL test 0134 passes on PGlite": {
+   "ok": true,
+   "detail": {
+    "err": null,
+    "notice": [
+     "0134: anon read of uoms -> permission denied for function (42501), as documented",
+     "ALL 0134 REVOKE-ANON-ORG-MEMBERSHIP-FUNCTIONS ASSERTIONS PASSED"
+    ]
+   }
+  },
+  "(d) full existing SQL suite: no file that passed before 0134 fails after it": {
+   "ok": true,
+   "detail": {
+    "files": 35,
+    "baselinePassed": 32,
+    "postPassed": 33,
+    "baselineFailures": [
+     "0057_sync_locks.test.sql",
+     "0058_job_locks.test.sql",
+     "0059_sync_route_locks.test.sql"
+    ],
+    "postFailures": [
+     "0058_job_locks.test.sql",
+     "0059_sync_route_locks.test.sql"
+    ],
+    "postFailureErrors": {
+     "0058_job_locks.test.sql": "expired claim should be reclaimable, got 0",
+     "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 05:48:11.6+00"
+    }
+   }
+  }
+ },
+ "policiesUsingFunctions": {
+  "total": 77,
+  "appliedToPublicRole": 77
+ },
+ "otherCallers": [],
+ "before": {
+  "public.is_org_member(uuid)": {
+   "anon": true,
+   "authenticated": true,
+   "service_role": true,
+   "postgres": true,
+   "PUBLIC_acl_entry": true,
+   "acl": "{=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+   "owner": "postgres",
+   "security_definer": true
+  },
+  "public.is_org_admin(uuid)": {
+   "anon": true,
+   "authenticated": true,
+   "service_role": true,
+   "postgres": true,
+   "PUBLIC_acl_entry": true,
+   "acl": "{=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+   "owner": "postgres",
+   "security_definer": true
+  }
+ },
+ "after": {
+  "public.is_org_member(uuid)": {
+   "anon": false,
+   "authenticated": true,
+   "service_role": true,
+   "postgres": true,
+   "PUBLIC_acl_entry": false,
+   "acl": "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+   "owner": "postgres",
+   "security_definer": true
+  },
+  "public.is_org_admin(uuid)": {
+   "anon": false,
+   "authenticated": true,
+   "service_role": true,
+   "postgres": true,
+   "PUBLIC_acl_entry": false,
+   "acl": "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
+   "owner": "postgres",
+   "security_definer": true
+  }
+ },
+ "otherAnonSecdef": [],
+ "suite": {
+  "files": 35,
+  "baselinePassed": 32,
+  "postPassed": 33,
+  "baselineFailures": [
+   "0057_sync_locks.test.sql",
+   "0058_job_locks.test.sql",
+   "0059_sync_route_locks.test.sql"
+  ],
+  "postFailures": [
+   "0058_job_locks.test.sql",
+   "0059_sync_route_locks.test.sql"
+  ],
+  "postFailureErrors": {
+   "0058_job_locks.test.sql": "expired claim should be reclaimable, got 0",
+   "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 05:48:11.6+00"
+  }
+ },
+ "allPassed": true
+}
