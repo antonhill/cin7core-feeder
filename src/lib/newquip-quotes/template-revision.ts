@@ -9,6 +9,8 @@ export function keepServerOwnedTemplateRevision<D extends QuoteDraft>(draft: D, 
   const next = structuredClone(draft);
   const stored = prior?.estimator?.templateRevision === TEMPLATE_REVISION_CURRENT;
   if (stored || (adopting && draft.estimator.templateRevision === TEMPLATE_REVISION_CURRENT)) next.estimator.templateRevision = TEMPLATE_REVISION_CURRENT; else delete next.estimator.templateRevision;
+  // The pinned template (frozen rule set) is server-owned the same way: whatever a client sends is discarded; the STORED pin, if any, is carried over unchanged.
+  if (prior?.estimator?.pinnedTemplate) next.estimator.pinnedTemplate = structuredClone(prior.estimator.pinnedTemplate); else delete next.estimator.pinnedTemplate;
   return next;
 }
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { pinForNewQuote } from "@/lib/newquip-builder/template-store";
 import { runAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
@@ -266,7 +267,10 @@ export async function createGrowerQuoteAction(draft?: QuoteDraft, opts?: { demon
     const db = createServiceRoleClient();
     let start = draft ? await sanitiseSubmittedDraft(a, db, draft, undefined) : emptyDraft();
     if (poc) start = seedPocEstimator(start, new Date().toISOString());
-    const r = await createQuote(db, a.orgId, a.email, start, { pocPresentation: poc });
+    // PINNED TEMPLATE PATH: off unless the server-side setting is exactly "true" (then createQuote is byte-for-byte what it always was). On: the current published Grower template version and its frozen rule
+    // set are resolved and verified here; if there is none (or anything fails verification) the quotation is NOT created, never created unpinned.
+    const pinned = await pinForNewQuote(db, a.orgId, { poc, env: process.env as Record<string, string | undefined> });
+    const r = await createQuote(db, a.orgId, a.email, start, { pocPresentation: poc, ...(pinned ? { pinnedTemplate: pinned } : {}) });
     await audit(db, a, { action: "newquip.quote_created", summary: `Started NewQuip ${poc ? "DEMONSTRATION " : ""}quote ${r.quoteRef} (local only; no Cin7 write)`, detail: { quoteId: r.id, ...(poc ? { demonstration: true } : {}) } });
     return { ok: true, data: r };
   } catch (e) {

@@ -1,6 +1,7 @@
 import { doorSpecificationFor } from "./door-sizes";
 import { templateRevisionOf } from "./commercial";
 import { calculateGrowerHouse } from "./calculate";
+import { calculatePinned } from "@/lib/newquip-builder/pinned-template";
 import { buildBudgetQuote, type BudgetQuote } from "./quote-bridge";
 import { assessReadiness, type Readiness } from "./readiness";
 import { POC_TAX } from "./final-feedback";
@@ -36,7 +37,8 @@ export interface EvaluationContext {
 }
 
 export function evaluateDraft(draft: QuoteDraft, ctx: EvaluationContext): QuoteEvaluation {
-  const calc = calculateGrowerHouse(draft.config);
+  // A quotation pinned to a published template version is calculated from its FROZEN rule set; every other quotation from the built-in rules exactly as before.
+  const calc = draft.estimator.pinnedTemplate ? calculatePinned(draft.estimator.pinnedTemplate, draft.config) : calculateGrowerHouse(draft.config);
   const budget = calc.valid
     ? buildBudgetQuote(calc.lines, {
         // OPT-IN (NQ-008B Phase 2): only a draft that carries Estimator pricing is priced by the supplier-cost model; every other draft uses the POC source exactly as before.

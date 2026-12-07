@@ -16,6 +16,23 @@ const ok = (c, l) => { if (!c) throw new Error("FAILED: " + l); passed++; consol
 const fails = async (sql, re, l, params) => { try { await db.query(sql, params); } catch (e) { ok(re.test(e.message), `${l} (${e.message.slice(0, 90)})`); return; } throw new Error("FAILED (no error): " + l); };
 const sql = (n) => readFileSync(join(ROOT, "supabase/migrations", n), "utf8");
 const H = "a".repeat(64);
+let refSeq = 0;
+/** Publishes a real rule set version (and optionally one product version) and returns the resolved_refs JSON text a template version must carry. */
+async function realRefs(org, { product = false } = {}) {
+  refSeq++;
+  const rs = (await db.query("insert into newquip_rule_sets(org_id,key,name,created_by_email) values ($1,$2,'R','a@x') returning id", [org, "refrs" + refSeq])).rows[0].id;
+  const rv = (await db.query("insert into newquip_rule_versions(org_id,rule_set_id,version,rules,reason,created_by_email) values ($1,$2,1,'[{}]','r','a@x') returning id", [org, rs])).rows[0].id;
+  await db.query("update newquip_rule_versions set status='PUBLISHED', content_hash=$2, published_at=now(), published_by_email='m' where id=$1", [rv, H]);
+  const refs = { ruleSet: { key: "r", versionId: rv, version: 1, contentHash: H }, items: [] };
+  let pv = null;
+  if (product) {
+    const p = (await db.query("insert into newquip_products(org_id,key,name,kind,created_by_email) values ($1,$2,'P','ITEM','a@x') returning id", [org, "refpr" + refSeq])).rows[0].id;
+    pv = (await db.query("insert into newquip_product_versions(org_id,product_id,version,components,reason,created_by_email) values ($1,$2,1,'[{}]','r','a@x') returning id", [org, p])).rows[0].id;
+    await db.query("update newquip_product_versions set status='PUBLISHED', content_hash=$2, published_at=now(), published_by_email='m' where id=$1", [pv, H]);
+    refs.items.push({ itemKey: "x", productKey: "p", versionId: pv, version: 1, contentHash: H });
+  }
+  return { json: JSON.stringify(refs), rv, pv };
+}
 
 await db.exec(`
   do $$ begin
@@ -31,6 +48,7 @@ await db.exec("create table newquip_quotes (id uuid primary key default gen_rand
 await db.exec(sql("0137_newquip_quote_templates.sql"));
 await db.exec(sql("0138_newquip_builder_revision_counter.sql"));
 await db.exec(sql("0139_newquip_builder_review_hardening.sql"));
+await db.exec(sql("0140_newquip_builder_publish_integrity.sql"));
 ok(true, "0135 and 0136 apply on a clean database");
 // idempotent re-run of the table DDL is not required, but the migrations must not error twice on create-if-not-exists parts
 const o1 = (await db.query("insert into organizations(name) values ('A') returning id")).rows[0].id;
@@ -104,7 +122,8 @@ console.log("-- quote templates (0137)");
   await db.query(`update ${TV} set status='DRAFT', submitted_at=null, submitted_by_email=null where id=$1`, [v1]); ok(true, "review returns to draft");
   await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='e@x' where id=$1`, [v1]);
   await fails(`update ${TV} set status='PUBLISHED', published_at=now(), published_by_email='m' where id='${v1}'`, /violates check|publishing needs/, "publish without approval/hash/refs refused");
-  await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash=$2, resolved_refs='{"rules":"x"}' where id=$1`, [v1, H]); ok(true, "review approves and publishes");
+  const R0 = await realRefs(o1, { product: true });
+  await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash=$2, resolved_refs=$3::jsonb where id=$1`, [v1, H, R0.json]); ok(true, "review approves and publishes");
   for (const [set, label] of [["definition='{}'", "definition"], ["resolved_refs='{}'", "resolved refs"], [`content_hash='${"c".repeat(64)}'`, "hash"], ["reason='x'", "reason"], ["approved_by_email='z'", "approver"], ["submitted_by_email='z'", "submitter"]])
     await fails(`update ${TV} set ${set} where id='${v1}'`, /immutable/, `published ${label} is immutable`);
   await fails(`update ${TV} set status='DRAFT', published_at=null where id='${v1}'`, /violates check|immutable/, "published cannot revert");
@@ -156,7 +175,8 @@ console.log("-- review hardening (0139)");
   const TV = "newquip_quote_template_versions";
   const tp = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'sod1','S','a@x') returning id", [o1])).rows[0].id;
   const mk = async (ver) => (await db.query(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email) values ($1,$2,$3,'{}','r','a@x') returning id`, [o1, tp, ver])).rows[0].id;
-  const pub = (id, approver, extra = "") => db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email=$2, published_at=now(), published_by_email=$2, content_hash=$3, resolved_refs='{}'${extra} where id=$1`, [id, approver, H]);
+  const R1 = await realRefs(o1);
+  const pub = (id, approver, extra = "") => db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email=$2, published_at=now(), published_by_email=$2, content_hash=$3, resolved_refs='${R1.json}'${extra} where id=$1`, [id, approver, H]);
   const v1 = await mk(1);
   await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='m@x' where id=$1`, [v1]);
   // approve step is conditional on the rev that was read (stale-rev case)
@@ -164,10 +184,10 @@ console.log("-- review hardening (0139)");
   await db.query(`update ${TV} set status='DRAFT', submitted_at=null, submitted_by_email=null where id=$1`, [v1]);
   await db.query(`update ${TV} set definition='{"edited":1}' where id=$1`, [v1]);
   await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='m@x' where id=$1`, [v1]);
-  const stale = await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='z@x', published_at=now(), published_by_email='z@x', content_hash=$2, resolved_refs='{}' where id=$1 and rev=$3 returning id`, [v1, H, rev]);
+  const stale = await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='z@x', published_at=now(), published_by_email='z@x', content_hash=$2, resolved_refs='${R1.json}' where id=$1 and rev=$3 returning id`, [v1, H, rev]);
   ok(stale.rows.length === 0, "approve conditional on a stale rev (returned to draft, edited, resubmitted) updates nothing");
-  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash='${H}', resolved_refs='{}' where id='${v1}'`, /someone other than the submitter/, "self-approval is refused by the database");
-  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash='${H}', resolved_refs='{}', sod_override_reason='  ' where id='${v1}'`, /violates check/, "a blank override reason is refused");
+  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash='${H}', resolved_refs='${R1.json}' where id='${v1}'`, /someone other than the submitter/, "self-approval is refused by the database");
+  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash='${H}', resolved_refs='${R1.json}', sod_override_reason='  ' where id='${v1}'`, /violates check/, "a blank override reason is refused");
   await pub(v1, "m@x", ", sod_override_reason='single-Manager organisation'"); ok(true, "self-approval with a recorded override reason is accepted");
   await fails(`update ${TV} set sod_override_reason=null where id='${v1}'`, /only be recorded when publishing|immutable/, "the override record cannot be edited afterwards");
   const v2 = await mk(2);
@@ -183,6 +203,60 @@ console.log("-- review hardening (0139)");
   const os = (await db.query("insert into newquip_rule_sets(org_id,key,name,created_by_email) values ($1,'orph3','O','a@x') returning id", [o1])).rows[0].id;
   await db.query("delete from newquip_rule_sets where id=$1", [os]); ok(true, "a rule set with no versions can be removed");
   ok(!(await db.query("select has_function_privilege('anon','newquip_quote_template_versions_sod_guard()','execute') a")).rows[0].a, "sod guard not executable by anon");
+}
+console.log("-- publish integrity (0140)");
+{
+  const TV = "newquip_quote_template_versions";
+  const tp = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'pi1','P','a@x') returning id", [o1])).rows[0].id;
+  let ver = 0;
+  const mk = async () => (await db.query(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email) values ($1,$2,$3,'{}','r','a@x') returning id`, [o1, tp, ++ver])).rows[0].id;
+  const review = async (id, by = "e@x") => db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email=$2 where id=$1`, [id, by]);
+  const publish = (id, refsJson, approver = "m@x", extra = "") => db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email=$2, published_at=now(), published_by_email=$2, content_hash=$3, resolved_refs=$4::jsonb${extra} where id=$1`, [id, approver, H, refsJson]);
+  const pubSql = (id, refsJson, approver = "m@x") => `update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='${approver}', published_at=now(), published_by_email='${approver}', content_hash='${H}', resolved_refs='${refsJson}' where id='${id}'`;
+
+  // SoD / override trigger on INSERT and on the draft -> review path
+  await fails(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email,sod_override_reason) values ('${o1}','${tp}',99,'{}','r','a@x','pre-set')`, /carries no self-approval override|next version/, "an insert cannot carry an override reason");
+  const a = await mk();
+  await fails(`update ${TV} set sod_override_reason='pre-set' where id='${a}'`, /only be recorded when publishing|must be empty/, "a draft cannot carry an override reason");
+  await fails(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='e@x', sod_override_reason='early' where id='${a}'`, /only be recorded when publishing|must be empty/, "draft -> review cannot carry an override reason");
+  await review(a);
+  await fails(`update ${TV} set sod_override_reason='early' where id='${a}'`, /illegal status|frozen|only be recorded|must be empty/, "a version in review cannot carry an override reason");
+
+  // referenced versions must still be published, atomically checked at publish
+  const good = await realRefs(o1, { product: true });
+  const noRules = JSON.stringify({ ruleSet: null, items: [] });
+  await fails(pubSql(a, noRules), /must name the rule set/, "publish refused when the references do not name a rule set");
+  const bogus = JSON.parse(good.json); bogus.ruleSet.versionId = "00000000-0000-0000-0000-000000000000";
+  await fails(pubSql(a, JSON.stringify(bogus)), /rule set version it resolved to is no longer published/, "publish refused when the referenced rule version does not exist");
+  const wrongHash = JSON.parse(good.json); wrongHash.ruleSet.contentHash = "b".repeat(64);
+  await fails(pubSql(a, JSON.stringify(wrongHash)), /no longer published \(or its content changed\)/, "publish refused when the recorded rule hash does not match");
+  const other = (await db.query("insert into organizations(name) values ('PI-other') returning id")).rows[0].id;
+  const foreign = await realRefs(other);
+  await fails(pubSql(a, foreign.json), /rule set version it resolved to is no longer published/, "publish refused when the rule set belongs to another organisation");
+  // retire the referenced rule version, then try to publish with refs resolved BEFORE the retirement
+  await db.query("update newquip_rule_versions set status='RETIRED', retired_at=now() where id=$1", [good.rv]);
+  await fails(pubSql(a, good.json), /rule set version it resolved to is no longer published/, "a rule version retired after resolution cannot be frozen");
+  const good2 = await realRefs(o1, { product: true });
+  await db.query("update newquip_product_versions set status='RETIRED', retired_at=now() where id=$1", [good2.pv]);
+  await fails(pubSql(a, good2.json), /product version p it resolved to is no longer published/, "a product version retired after resolution cannot be frozen");
+  const good3 = await realRefs(o1, { product: true });
+  const badItemHash = JSON.parse(good3.json); badItemHash.items[0].contentHash = "c".repeat(64);
+  await fails(pubSql(a, JSON.stringify(badItemHash)), /product version p it resolved to/, "publish refused when a recorded product hash does not match");
+  await publish(a, good3.json); ok(true, "publish succeeds when every referenced version is still published with the recorded hash");
+  // the row-share lock: while a transaction holds the check, a retire from another connection must wait (single-connection PGlite: assert the lock mode is taken instead)
+  const b = await mk(); await review(b);
+  const g4 = await realRefs(o1, { product: true });
+  await db.exec("begin");
+  await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash=$2, resolved_refs=$3::jsonb where id=$1`, [b, H, g4.json]);
+  const locks = (await db.query("select count(*)::int n from pg_locks l join pg_class c on c.oid=l.relation where l.mode='RowShareLock' and c.relname in ('newquip_rule_versions','newquip_product_versions')")).rows[0].n;
+  await db.exec("commit");
+  ok(locks >= 2, "publishing holds row-share locks on the referenced rule and product versions until commit");
+  // override only on the publish transition, and untouched afterwards
+  const c = await mk(); await review(c, "m@x");
+  await fails(pubSql(c, (await realRefs(o1)).json, "m@x"), /someone other than the submitter/, "self-approval without an override is still refused");
+  await publish(c, (await realRefs(o1)).json, "m@x", ", sod_override_reason='single Manager'"); ok(true, "self-approval with an override reason publishes");
+  await db.query(`update ${TV} set status='RETIRED', retired_at=now() where id=$1`, [c]); ok(true, "a version published with an override can still be retired (override untouched)");
+  ok((await db.query(`select sod_override_reason r from ${TV} where id=$1`, [c])).rows[0].r === "single Manager", "the override record survives retirement");
 }
 // org deletion cascades cleanly, including published history
 await db.query("delete from organizations where id=$1", [o1]); ok(true, "deleting an organisation cascades through published history");

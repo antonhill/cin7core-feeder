@@ -6,6 +6,9 @@ import { contentHash } from "./canonical";
 import { parseTemplateDefinition, type ResolvedRefs, type TemplateDefinition } from "./template-schema";
 import { parseRuleSet, type RuleDef } from "./rule-schema";
 import type { BuilderAuth } from "./version-store";
+import type { PinnedTemplate } from "@/newquip/grower/draft";
+import { pinnedTemplateEnabled } from "./pinned-template";
+import { GROWER_TEMPLATE_KEY } from "./template-schema";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 function fail(m: string): never { throw new Error(m); }
@@ -216,4 +219,30 @@ export async function pinQuoteToTemplateVersion(db: Db, a: BuilderAuth, input: {
   const u = await db.from("newquip_quotes").update({ template_version_id: input.versionId }).eq("org_id", a.orgId).eq("id", input.quoteId).select("id").single();
   if (u.error) fail(u.error.message);
   await audit(db, a, "quote_template_version", input.versionId, "quote_pinned", { quoteId: input.quoteId });
+}
+
+/**
+ * The CURRENT published version of a template (highest PUBLISHED version number), as a pin: its frozen rule set, verified against every recorded hash. Throws if the template does not exist, has no published
+ * version, or anything it froze no longer matches (fail closed: the caller must refuse to create a quotation rather than create an unpinned one while the pinned path is on).
+ */
+export async function resolveCurrentPinnedTemplate(db: Db, orgId: string, templateKey: string): Promise<PinnedTemplate> {
+  const t = await db.from(T).select("id").eq("org_id", orgId).eq("key", templateKey).maybeSingle();
+  if (t.error) { if (missingTable(t.error.message)) fail(PENDING); fail(t.error.message); }
+  if (!t.data) fail("The quotation template is not set up for this organisation.");
+  const v = await db.from(V).select("*").eq("org_id", orgId).eq("template_id", (t.data as Row).id as string).eq("status", "PUBLISHED").order("version", { ascending: false }).limit(1);
+  if (v.error) fail(v.error.message);
+  const row = ((v.data ?? []) as Row[])[0];
+  if (!row) fail("The quotation template has no published version yet.");
+  const out = toVersion(row);
+  const rules = await loadPinnedRules(db, orgId, out.id); // verifies the template, product and rule-set hashes
+  return { templateVersionId: out.id, templateKey, version: out.version, contentHash: out.contentHash!, ruleSetVersionId: out.resolvedRefs!.ruleSet.versionId, ruleSetContentHash: out.resolvedRefs!.ruleSet.contentHash, rules };
+}
+
+/**
+ * The pin for a NEW quotation, or undefined when the pinned path is not in force: the setting is off (the default, and anything but the exact string "true"), or the quotation is a POC demonstration
+ * (which never pins). When it IS in force and no verified published version exists this THROWS: the quotation is refused, never silently created unpinned.
+ */
+export async function pinForNewQuote(db: Db, orgId: string, ctx: { poc: boolean; env: Record<string, string | undefined> }): Promise<PinnedTemplate | undefined> {
+  if (ctx.poc || !pinnedTemplateEnabled(ctx.env)) return undefined;
+  return resolveCurrentPinnedTemplate(db, orgId, GROWER_TEMPLATE_KEY);
 }

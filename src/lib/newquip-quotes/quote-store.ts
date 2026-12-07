@@ -7,7 +7,7 @@ import "server-only";
 // re-checks the role against the workflow table, so the workflow can never be driven by a caller that lacks the role.
 import type { createServiceRoleClient } from "@/supabase/server";
 import { evaluateDraft, type EvaluationContext, type QuoteEvaluation } from "@/newquip/grower/evaluate";
-import { emptyDraft, type QuoteDraft } from "@/newquip/grower/draft";
+import { emptyDraft, type PinnedTemplate, type QuoteDraft } from "@/newquip/grower/draft";
 import { pricingFinality } from "@/newquip/pricing/estimator/finality";
 import { legacyCostCoverageFor } from "@/newquip/pricing/estimator/legacy-cost-coverage";
 import { keepServerOwnedPricing } from "@/newquip/pricing/estimator/ownership";
@@ -125,11 +125,13 @@ async function mustLoad(db: Db, orgId: string, quoteId: string): Promise<QuoteRe
 
 // ── drafting ────────────────────────────────────────────────────────────────
 
-export async function createQuote(db: Db, orgId: string, email: string, submitted: QuoteDraft = emptyDraft(), opts: { pocPresentation?: boolean } = {}): Promise<{ id: string; quoteRef: string }> {
+export async function createQuote(db: Db, orgId: string, email: string, submitted: QuoteDraft = emptyDraft(), opts: { pocPresentation?: boolean; /** Resolved SERVER-SIDE by the caller while the pinned-template setting is on; absent = the quotation is created exactly as it always was. */ pinnedTemplate?: PinnedTemplate } = {}): Promise<{ id: string; quoteRef: string }> {
   // The POC flag is server-owned: whatever the caller's draft carries is discarded; only the server's own `opts.pocPresentation` (createGrowerQuoteAction, mode on) sets it.
   const stripped = keepServerOwnedPocFlag(submitted, null);
   const withPoc = opts.pocPresentation === true ? { ...stripped, estimator: { ...stripped.estimator, pocPresentation: true as const } } : stripped;
-  const draft = stampNewQuotationRevision(withPoc, opts.pocPresentation === true); // a NEW quotation is created under the current template; an existing one never moves by a save
+  const stamped = stampNewQuotationRevision(withPoc, opts.pocPresentation === true); // a NEW quotation is created under the current template; an existing one never moves by a save
+  const pin = opts.pinnedTemplate && opts.pocPresentation !== true ? opts.pinnedTemplate : null; // a POC demonstration never pins (it must not move)
+  const draft = pin ? { ...stamped, estimator: { ...stamped.estimator, pinnedTemplate: structuredClone(pin) } } : stamped;
   for (let attempt = 0; attempt < 3; attempt++) {
     const existing = await db.from("newquip_quotes").select("quote_ref").eq("org_id", orgId);
     if (existing.error) fail(existing.error.message);
@@ -138,6 +140,7 @@ export async function createQuote(db: Db, orgId: string, email: string, submitte
     const ins = await db.from("newquip_quotes").insert({
       org_id: orgId, quote_ref: quoteRef, state: "REP_DRAFT", revision: 1, customer_name: draft.customerName, site_name: draft.siteName, quote_type: draft.quoteType,
       draft, draft_hash: hashOf(draft), created_by_email: email,
+      ...(pin ? { template_version_id: pin.templateVersionId } : {}), // only when pinned: an unpinned insert is byte-identical to before
     }).select("id").single();
     if (!ins.error && ins.data) return { id: (ins.data as { id: string }).id, quoteRef };
     if (!/duplicate key|unique/i.test(ins.error?.message ?? "")) fail(`create quote: ${ins.error?.message ?? "no row"}`);
