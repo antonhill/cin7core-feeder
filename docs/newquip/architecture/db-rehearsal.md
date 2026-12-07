@@ -179,3 +179,16 @@ Go to purchase only if every row is met.
 | 7 | Storage | audit of the real source shows 0 hash mismatches before the copy; copy verifies 100% | logic tested on a fake only |
 | 8 | Purchase | explicit owner approval of the new project cost and of Production changes; Production email and Cin7 writes stay OFF | **not approved** |
 | 9 | Rollback | rollback owner named; old project retained until a stated date | not decided |
+
+## 9. Extended rehearsal (D7), 2026-12-07: identity, storage, integrity, MFA, recovery, credentials
+Script: `integrity/extended-rehearsal.mjs` (PGlite, synthetic data, no hosted system). Results: `results/extended-rehearsal.json` (x1) and `results/extended-rehearsal-x10.json`. Credentials: `credentials/` + `credential-rotation-design.md` (self-test 11/11).
+
+| Area | What is proven (all PASS at x1 and x10) |
+|---|---|
+| Identity | users pre-created in the target with the SAME uuids (Plan A) and no password/session/MFA material; `org_members` roles and `org_functional_roles` identical; no dangling `user_id`; `super_admins` not copied |
+| MFA | no factors transferred; owners/admins computed as forced re-enrolment (middleware); enrolled non-privileged users listed for manual notice |
+| Storage | every object named by the TARGET database copied with read-back hash check; audit clean (hash + size vs DB, no orphans); logo URL rewritten; a corrupted source object is refused |
+| Quotation and transaction integrity | row-by-row checksums of quotes, quote documents, approval requests/events, claims, projects, stages identical; approval totals and per-request event history identical; claim arithmetic gap 0 and totals identical; baseline/document hashes identical; append-only trigger live in target; zero other-organisation data (102 org-scoped tables scanned) |
+| Measured (PGlite, in-process; NOT hosted Supabase) | x1: 484 rows migrated in about 0.3 s; x10: 4,327 rows in about 1.0 s; logical recovery (schema bootstrap about 2 s + copy of itself) about 2.4 s total |
+
+**Gaps (do not treat as proven):** real GoTrue `createUser` with a supplied id and real MFA enrolment flow; real Supabase Storage REST and large objects; hosted timings (bootstrap on a real project, network, rate limits); point-in-time recovery/backup restore of a hosted project (Supabase plan feature and cost TBD); sequences/identity values (target had `publicSequencesInTarget` counted, but no sequence-continuation assertion); Cin7 connection check with a rotated key; the production-name comparison SQL (human run). PGlite times are indicative lower bounds.
