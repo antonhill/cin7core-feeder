@@ -1,14 +1,34 @@
 # NewQuip Phase 1A: migration owner and independent reviewer
 
-Status: NOMINATED, NOT YET CONFIRMED by Anton Hill (2026-12-07). Nothing here authorises a hosted change.
+Status: NAMED PEOPLE NOT YET ASSIGNED (2026-12-07, revised). Nothing here authorises a hosted change.
+Owner instruction (7 Dec): ONE accountable Spark migration engineer (a named person) and a SEPARATE independent reviewer, with a record of who approves environment targeting, migration application, rollback and verification. No names are invented below. Until Anton Hill names people, the Claude builder stream and the reviewer agents act only as technical executors and reviewers, and Anton Hill is the sole approver.
 Basis: owner decisions D5/D6 (7 Dec 2026) and the 7 Dec "continue execution" instruction: nominate one technical migration owner and an independent reviewer, and record their responsibilities before any hosted change. CLAUDE.md principle 11 (single stream owner for migrations) applies.
 
-## 1. Nominations
+## 0. Accountability record (to be completed by Anton Hill)
+
+| Role | Named person | Status |
+|---|---|---|
+| Accountable Spark migration engineer | **[NAME: TO BE NAMED BY ANTON HILL]** | Not yet named |
+| Independent reviewer (must not be the engineer or author) | **[NAME: TO BE NAMED BY ANTON HILL]** | Not yet named |
+| Technical executor (interim, not accountable) | Claude builder stream: writes migrations, runs local rehearsals, prepares evidence | Executor only |
+| Technical reviewers (interim, advisory) | Claude reviewer agents that did not author the migration under review | Reviewer input only; does not replace the named reviewer |
+
+Who approves what (all by Anton Hill alone, until he delegates in writing):
+
+| Decision | Approver | Evidence they must see first |
+|---|---|---|
+| Environment targeting (which Supabase project a change may touch) | Anton Hill | Target project ref, confirmation it is a test project, ledger comparison |
+| Migration application (any hosted environment) | Anton Hill | Reviewer approval of the exact commit, rehearsal results, backup/restore point |
+| Rollback (decision to roll back, and the rollback script to run) | Anton Hill | Tested rollback script, impact statement |
+| Verification sign-off (post-apply checks passed) | Anton Hill | Post-apply check output, API-log check where relevant |
+Neither the engineer nor the reviewer may approve targeting, application or rollback. No hosted migration happens without Anton Hill's explicit approval for that specific change.
+
+## 1. Interim nominations (superseded by section 0 once names are given)
 
 | Role | Nominee | Standing |
 |---|---|---|
-| Technical migration owner (Phase 1A) | The Claude builder stream working on `feature/newquip-builder-catalogue` (the stream that wrote 0135-0139) | Nominated, to be confirmed by Anton Hill |
-| Independent reviewer | A separate reviewer session/agent that did not author the migration under review; for the 0134 revoke it is the reviewer that already approved it | Nominated, to be confirmed by Anton Hill |
+| Technical executor (interim) | The Claude builder stream working on `feature/newquip-builder-catalogue` (the stream that wrote 0135-0139) | Executor only until Anton names the engineer |
+| Independent reviewer (interim, advisory) | A separate reviewer session/agent that did not author the migration under review; for the 0134 revoke it is the reviewer that already approved it | Executor only until Anton names the engineer |
 | Human approver for every hosted change | Anton Hill | Fixed by the owner's rules: no hosted migration without his explicit approval |
 
 Rule: the migration owner and the reviewer for a given migration must be different parties. Neither may approve a hosted change; only the human approver may.
@@ -39,7 +59,7 @@ Past reviews on record: 0134 APPROVE (conditional on test-environment validation
 - [ ] Anton Hill gives separate explicit approval for any production application. Not requested now.
 
 ## 5. Open items for Anton to confirm
-1. Confirm or replace the technical migration owner nominee.
-2. Confirm the independent reviewer arrangement.
+1. Name the accountable Spark migration engineer (section 0).
+2. Name the separate independent reviewer (section 0).
 3. Approve the cost of the dedicated test Supabase project (about US$10/month, to be confirmed on the creation screen); no hosted work can start before this.
 4. Confirm that no production migration of 0134-0139 is requested for December.
