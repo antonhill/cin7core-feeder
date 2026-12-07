@@ -36,7 +36,7 @@ export function AppShell({ nav, children }: { nav: AppNavProps; children: React.
   // The NewQuip-only interface (NewQuip organisation, not a super-admin) wraps EVERY path that user may reach, including "/" and Settings, with the NewQuip navigation
   // and no way back to the Toolbox. Spark super-admins keep the Toolbox shell, and get the NewQuip workspace chrome (with a Back to Toolbox link) on the NewQuip routes only.
   const grants = nav.toolboxGrants ?? [];
-  const onlyLinks = isNewquipOnlyPathAllowed(pathname, grants) ? newquipOnlyLinks(nav.orgId, nav.disabledModules, nav.isSuperAdmin, grants) : [];
+  const onlyLinks = isNewquipOnlyPathAllowed(pathname, grants) ? newquipOnlyLinks(nav.orgId, nav.disabledModules, nav.isSuperAdmin, nav.isNewquipOrg, grants) : [];
   if (onlyLinks.length > 0) {
     return (
       <NewquipShell links={onlyLinks} orgName={nav.orgName} userEmail={nav.userEmail ?? ""} showToolboxLink={false} switchOrgFrom={nav.hasMultipleOrgs ? (nav.orgId ?? undefined) : undefined}>
@@ -44,7 +44,7 @@ export function AppShell({ nav, children }: { nav: AppNavProps; children: React.
       </NewquipShell>
     );
   }
-  const workspaceLinks = isNewquipWorkspacePath(pathname) ? newquipWorkspaceLinks(nav.orgId, nav.disabledModules, nav.isSuperAdmin) : [];
+  const workspaceLinks = isNewquipWorkspacePath(pathname) ? newquipWorkspaceLinks(nav.orgId, nav.disabledModules, nav.isSuperAdmin, nav.isNewquipOrg) : [];
   if (workspaceLinks.length > 0) {
     return (
       <NewquipShell links={workspaceLinks} orgName={nav.orgName} userEmail={nav.userEmail ?? ""}>

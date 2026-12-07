@@ -17,7 +17,7 @@ vi.mock("@/app/ActiveOrgSwitcher", () => ({ ActiveOrgSwitcher: () => null }));
 // UX-003: NewQuip routes get their own workspace chrome; everything else keeps the Toolbox shell. Presentation only: authorisation lives in the route layouts.
 const NQ = NEWQUIP_POC_ORG_IDS[0];
 const nav = (over: Partial<Parameters<typeof AppShell>[0]["nav"]> = {}) => ({
-  userEmail: "pat@newquip.example", isSuperAdmin: false, isOrgAdmin: false, orgId: NQ, orgName: "NewQuip POC", orgLogoUrl: null, disabledModules: [] as string[], showBilling: false, hasMultipleOrgs: false, ...over,
+  userEmail: "pat@newquip.example", isSuperAdmin: false, isOrgAdmin: false, orgId: NQ, orgName: "NewQuip POC", orgLogoUrl: null, disabledModules: [] as string[], showBilling: false, hasMultipleOrgs: false, isNewquipOrg: (over as { orgId?: string | null }).orgId === undefined || (over as { orgId?: string | null }).orgId === NQ, ...over,
 });
 const renderAt = (path: string, over = {}) => { h.pathname = path; return render(<AppShell nav={nav(over)}><div data-testid="page">page</div></AppShell>); };
 beforeAll(() => {
@@ -36,15 +36,15 @@ describe("isNewquipWorkspacePath", () => {
 
 describe("newquipWorkspaceLinks", () => {
   it("lists Solution Builder, Projects and Approvals for the NewQuip organisation, in that order", () => {
-    expect(newquipWorkspaceLinks(NQ, [], false).map((l) => l.label)).toEqual(["Solution Builder", "Projects", "Approvals", "Reports"]);
+    expect(newquipWorkspaceLinks(NQ, [], false, true).map((l) => l.label)).toEqual(["Solution Builder", "Projects", "Approvals", "Reports"]);
   });
   it("is empty for any other organisation or no organisation", () => {
-    expect(newquipWorkspaceLinks("00000000-0000-0000-0000-000000000000", [], false)).toEqual([]);
-    expect(newquipWorkspaceLinks(null, [], false)).toEqual([]);
+    expect(newquipWorkspaceLinks("00000000-0000-0000-0000-000000000000", [], false, "00000000-0000-0000-0000-000000000000" === NQ)).toEqual([]);
+    expect(newquipWorkspaceLinks(null, [], false, null === NQ)).toEqual([]);
   });
   it("follows the same module toggles as the Toolbox sidebar", () => {
-    expect(newquipWorkspaceLinks(NQ, ["/quotes"], false).map((l) => l.label)).toEqual(["Projects", "Approvals", "Reports"]);
-    expect(newquipWorkspaceLinks(NQ, ["/projects"], false).map((l) => l.label)).toEqual(["Solution Builder", "Reports"]);
+    expect(newquipWorkspaceLinks(NQ, ["/quotes"], false, true).map((l) => l.label)).toEqual(["Projects", "Approvals", "Reports"]);
+    expect(newquipWorkspaceLinks(NQ, ["/projects"], false, true).map((l) => l.label)).toEqual(["Solution Builder", "Reports"]);
   });
 });
 

@@ -71,7 +71,7 @@ drinker, slat, penning, lighting, door + mat's dependency).
 
 ## Visibility
 
-Org-id gate (`src/newquip/access.ts`, precedent: `casa-das-natas.ts`), enforced in `layout.tsx` and in every
+Org-id gate (`src/newquip/access.ts`, single-organisation id precedent), enforced in `layout.tsx` and in every
 action, **plus** the org's normal Quotes module access (for the reused customer/reference actions). There is no nav
 entry; the route is `/newquip-grower`. Today only org `e1aea782-d095-47ad-90fb-4fa65c9bf855` — and super-admins only
 while impersonating it — can open it. A module-toggle gate was rejected: it is ON by default and hiding it needs a

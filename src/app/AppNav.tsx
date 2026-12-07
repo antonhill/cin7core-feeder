@@ -121,6 +121,8 @@ export type AppNavProps = {
   /** True for a super-admin, or an org_members row with role 'owner'/'admin' — shows the Team settings icon. */
   isOrgAdmin: boolean;
   orgId: string | null;
+  /** Computed on the server (profile-aware); the client bundle cannot evaluate it. */
+  isNewquipOrg: boolean;
   orgName: string | null;
   orgLogoUrl: string | null;
   disabledModules: string[];
@@ -183,6 +185,7 @@ export function AppNav({
   isSuperAdmin,
   isOrgAdmin,
   orgId,
+  isNewquipOrg,
   orgName,
   orgLogoUrl,
   disabledModules,
@@ -261,7 +264,7 @@ export function AppNav({
   if (isNavHiddenPath(pathname)) return null;
 
   // Admin isn't an org-toggleable module — it's a cross-org super-admin tool, not something a client org's own visibility settings apply to.
-  const items = buildNavItems(orgId, disabledModules, isSuperAdmin);
+  const items = buildNavItems(orgId, disabledModules, isSuperAdmin, isNewquipOrg);
 
   /** Below `md`, the drawer is a full-page overlay — following a link should close it, same as an explicit close-button press. Static (md+) sidebar navigation is unaffected since `onRequestClose` is only wired below `md`. */
   function handleNavClick(e: React.MouseEvent<HTMLElement>) {

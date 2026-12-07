@@ -10,15 +10,22 @@ Cin7 instance from `NEWQUIP_CIN7_INSTANCE_ID`, denylist from `NEWQUIP_OPERATIONA
 that carries no other-customer names. The two SaaS-page overlays (marketing home, billing) remain: they are Spark SaaS pages, not tenant configuration.
 Tests: src/newquip/__tests__/deployment-profile.test.ts.
 
+## Review round 1 fixes (2026-12-07)
+- **Closure bug found and fixed:** the root pattern `src/app/api/newquip-` (a prefix without trailing slash) matched nothing, so the six NewQuip API routes
+  (quote preview/documents/responses, budget preview/variance, response evidence) were missing from the first export. Prefix matching fixed; they now ship.
+- Client-bundle fix: `AppNav`/`AppShell`/`module-nav` run in the browser, where `DEPLOYMENT_PROFILE`/`NEWQUIP_ORG_IDS` do not exist. NewQuip visibility now comes from a
+  server-computed `isNewquipOrg` (getCurrentUserInfo -> layout -> nav props); module-nav no longer imports the org list. Tests prove the flag, not the org id, drives the nav.
+- `scheduled-push-boundary` and `internal-tenant-scoping-route` stay in the export, adapted to assert on files that exist (the push-gate modules and `sync` route must always exist).
+- Redaction now uses the TypeScript parser for ts/tsx/js (comments only, including those before closing brackets) and a string/dollar-quote-aware lexer for sql (`--` and block
+  comments only). Behaviour check is independent: ts files must print to the identical program with comments removed; sql files must have identical code after
+  recomputing and stripping comments on each text. Pseudonymisation is restricted to identifier names, string/template text and comments, and is checked for injectivity and
+  unchanged syntax-tree shape. Names in string literals or code are never redacted; they would be reported.
+- p0-checklist / p0-project tests now supply their own synthetic denylist instead of being excluded.
+- Under `DEPLOYMENT_PROFILE=newquip`, an empty `NEWQUIP_ORG_IDS` or `NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST` logs a server warning (tested); the former still fails closed.
+
 ## Export results
-- Previous state: 11 guard-test failures (RC base) / 20 after tightening scans; other-customer mentions in 15 shared files + migrations.
-- Now: **303 test files, 3663 tests pass inside the export; `npm ci`, `tsc --noEmit`, `next build` (DEPLOYMENT_PROFILE=newquip) all exit 0 on a fresh copy with no symlinked node_modules.**
-- Other-customer mentions: **0** (scan includes tests) after (a) comment-only redaction of customer names in exported source/migration comments, verified
-  by confirming executable text is identical before/after, (b) pseudonymised fixtures in two test files, (c) one justified false positive (`lbl` SQL column alias in
-  supabase/tests/0097).
-- Guard tests not shipped (each with a recorded reason in scripts/newquip-profile.json `exportExcludeTests`): 11 files, all of which guard Toolbox code that is not in the export,
-  inventory whole-repo state, or hard-code other customers' names. **These exclusions need independent validation before they count as accepted.**
-- Service-role allowlist is filtered to files that exist in the export so the guard stays meaningful.
+See the commit message / report for the counts of the final run. Other-customer mentions: 0. Guard tests not shipped: 7 files, each with a recorded reason in
+scripts/newquip-profile.json `exportExcludeTests` (they guard Toolbox code that is not exported or inventory the whole repo). **They need independent validation.**
 
 ## Remaining gaps (not PASS items)
 - Migration comments redacted only in the export; the migration SQL itself still contains other-customer table/column design for historic modules (0047-0100 warehouse/fulfilment). Replaying them in a dedicated DB creates empty Toolbox tables; owner decision whether to ship them.

@@ -72,7 +72,8 @@ for (const f of files) {
 }
 
 // ---- roots from the profile
-const matchAny = (f, pats) => pats.some((p) => (p.endsWith("/") ? f.startsWith(p) : f === p));
+// A pattern naming a file (has an extension) matches exactly; anything else is a prefix ("dir/" or "dir/name-").
+const matchAny = (f, pats) => pats.some((p) => (/\.[a-z]+$/.test(p) ? f === p : f.startsWith(p)));
 const isTest = (f) => /(^|\/)__tests__\/|\.test\.(ts|tsx)$|\.ui\.test\./.test(f);
 const roots = [...files].filter((f) => isCode(f) && !isTest(f) && (matchAny(f, PROFILE.rootPrefixes) || f === "next.config.ts"));
 

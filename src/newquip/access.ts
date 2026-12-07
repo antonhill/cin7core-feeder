@@ -34,3 +34,10 @@ export const NEWQUIP_POC_CIN7_INSTANCE_ID: string =
 /** Customers that must never be used by a proof (operational customers). Matched case-insensitively as a substring of the name. */
 export const OPERATIONAL_CUSTOMER_DENYLIST: readonly string[] =
   PROFILE === "newquip" ? parseNameList(process.env.NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST) : TOOLBOX_PROFILE_OPERATIONAL_CUSTOMER_DENYLIST;
+
+// A dedicated NewQuip deployment that is missing its tenant configuration is a misconfiguration, not a valid state. Fail closed is already
+// guaranteed above (empty list = nobody is NewQuip); this makes it loud in the server log instead of silent.
+if (PROFILE === "newquip" && typeof window === "undefined") {
+  if (NEWQUIP_POC_ORG_IDS.length === 0) console.warn("[deployment-profile] DEPLOYMENT_PROFILE=newquip but NEWQUIP_ORG_IDS is empty or malformed: no organisation is treated as NewQuip.");
+  if (OPERATIONAL_CUSTOMER_DENYLIST.length === 0) console.warn("[deployment-profile] DEPLOYMENT_PROFILE=newquip but NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST is empty: the operational-customer protection for P0 proof projects is OFF. Set it to the names of real customers that proofs must never use.");
+}

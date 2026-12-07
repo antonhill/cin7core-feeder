@@ -7,6 +7,7 @@ import { getImpersonatedOrgId } from "@/lib/org-switch";
 import { getActiveOrgCookie, resolveActiveOrgId } from "@/lib/active-org";
 import { computeEffectiveDisabledModules, MODULES } from "@/app/module-nav";
 import { isNewquipOnlyUser } from "@/newquip/route-guard";
+import { isNewquipPocOrg } from "@/newquip/access";
 import { newquipOnlyAllowList, toolboxGrantsOf } from "@/newquip/toolbox-access";
 
 export async function signOutAction() {
@@ -36,6 +37,8 @@ export interface CurrentUserInfo {
   disabledModules: string[];
   /** NewQuip-only users: the main Toolbox modules (hrefs) this person has been explicitly granted. Always [] for everyone else and for a NewQuip-only user with no grant. Navigation only: middleware and every action re-check. */
   toolboxGrants: string[];
+  /** Profile-aware: true when the current org is a NewQuip organisation. Computed here (server) because the client nav cannot read DEPLOYMENT_PROFILE / NEWQUIP_ORG_IDS. */
+  isNewquipOrg: boolean;
   /** Drives the trial banner in layout.tsx — kept as plain scalars rather than a nested BillingStatus object to minimize churn on this widely-called function. */
   subscriptionStatus: "trialing" | "active" | "past_due" | "canceled" | null;
   trialEndsAt: string | null;
@@ -60,6 +63,7 @@ export async function getCurrentUserInfo(): Promise<CurrentUserInfo> {
       isOrgAdmin: false,
       disabledModules: [],
       toolboxGrants: [],
+      isNewquipOrg: false,
       subscriptionStatus: null,
       trialEndsAt: null,
       hasMultipleOrgs: false,
@@ -142,6 +146,7 @@ export async function getCurrentUserInfo(): Promise<CurrentUserInfo> {
     isOrgAdmin,
     disabledModules,
     toolboxGrants,
+    isNewquipOrg: orgId != null && isNewquipPocOrg(orgId),
     subscriptionStatus,
     trialEndsAt,
     hasMultipleOrgs,

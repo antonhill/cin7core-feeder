@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { runP0, type P0Deps, type P0Input, type P0Port } from "../p0-checklist";
 import { NEWQUIP_REQUIRED_SUPABASE_REF } from "../write-flag";
-import { NEWQUIP_POC_CIN7_INSTANCE_ID, OPERATIONAL_CUSTOMER_DENYLIST } from "@/newquip/access";
+import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
+
+// Synthetic operational-customer denylist: the production list is deployment configuration (NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST / profile defaults), so this test supplies its own.
+const DENY = ["OPERA", "OPERB", "OPERC"];
 
 const URL_OK = `https://${NEWQUIP_REQUIRED_SUPABASE_REF}.supabase.co`;
 const ENV_OK = { SUPABASE_URL: URL_OK, NEXT_PUBLIC_SUPABASE_URL: URL_OK, VERCEL_ENV: "preview" };
@@ -22,7 +25,7 @@ class Port implements P0Port {
   async findByExternalId() { this.calls.push("findByExternalId"); return this.found; }
 }
 const input = (o: Partial<P0Input> = {}): P0Input => ({ customerName: "P0 Test Customer", location: "MSTR", taxRule: "Standard Rate Sales", revenueAccount: "200", skus: [{ sku: "NQ2886", quantity: 2 }], externalId: "NEWQUIP-PROJECTS-SALE:P-1", ...o });
-const deps = (port: Port, o: Partial<P0Deps> = {}): P0Deps => ({ env: ENV_OK, instances: [POC], expectedInstanceId: NEWQUIP_POC_CIN7_INSTANCE_ID, denylist: OPERATIONAL_CUSTOMER_DENYLIST, portFor: () => port, ...o });
+const deps = (port: Port, o: Partial<P0Deps> = {}): P0Deps => ({ env: ENV_OK, instances: [POC], expectedInstanceId: NEWQUIP_POC_CIN7_INSTANCE_ID, denylist: DENY, portFor: () => port, ...o });
 const status = (r: Awaited<ReturnType<typeof runP0>>, id: string) => r.checks.find((c) => c.id === id)!;
 
 describe("P0 checklist", () => {
@@ -68,7 +71,7 @@ describe("P0 checklist", () => {
     expect(port.calls).toEqual([]);
   });
   it("refuses operational customers and never falls back to a similar customer", async () => {
-    for (const n of ["AGRICO", "Afgri Poultry", "amanzimnengi farms (pty)"]) {
+    for (const n of ["OPERA", "Operb Poultry", "operc farms (pty)"]) {
       const r = await runP0(deps(new Port()), input({ customerName: n }));
       expect(status(r, "CUSTOMER_NOT_OPERATIONAL").status).toBe("FAIL");
       expect(r.verdict).toBe("NOT_READY");

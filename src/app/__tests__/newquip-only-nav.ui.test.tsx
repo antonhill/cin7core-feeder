@@ -15,27 +15,27 @@ vi.mock("@/app/ActiveOrgSwitcher", () => ({ ActiveOrgSwitcher: () => null }));
 
 const NQ = NEWQUIP_POC_ORG_IDS[0];
 const OTHER = "00000000-0000-0000-0000-000000000000";
-const nav = (over = {}) => ({ userEmail: "pat@newquip.example", isSuperAdmin: false, isOrgAdmin: false, orgId: NQ, orgName: "NewQuip POC", orgLogoUrl: null, disabledModules: [] as string[], showBilling: false, hasMultipleOrgs: false, ...over });
+const nav = (over = {}) => ({ userEmail: "pat@newquip.example", isSuperAdmin: false, isOrgAdmin: false, orgId: NQ, orgName: "NewQuip POC", orgLogoUrl: null, disabledModules: [] as string[], showBilling: false, hasMultipleOrgs: false, isNewquipOrg: (over as { orgId?: string | null }).orgId === undefined || (over as { orgId?: string | null }).orgId === NQ, ...over });
 const renderAt = (path: string, over = {}) => { h.pathname = path; return render(<AppShell nav={nav(over)}><div data-testid="page">page</div></AppShell>); };
 beforeAll(() => { window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia; });
 afterEach(cleanup);
 
 describe("newquipOnlyLinks", () => {
   it("is Dashboard, Quotations, Projects, Claims, Approvals, Settings for a NewQuip non-super-admin", () => {
-    expect(newquipOnlyLinks(NQ, [], false).map((l) => l.label)).toEqual(["Dashboard", "Quotations", "Projects", "Claims", "Approvals", "Reports", "Settings"]);
-    expect(newquipOnlyLinks(NQ, [], false).map((l) => l.href)).toEqual(["/", "/newquip-grower", "/projects", "/claims", "/approvals", "/newquip-grower/reports", "/newquip-grower/settings"]);
+    expect(newquipOnlyLinks(NQ, [], false, true).map((l) => l.label)).toEqual(["Dashboard", "Quotations", "Projects", "Claims", "Approvals", "Reports", "Settings"]);
+    expect(newquipOnlyLinks(NQ, [], false, true).map((l) => l.href)).toEqual(["/", "/newquip-grower", "/projects", "/claims", "/approvals", "/newquip-grower/reports", "/newquip-grower/settings"]);
   });
   it("is empty for a super-admin, another organisation, or no organisation", () => {
-    expect(newquipOnlyLinks(NQ, [], true)).toEqual([]);
-    expect(newquipOnlyLinks(OTHER, [], false)).toEqual([]);
-    expect(newquipOnlyLinks(null, [], false)).toEqual([]);
+    expect(newquipOnlyLinks(NQ, [], true, true)).toEqual([]);
+    expect(newquipOnlyLinks(OTHER, [], false, OTHER === NQ)).toEqual([]);
+    expect(newquipOnlyLinks(null, [], false, null === NQ)).toEqual([]);
   });
   it("follows the module toggles", () => {
-    expect(newquipOnlyLinks(NQ, ["/quotes"], false).map((l) => l.label)).toEqual(["Dashboard", "Projects", "Claims", "Approvals", "Settings"]);
-    expect(newquipOnlyLinks(NQ, ["/projects"], false).map((l) => l.label)).toEqual(["Dashboard", "Quotations", "Reports", "Settings"]);
+    expect(newquipOnlyLinks(NQ, ["/quotes"], false, true).map((l) => l.label)).toEqual(["Dashboard", "Projects", "Claims", "Approvals", "Settings"]);
+    expect(newquipOnlyLinks(NQ, ["/projects"], false, true).map((l) => l.label)).toEqual(["Dashboard", "Quotations", "Reports", "Settings"]);
   });
   it("marks one link active: Settings owns /settings/members, Quotations does not own the settings pages, Dashboard is exact", () => {
-    const active = (p: string) => newquipOnlyLinks(NQ, [], false).filter((l) => isWorkspaceLinkActive(p, l)).map((l) => l.label);
+    const active = (p: string) => newquipOnlyLinks(NQ, [], false, true).filter((l) => isWorkspaceLinkActive(p, l)).map((l) => l.label);
     expect(active("/")).toEqual(["Dashboard"]);
     expect(active("/newquip-grower/abc")).toEqual(["Quotations"]);
     expect(active("/newquip-grower/company-profile")).toEqual(["Settings"]);

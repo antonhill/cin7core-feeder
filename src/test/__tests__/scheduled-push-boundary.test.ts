@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
@@ -26,6 +26,8 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 const rel = (p: string) => relative(ROOT, p).split("\\").join("/");
 const ALL = sourceFiles(SRC);
 const read = (r: string) => readFileSync(join(ROOT, r), "utf8");
+// The filtered NewQuip export ships only part of src/sync and src/migrate. Assertions about a file apply wherever the file exists; src/sync/run-sync.ts and sync-org.ts must always exist.
+const present = (r: string) => existsSync(join(ROOT, r));
 
 describe("scheduled master-data push cannot be reached around the default-deny gate", () => {
   it("syncInstance (the push) is imported by exactly one production module: sync-org.ts", () => {
@@ -62,13 +64,15 @@ describe("scheduled master-data push cannot be reached around the default-deny g
     expect(src).not.toMatch(/return true;|=== "\*"|\.includes\("\*"\)/);
   });
 
+  it("the push gate modules ship in every profile", () => { expect(present("src/sync/run-sync.ts") && present("src/sync/sync-org.ts") && present("src/sync/scheduled-push-policy.ts")).toBe(true); });
+
   it.each([
     "src/sync/sync-sales.ts",
     "src/sync/sync-purchases.ts",
     "src/sync/sync-assembly-builds.ts",
     "src/sync/sync-production-runs.ts",
     "src/sync/sync-product-availability.ts",
-  ])("%s stays read-only against Cin7 and is not subject to the gate", (file) => {
+  ].filter(present))("%s stays read-only against Cin7 and is not subject to the gate", (file) => {
     const src = read(file);
     expect(src).not.toMatch(/method:\s*"(POST|PUT|PATCH|DELETE)"/);
     expect(src).not.toMatch(/\b(pushProduct|pushCustomer|pushSupplier|ensureReferenceExists)\b/);
@@ -94,7 +98,7 @@ describe("scheduled master-data push cannot be reached around the default-deny g
     expect(src).toMatch(/!protectedIds\.has\(i\.id\) && \(!allowedIds \|\| allowedIds\.has\(i\.id\)\)/);
   });
 
-  it("a Migrate pull stays read-only against Cin7 and records its source state after importing, never pushing", () => {
+  it.skipIf(!present("src/migrate/pull-instance.ts"))("a Migrate pull stays read-only against Cin7 and records its source state after importing, never pushing", () => {
     const pull = read("src/migrate/pull-instance.ts");
     expect(pull.match(/stampPulledState\(/g)?.length).toBe(3);
     expect(pull).not.toMatch(/\b(pushProduct|pushCustomer|pushSupplier|syncInstance|syncOrgInstances)\b/);

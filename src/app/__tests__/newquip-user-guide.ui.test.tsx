@@ -19,7 +19,7 @@ vi.mock("@/app/OrgSwitcher", () => ({ OrgSwitcher: () => null }));
 vi.mock("@/app/ActiveOrgSwitcher", () => ({ ActiveOrgSwitcher: () => null }));
 
 const NQ = NEWQUIP_POC_ORG_IDS[0];
-const nav = (over = {}) => ({ userEmail: "pat@newquip.example", isSuperAdmin: false, isOrgAdmin: false, orgId: NQ, orgName: "NewQuip POC", orgLogoUrl: null, disabledModules: [] as string[], showBilling: false, hasMultipleOrgs: false, ...over });
+const nav = (over = {}) => ({ userEmail: "pat@newquip.example", isSuperAdmin: false, isOrgAdmin: false, orgId: NQ, orgName: "NewQuip POC", orgLogoUrl: null, disabledModules: [] as string[], showBilling: false, hasMultipleOrgs: false, isNewquipOrg: (over as { orgId?: string | null }).orgId === undefined || (over as { orgId?: string | null }).orgId === NQ, ...over });
 beforeAll(() => { window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia; });
 afterEach(cleanup);
 
@@ -41,7 +41,7 @@ describe("User Guide navigation", () => {
     render(<AppShell nav={nav()}><div>page</div></AppShell>);
     expect(screen.getByRole("link", { name: "User Guide" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Quotations" }).getAttribute("aria-current")).toBeNull();
-    const q = newquipOnlyLinks(NQ, [], false).find((l) => l.label === "Quotations")!;
+    const q = newquipOnlyLinks(NQ, [], false, true).find((l) => l.label === "Quotations")!;
     expect(isWorkspaceLinkActive("/newquip-grower/guide", q)).toBe(false);
     expect(isWorkspaceLinkActive("/newquip-grower/abc", q)).toBe(true);
   });

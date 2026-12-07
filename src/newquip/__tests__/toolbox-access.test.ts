@@ -102,7 +102,7 @@ describe("normaliseModulesToSave", () => {
 });
 
 describe("NewQuip-only navigation", () => {
-  const labels = (grants: string[]) => newquipOnlyLinks(NQ, [], false, grants).map((l) => l.label);
+  const labels = (grants: string[]) => newquipOnlyLinks(NQ, [], false, true, grants).map((l) => l.label);
   it("shows no Toolbox link by default", () => {
     expect(labels([]).some((l) => l.startsWith("Toolbox"))).toBe(false);
     expect(labels([])).toContain("Quotations");
@@ -114,6 +114,6 @@ describe("NewQuip-only navigation", () => {
     expect(l.filter((x) => x.startsWith("Toolbox"))).toHaveLength(1);
   });
   it("a super-admin or another org gets no NewQuip-only links", () => {
-    expect(newquipOnlyLinks(NQ, [], true, ["/quotes"])).toEqual([]);
+    expect(newquipOnlyLinks(NQ, [], true, true, ["/quotes"])).toEqual([]);
   });
 });

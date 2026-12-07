@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -118,8 +118,11 @@ describe("internal privileged-route tenant-scoping boundary", () => {
   const apiDir = join(__dirname, "..", "..", "app", "api");
   const routeFiles = listRouteFiles(apiDir);
 
-  it("finds at least the known 9 route.ts files (fails loudly rather than silently passing on zero files)", () => {
-    expect(routeFiles.length).toBeGreaterThanOrEqual(9);
+  // The shared Toolbox tree has at least 9 route files. The filtered NewQuip export (DEPLOYMENT_PROFILE=newquip) does not ship the Toolbox-only cron routes and has 8.
+  // Presence of a Toolbox-only route (delete-expired-trials) tells us which tree this is; either way the count must not silently fall.
+  const FULL_TREE = existsSync(join(apiDir, "delete-expired-trials", "route.ts"));
+  it("finds at least the known route.ts files (9 in the full tree, 8 in the NewQuip export; fails loudly rather than silently passing on zero files)", () => {
+    expect(routeFiles.length).toBeGreaterThanOrEqual(FULL_TREE ? 9 : 8);
   });
 
   it("no handler combines a shared internal secret, a request-supplied org/tenant identifier, and a service-role client with no session-derived authorization", () => {
@@ -145,7 +148,10 @@ describe("internal privileged-route tenant-scoping boundary", () => {
 
   it("confirms the 6 sync routes' POST handlers are gone, not just passing the scan by accident", () => {
     const syncRoutes = ["sync", "sync-sales", "sync-purchases", "sync-assembly-builds", "sync-product-availability", "sync-production-runs"];
-    for (const name of syncRoutes) {
+    const present = syncRoutes.filter((n) => existsSync(join(apiDir, n, "route.ts")));
+    expect(present).toContain("sync"); // the cron entry point ships in every profile
+    if (FULL_TREE) expect(present).toEqual(syncRoutes);
+    for (const name of present) {
       const source = readFileSync(join(apiDir, name, "route.ts"), "utf8");
       expect(source).not.toMatch(/export async function POST/);
       expect(source).toMatch(/export async function GET/); // the real cron entry point must remain
@@ -173,10 +179,10 @@ describe("internal privileged-route tenant-scoping boundary", () => {
   });
 
   it("known-safe routes correctly do NOT trip the scan (webhook + no-request-scope internal routes)", () => {
-    const lemonsqueezy = readFileSync(join(apiDir, "webhooks", "lemonsqueezy", "route.ts"), "utf8");
-    const deleteExpiredTrials = readFileSync(join(apiDir, "delete-expired-trials", "route.ts"), "utf8");
-    const notifyShipByChanges = readFileSync(join(apiDir, "notify-ship-by-changes", "route.ts"), "utf8");
-    for (const source of [lemonsqueezy, deleteExpiredTrials, notifyShipByChanges]) {
+    const names = [["webhooks", "lemonsqueezy"], ["delete-expired-trials"], ["notify-ship-by-changes"], ["approvals-deliver"]]
+      .map((parts) => join(apiDir, ...parts, "route.ts")).filter((f) => existsSync(f)); // Toolbox-only routes are absent from the NewQuip export
+    expect(names.length).toBeGreaterThan(0);
+    for (const source of names.map((f) => readFileSync(f, "utf8"))) {
       for (const handler of extractHandlers(source)) {
         const usesInternalSecret = INTERNAL_SECRET_PATTERN.test(handler.body);
         const usesServiceRole = SERVICE_ROLE_PATTERN.test(handler.body);

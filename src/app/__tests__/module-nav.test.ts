@@ -71,10 +71,10 @@ import { NEWQUIP_POC_ORG_IDS } from "@/newquip/access";
 describe("Solution Builder navigation (NewQuip Grower)", () => {
   const NEWQUIP = NEWQUIP_POC_ORG_IDS[0];
   const OTHER = "0242e481-0f2b-4bd9-a8ef-2d4a9554bc09";
-  const labels = (orgId: string | null, disabled: string[] = [], admin = false) => buildNavLinks(orgId, disabled, admin).map((l) => l.label);
+  const labels = (orgId: string | null, disabled: string[] = [], admin = false) => buildNavLinks(orgId, disabled, admin, orgId === NEWQUIP).map((l) => l.label);
 
   it("the NewQuip org sees Solution Builder, pointing at /newquip-grower", () => {
-    const link = buildNavLinks(NEWQUIP, [], false).find((l) => l.label === "Solution Builder");
+    const link = buildNavLinks(NEWQUIP, [], false, true).find((l) => l.label === "Solution Builder");
     expect(link?.href).toBe("/newquip-grower");
     expect(link).toBe(SOLUTION_BUILDER_MODULE);
   });
@@ -101,13 +101,13 @@ describe("Solution Builder navigation (NewQuip Grower)", () => {
   it("NewQuip also gets Approvals (straight after Projects, hidden with Projects, never for other orgs, not a MODULES entry)", () => {
     const l = labels(NEWQUIP);
     expect(l[l.indexOf("Projects") + 1]).toBe("Approvals");
-    expect(buildNavLinks(NEWQUIP, [], false).find((x) => x.label === "Approvals")?.href).toBe("/approvals");
+    expect(buildNavLinks(NEWQUIP, [], false, true).find((x) => x.label === "Approvals")?.href).toBe("/approvals");
     expect(labels(OTHER)).not.toContain("Approvals");
     expect(labels(NEWQUIP, ["/projects"])).not.toContain("Approvals");
     expect(MODULES.map((m) => m.href)).not.toContain("/approvals");
   });
   it("super-admin still gets Admin appended", () => {
-    expect(buildNavLinks(NEWQUIP, [], true).at(-1)).toBe(ADMIN_MODULE);
+    expect(buildNavLinks(NEWQUIP, [], true, true).at(-1)).toBe(ADMIN_MODULE);
   });
   it("is active for /newquip-grower and every nested route (template detail, quote editor) — and nothing else", () => {
     const h = SOLUTION_BUILDER_MODULE.href;
@@ -123,7 +123,7 @@ describe("NewQuip group in the left navigation", () => {
   const NEWQUIP = NEWQUIP_POC_ORG_IDS[0];
   const OTHER = "0242e481-0f2b-4bd9-a8ef-2d4a9554bc09";
   const shape = (orgId: string | null, disabled: string[] = [], admin = false) =>
-    buildNavItems(orgId, disabled, admin).map((i) => (i.kind === "group" ? `${i.label}[${i.children.map((c) => c.label).join(",")}]` : i.link.label));
+    buildNavItems(orgId, disabled, admin, orgId === NEWQUIP).map((i) => (i.kind === "group" ? `${i.label}[${i.children.map((c) => c.label).join(",")}]` : i.link.label));
 
   it("nests Solution Builder, Projects and Approvals under one NewQuip heading, in that order, and removes them from the top level", () => {
     const s = shape(NEWQUIP);
@@ -131,13 +131,13 @@ describe("NewQuip group in the left navigation", () => {
     for (const top of ["Solution Builder", "Projects", "Approvals"]) expect(s).not.toContain(top);
   });
   it("keeps every other module as an ordinary link, in its place", () => {
-    const flat = buildNavLinks(NEWQUIP, [], false).map((l) => l.label).filter((l) => !["Solution Builder", "Projects", "Approvals"].includes(l));
+    const flat = buildNavLinks(NEWQUIP, [], false, true).map((l) => l.label).filter((l) => !["Solution Builder", "Projects", "Approvals"].includes(l));
     expect(shape(NEWQUIP).filter((x) => !x.startsWith("NewQuip["))).toEqual(flat);
   });
   it("other organisations and a signed-out view get no group", () => {
     expect(shape(OTHER).some((x) => x.startsWith("NewQuip["))).toBe(false);
     expect(shape(null).some((x) => x.startsWith("NewQuip["))).toBe(false);
-    expect(buildNavItems(OTHER, [], false).every((i) => i.kind === "link")).toBe(true);
+    expect(buildNavItems(OTHER, [], false, OTHER === NEWQUIP).every((i) => i.kind === "link")).toBe(true);
   });
   it("respects module visibility: disabling Projects removes it (and Approvals, which follows Projects) from the group; with everything hidden there is no group", () => {
     expect(shape(NEWQUIP, ["/projects"]).find((x) => x.startsWith("NewQuip["))).toBe("NewQuip[Solution Builder]");
@@ -145,8 +145,23 @@ describe("NewQuip group in the left navigation", () => {
     expect(none.some((x) => x.startsWith("NewQuip["))).toBe(false);
   });
   it("the super-admin Admin link stays last and outside the group", () => {
-    const items = buildNavItems(NEWQUIP, [], true);
+    const items = buildNavItems(NEWQUIP, [], true, true);
     const last = items.at(-1)!;
     expect(last.kind === "link" && last.link === ADMIN_MODULE).toBe(true);
+  });
+});
+
+// The nav helpers run in the CLIENT bundle (AppNav / AppShell), where DEPLOYMENT_PROFILE and NEWQUIP_ORG_IDS do not exist.
+// They must therefore decide NewQuip visibility ONLY from the server-computed flag, never from the org id.
+describe("NewQuip nav visibility is driven by the server-computed flag, not the org id", () => {
+  const ANY = "99999999-9999-4999-8999-999999999999";
+  it("an org id that is NOT the built-in NewQuip id still gets the NewQuip nav when the server says so", () => {
+    expect(buildNavLinks(ANY, [], false, true).some((l) => l.label === "Solution Builder")).toBe(true);
+    expect(buildNavItems(ANY, [], false, true).some((i) => i.kind === "group")).toBe(true);
+  });
+  it("the built-in NewQuip id gets no NewQuip nav when the server says it is not NewQuip (fail closed)", () => {
+    const id = NEWQUIP_POC_ORG_IDS[0];
+    expect(buildNavLinks(id, [], false, false).some((l) => l.label === "Solution Builder")).toBe(false);
+    expect(buildNavItems(id, [], false, false).every((i) => i.kind === "link")).toBe(true);
   });
 });

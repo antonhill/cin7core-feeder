@@ -53,6 +53,19 @@ describe("newquip/access under each profile", () => {
     m = await loadAccess();
     expect(m.NEWQUIP_POC_ORG_IDS).toEqual([]);
   });
+  it("newquip profile warns (server log) when org ids or the operational-customer denylist are empty", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("DEPLOYMENT_PROFILE", "newquip");
+    await loadAccess();
+    const msgs = warn.mock.calls.map((c) => String(c[0]));
+    expect(msgs.some((m) => m.includes("NEWQUIP_ORG_IDS"))).toBe(true);
+    expect(msgs.some((m) => m.includes("NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST"))).toBe(true);
+    warn.mockClear();
+    vi.stubEnv("NEWQUIP_ORG_IDS", A); vi.stubEnv("NEWQUIP_OPERATIONAL_CUSTOMER_DENYLIST", "Foo");
+    await loadAccess();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
   it("an unknown profile makes the module refuse to load", async () => {
     vi.stubEnv("DEPLOYMENT_PROFILE", "typo");
     await expect(loadAccess()).rejects.toThrow(/Unknown DEPLOYMENT_PROFILE/);

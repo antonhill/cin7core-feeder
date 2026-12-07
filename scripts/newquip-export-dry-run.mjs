@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, readd
 import { join, dirname, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { redactTs, redactSql, sameProgramTs, sameCodeSql, pseudonymiseTs } from "./lib/newquip-redact.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -77,11 +78,13 @@ for (const p of walk(OV)) { const f = posix(relative(OV, p)); if (f === "README.
 for (const f of PROFILE.exportExtraFiles ?? []) add(f);
 const excludedTests = (PROFILE.exportExcludeTests ?? []).map((e) => e.file);
 for (const f of excludedTests) { if (exported.has(f)) { rmSync(join(tree, f)); exported.delete(f); } }
+const pseudoProblems = [];
 for (const [f, rules] of Object.entries(PROFILE.exportPseudonymise ?? {})) {
   if (!exported.has(f)) continue;
-  let t = readFileSync(join(tree, f), "utf8");
-  for (const [re, rep] of rules) t = t.replace(new RegExp(re, "g"), rep);
-  writeFileSync(join(tree, f), t);
+  const r = pseudonymiseTs(f, readFileSync(join(tree, f), "utf8"), rules);
+  if (r.collisions.length) pseudoProblems.push(`${f}: replacement text already present (not injective): ${r.collisions.join(", ")}`);
+  if (!r.sameStructure) pseudoProblems.push(`${f}: pseudonymisation changed the syntax tree shape`);
+  writeFileSync(join(tree, f), r.text);
 }
 {
   const ap = join(tree, "scripts/service-role-allowlist.json");
@@ -94,23 +97,28 @@ for (const [f, rules] of Object.entries(PROFILE.exportPseudonymise ?? {})) {
 }
 
 // 1b. comment redaction. Historical code and migration comments name other Spark customers (field evidence, not behaviour).
-// In the export ONLY, such names inside COMMENT-ONLY lines are replaced by "[other customer]". Executable text is never touched:
-// a name on a code line is reported as a problem instead. The report lists every redacted file and a count, and
-// verifies that stripping comments from original vs exported text gives identical code (so behaviour cannot change).
+// In the export ONLY, names inside COMMENTS are replaced by "[other customer]". Comment ranges come from the TypeScript parser (ts/tsx/js/mjs) or a
+// string/dollar-quote-aware SQL lexer (sql); there is no line-prefix guessing. A name inside a string literal or code is never touched: it is reported instead.
+// Behaviour check, independent of how ranges were found: ts files must print to the identical program with comments removed; sql files must have identical
+// code once comments are recomputed and stripped on each text.
 const OTHER_RE = /rwtsa|lights by linea|\blbl\b|casa[- ]das[- ]natas|agrico|afgri|amanzimnengi|i-light/gi;
-const COMMENT_LINE = /^\s*(\/\/|\*|\/\*|--|#)/;
 const redacted = {}; const redactionBehaviourDiffs = [];
-const codeOf = (t) => t.split("\n").filter((l) => !COMMENT_LINE.test(l)).join("\n");
 for (const f of exported) {
-  if (overlays.includes(f) || !/\.(ts|tsx|js|mjs|sql|md)$/.test(f) || /\.md$/.test(f)) continue;
+  if (overlays.includes(f)) continue;
+  const isTs = /\.(ts|tsx|js|mjs)$/.test(f), isSql = /\.sql$/.test(f);
+  if (!isTs && !isSql) continue;
   const orig = readFileSync(join(tree, f), "utf8");
-  let n = 0;
-  const out = orig.split("\n").map((l) => (COMMENT_LINE.test(l) && OTHER_RE.test((OTHER_RE.lastIndex = 0, l)) ? l.replace(OTHER_RE, () => { n++; return "[other customer]"; }) : l)).join("\n");
-  if (n) { if (codeOf(orig) !== codeOf(out)) redactionBehaviourDiffs.push(f); writeFileSync(join(tree, f), out); redacted[f] = n; }
+  if (!new RegExp(OTHER_RE.source, "i").test(orig)) continue;
+  const r = isTs ? redactTs(f, orig, OTHER_RE) : redactSql(orig, OTHER_RE);
+  if (!r.count) continue;
+  const same = isTs ? sameProgramTs(f, orig, r.text) : sameCodeSql(orig, r.text);
+  if (!same) { redactionBehaviourDiffs.push(f); continue; }
+  writeFileSync(join(tree, f), r.text); redacted[f] = r.count;
 }
 
 // 2. checks
 const problems = [];
+for (const p of pseudoProblems) problems.push(p);
 if (redactionBehaviourDiffs.length) problems.push("comment redaction changed executable text in: " + redactionBehaviourDiffs.join(", "));
 for (const f of exported) if (never(f) && !overlays.includes(f)) problems.push("never-export file present: " + f);
 const SECRET = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\./, /\bsb_secret_[A-Za-z0-9_-]{10,}/, /\bre_[A-Za-z0-9]{20,}/, /\bsk_(live|test)_[A-Za-z0-9]{10,}/, /\b(SERVICE_ROLE_KEY|ENCRYPTION_KEY|API_KEY|APP_ID)\s*[:=]\s*["'][A-Za-z0-9_\-+/=]{16,}["']/];

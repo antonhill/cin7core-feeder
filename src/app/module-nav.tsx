@@ -6,8 +6,6 @@
  */
 
 import Image from "next/image";
-import { isNewquipPocOrg } from "@/newquip/access";
-import { isNewquipOnlyUser } from "@/newquip/route-guard";
 import { APPROVALS_DISABLED } from "@/lib/approvals/kill-switch";
 import { useId } from "react";
 
@@ -617,11 +615,11 @@ export const APPROVALS_MODULE: ModuleConfig = {
 
 /**
  * The left-navigation links for an org: its enabled modules, plus Solution Builder where NewQuip's capability applies, placed
- * straight after Quotes (or, if Quotes is hidden, before Projects). Pure so it is directly unit-testable.
+ * straight after Quotes (or, if Quotes is hidden, before Projects). Pure so it is directly unit-testable. `isNewquipOrg` is supplied by the server (getCurrentUserInfo): never derive it here, this runs in the client bundle.
  */
-export function buildNavLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean): ModuleConfig[] {
+export function buildNavLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean, isNewquipOrg: boolean): ModuleConfig[] {
   const visible = MODULES.filter((m) => !disabledModules.includes(m.href));
-  const showBuilder = orgId != null && isNewquipPocOrg(orgId) && !disabledModules.includes(QUOTES_MODULE.href);
+  const showBuilder = orgId != null && isNewquipOrg && !disabledModules.includes(QUOTES_MODULE.href);
   let links = visible;
   if (showBuilder) {
     let at = visible.findIndex((m) => m.href === QUOTES_MODULE.href);
@@ -630,7 +628,7 @@ export function buildNavLinks(orgId: string | null, disabledModules: string[], i
     if (at < 0) at = visible.length;
     links = [...visible.slice(0, at), SOLUTION_BUILDER_MODULE, ...visible.slice(at)];
   }
-  if (!APPROVALS_DISABLED && orgId != null && isNewquipPocOrg(orgId) && !disabledModules.includes(PROJECTS_MODULE.href)) {
+  if (!APPROVALS_DISABLED && orgId != null && isNewquipOrg && !disabledModules.includes(PROJECTS_MODULE.href)) {
     const i = links.findIndex((m) => m.href === PROJECTS_MODULE.href);
     links = [...links.slice(0, i + 1), APPROVALS_MODULE, ...links.slice(i + 1)];
   }
@@ -646,9 +644,9 @@ const NEWQUIP_GROUP_HREFS = [SOLUTION_BUILDER_MODULE.href, PROJECTS_MODULE.href,
  * The left navigation as items: ordinary links, except that for the NewQuip organisation Solution Builder, Projects and Approvals are nested under one
  * "NewQuip" group (placed where Solution Builder / Projects were). Pure; built from buildNavLinks so visibility rules cannot drift.
  */
-export function buildNavItems(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean): NavItem[] {
-  const links = buildNavLinks(orgId, disabledModules, isSuperAdmin);
-  if (orgId == null || !isNewquipPocOrg(orgId)) return links.map((link) => ({ kind: "link", link }));
+export function buildNavItems(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean, isNewquipOrg: boolean): NavItem[] {
+  const links = buildNavLinks(orgId, disabledModules, isSuperAdmin, isNewquipOrg);
+  if (orgId == null || !isNewquipOrg) return links.map((link) => ({ kind: "link", link }));
   const children = NEWQUIP_GROUP_HREFS.flatMap((h) => links.filter((l) => l.href === h));
   if (children.length === 0) return links.map((link) => ({ kind: "link", link }));
   const items: NavItem[] = [];
@@ -672,8 +670,8 @@ export function isNavLinkActive(pathname: string, href: string): boolean {
  * The links of the dedicated NewQuip workspace shell, or [] when the workspace does not apply (not the NewQuip organisation, or every NewQuip module is hidden).
  * Derived from buildNavItems so visibility (module toggles, the approvals kill switch) cannot drift from the Toolbox sidebar's NewQuip group.
  */
-export function newquipWorkspaceLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean): ModuleConfig[] {
-  const group = buildNavItems(orgId, disabledModules, isSuperAdmin).find((i) => i.kind === "group");
+export function newquipWorkspaceLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean, isNewquipOrg: boolean): ModuleConfig[] {
+  const group = buildNavItems(orgId, disabledModules, isSuperAdmin, isNewquipOrg).find((i) => i.kind === "group");
   if (!(group && group.kind === "group")) return [];
   // Reports sit under /newquip-grower but are their own area: Solution Builder must not also read as active there.
   const kids: WorkspaceLink[] = group.children.map((c) => (c.href === SOLUTION_BUILDER_MODULE.href ? { ...c, notActiveFor: [NEWQUIP_REPORTS_HREF] } : c));
@@ -708,8 +706,8 @@ const NEWQUIP_SETTINGS_LINK: WorkspaceLink = { href: NEWQUIP_SETTINGS_HREF, labe
  * The navigation of the NewQuip-only interface (Dashboard, Quotations, Projects, Claims, Approvals, Settings), or [] when it does not apply (not a NewQuip-organisation
  * non-super-admin). Honours the same module toggles and the approvals kill switch as the Toolbox sidebar. Pure.
  */
-export function newquipOnlyLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean, toolboxGrants: readonly string[] = []): WorkspaceLink[] {
-  if (!isNewquipOnlyUser(orgId, isSuperAdmin)) return [];
+export function newquipOnlyLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean, isNewquipOrg: boolean, toolboxGrants: readonly string[] = []): WorkspaceLink[] {
+  if (isSuperAdmin || orgId == null || !isNewquipOrg) return []; // same rule as isNewquipOnlyUser; isNewquipOrg is computed on the SERVER (this module runs in the client bundle, where DEPLOYMENT_PROFILE/NEWQUIP_ORG_IDS are not available)
   const projectsOn = !disabledModules.includes(PROJECTS_MODULE.href);
   const links: WorkspaceLink[] = [NEWQUIP_DASHBOARD_LINK];
   if (!disabledModules.includes(QUOTES_MODULE.href)) links.push(NEWQUIP_QUOTATIONS_LINK);

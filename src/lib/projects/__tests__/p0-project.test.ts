@@ -5,11 +5,12 @@ import { createProjectFromBaseline, loadProjectView } from "../project-store";
 import { buildP0Baseline, isP0Disposable, P0_DEFAULT_SCHEDULE, type P0ProjectInput } from "../p0-project";
 import { createP0Project, searchStockedProducts } from "../p0-project-store";
 import { runP0, type P0Port } from "../p0-checklist";
-import { NEWQUIP_POC_CIN7_INSTANCE_ID, OPERATIONAL_CUSTOMER_DENYLIST } from "@/newquip/access";
+import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
 import { NEWQUIP_REQUIRED_SUPABASE_REF } from "../write-flag";
 
 const ORG = "org-a";
-const DENY = OPERATIONAL_CUSTOMER_DENYLIST;
+// Synthetic operational-customer denylist: the real list is deployment configuration, so this test supplies its own.
+const DENY = ["OPERA", "OPERB", "OPERC"];
 const input = (o: Partial<P0ProjectInput> = {}): P0ProjectInput => ({ customerName: "NQ P0 Test Customer", products: [{ sku: "NQ1173", name: "FLAT WASHER M8 (SST)", quantity: 2 }], contractRands: "100000", schedule: P0_DEFAULT_SCHEDULE, ...o });
 
 describe("P0 baseline (pure)", () => {
@@ -43,7 +44,7 @@ describe("P0 baseline (pure)", () => {
     expect(bad({ schedule: [{ name: "A", percent: "50" }] })).toMatch(/100%/);
     expect(bad({ schedule: [] })).toBeTruthy();
     expect(bad({ customerName: " " })).toMatch(/customer/);
-    expect(bad({ customerName: "Afgri Farms" })).toMatch(/operational customer/);
+    expect(bad({ customerName: "Opera Farms" })).toMatch(/operational customer/);
   });
 });
 
@@ -123,7 +124,7 @@ describe("creating the disposable P0 project", () => {
     expect(await err(create())).toMatch(/unreadable/);
     port.stock.NQ1173 = [{ location: "MSTR", available: 100 }];
     expect(await err(create({}, { isManager: false }))).toMatch(/manager/);
-    expect(await err(create({ customerName: "AGRICO" }))).toMatch(/operational customer/);
+    expect(await err(create({ customerName: "OPERA" }))).toMatch(/operational customer/);
     expect(await err(create({ location: " " }))).toMatch(/location/);
     expect(n()).toBe(start);
   });
