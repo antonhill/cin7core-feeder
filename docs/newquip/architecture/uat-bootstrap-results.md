@@ -21,3 +21,11 @@ Scope: schema and functions only. No auth users, no data, no env/secret changes,
 - Observed so far: 0012 (storage.objects policy and bucket insert) succeeded on hosted; list_migrations confirmed apply_migration records timestamp versions with the manifest name.
 - Production `pnzwjqjovxxdikxtfngq` was never referenced in any call. No auth users created, no data loaded, no env/secret changes, nothing enabled.
 - Resume rule: re-run identity checks, the ledger gate (expect count 24, last name purchase_receipts) and `check-checkout.mjs 34a0da78...`; continue from 0025 only after the owner confirms the execution method.
+
+## Resume session (2026-12-07, project-scoped MCP only)
+- Gates before resuming: scoped server `supabase-newquip-uat` (project_ref=bsjxshhpsvdecwtevrer); ledger 24, last `purchase_receipts`; manifest verifies, 0 source checksum mismatches.
+- Stored ledger SQL (`statements`) for the first 24 matched the source files byte for byte (md5).
+- `check-checkout.mjs 34a0da78...` fails on the RC-1 worktree because HEAD 1594b4b8 adds only this document. Applied from a detached worktree at the approved SHA (`~/dev/cin7core-feeder-uat-apply`), where it passes.
+- Applied 0025 through 0063 one at a time; after each, ledger count, name and md5 of stored SQL matched the source file. No failures.
+- **PAUSED (executor's choice, not a failure): 65/135 applied; last `box_label_queue` (0063); next `fix_report_order_fulfillment_lines_perf` (0064).** Post-flight and security verification NOT run.
+- The account-wide claude.ai Supabase connector was connected but not called. Production was not accessed.
