@@ -1,6 +1,6 @@
 {
  "extraMig": false,
- "migrationsReplayed": 109,
+ "migrationsReplayed": 134,
  "failures": [],
  "checks": {
   "bootstrap replays every migration before 0134": {
@@ -125,11 +125,10 @@
   "(d) full existing SQL suite: no file that passed before 0134 fails after it": {
    "ok": true,
    "detail": {
-    "files": 35,
-    "baselinePassed": 32,
-    "postPassed": 33,
+    "files": 55,
+    "baselinePassed": 53,
+    "postPassed": 53,
     "baselineFailures": [
-     "0057_sync_locks.test.sql",
      "0058_job_locks.test.sql",
      "0059_sync_route_locks.test.sql"
     ],
@@ -139,14 +138,14 @@
     ],
     "postFailureErrors": {
      "0058_job_locks.test.sql": "expired claim should be reclaimable, got 0",
-     "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 05:48:11.6+00"
+     "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 07:49:39.188+00"
     }
    }
   }
  },
  "policiesUsingFunctions": {
-  "total": 77,
-  "appliedToPublicRole": 77
+  "total": 53,
+  "appliedToPublicRole": 53
  },
  "otherCallers": [],
  "before": {
@@ -195,11 +194,10 @@
  },
  "otherAnonSecdef": [],
  "suite": {
-  "files": 35,
-  "baselinePassed": 32,
-  "postPassed": 33,
+  "files": 55,
+  "baselinePassed": 53,
+  "postPassed": 53,
   "baselineFailures": [
-   "0057_sync_locks.test.sql",
    "0058_job_locks.test.sql",
    "0059_sync_route_locks.test.sql"
   ],
@@ -209,7 +207,7 @@
   ],
   "postFailureErrors": {
    "0058_job_locks.test.sql": "expired claim should be reclaimable, got 0",
-   "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 05:48:11.6+00"
+   "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 07:49:39.188+00"
   }
  },
  "allPassed": true
