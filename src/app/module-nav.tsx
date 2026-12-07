@@ -696,7 +696,7 @@ export const NEWQUIP_REPORTS_HREF = "/newquip-grower/reports";
 /** A workspace link. `alsoActiveFor` / `notActiveFor` let one link own routes that live outside / inside its own path (e.g. Settings owns /settings/members). */
 export type WorkspaceLink = ModuleConfig & { alsoActiveFor?: readonly string[]; notActiveFor?: readonly string[] };
 
-const NEWQUIP_SETTINGS_PATHS = [NEWQUIP_SETTINGS_HREF, "/newquip-grower/company-profile", "/newquip-grower/project-templates", "/newquip-grower/cost-survey", "/settings"];
+const NEWQUIP_SETTINGS_PATHS = [NEWQUIP_SETTINGS_HREF, "/newquip-grower/company-profile", "/newquip-grower/project-templates", "/newquip-grower/cost-survey", "/newquip-grower/builder", "/settings"];
 
 const NEWQUIP_DASHBOARD_LINK: WorkspaceLink = { href: "/", label: "Dashboard", gradient: SELF_COLORED_ICON_BADGE, Icon: ReportsIcon, blurb: "Quotations, approvals, projects and claims at a glance." };
 const NEWQUIP_QUOTATIONS_LINK: WorkspaceLink = { ...SOLUTION_BUILDER_MODULE, label: "Quotations", notActiveFor: [...NEWQUIP_SETTINGS_PATHS, "/newquip-grower/guide", NEWQUIP_REPORTS_HREF] };

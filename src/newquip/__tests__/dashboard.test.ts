@@ -73,4 +73,10 @@ describe("settingsEntries", () => {
     expect(hrefs({ isOrgAdmin: false, canSeeCost: true, demo: false })).not.toContain(c);
     expect(hrefs({ isOrgAdmin: false, canSeeCost: false, demo: false })).not.toContain(c);
   });
+  it("Product catalogue and rules is offered to a Manager only", () => {
+    const c = "/newquip-grower/builder";
+    expect(hrefs({ isOrgAdmin: true, canSeeCost: true, demo: false, isManager: true })).toContain(c);
+    expect(hrefs({ isOrgAdmin: true, canSeeCost: true, demo: false, isManager: false })).not.toContain(c);
+    expect(hrefs({ isOrgAdmin: false, canSeeCost: false, demo: false })).not.toContain(c);
+  });
 });

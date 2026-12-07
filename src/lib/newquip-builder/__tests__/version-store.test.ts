@@ -12,7 +12,7 @@ function fakeDb() {
   let n = 0;
   const q = (table: string) => {
     const rows = (tables[table] ??= []);
-    let filters: Array<(r: Row) => boolean> = []; let op: "select" | "insert" | "update" | "delete" = "select"; let payload: Row = {}; let ord: [string, boolean] | null = null; let lim = Infinity;
+    const filters: Array<(r: Row) => boolean> = []; let op: "select" | "insert" | "update" | "delete" = "select"; let payload: Row = {}; let ord: [string, boolean] | null = null; let lim = Infinity;
     const exec = (): { data: unknown; error: { message: string } | null } => {
       const hit = () => rows.filter((r) => filters.every((f) => f(r)));
       if (op === "insert") {
