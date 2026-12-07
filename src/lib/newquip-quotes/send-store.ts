@@ -9,7 +9,7 @@ import "server-only";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { sendEmail as resendSend, type SendEmailInput, type SendEmailResult } from "@/lib/email/resend";
 import { applyEmailPolicy, isRestricted, PREVIEW_BODY_BANNER, PREVIEW_SUBJECT_PREFIX, PRODUCTION_EMAIL_OFF, productionEmailBlocked, type EmailEnv } from "@/lib/approvals/email-policy";
-import { loadQuote } from "./quote-store";
+import { loadQuote, verifySealedQuotePin } from "./quote-store";
 import { messageLeaksInternal } from "./customer-document";
 import { isValidEmail } from "./customer-snapshot";
 import { latestSnapshot } from "./customer-store";
@@ -141,6 +141,7 @@ export async function sendQuotationToCustomer(
   const q = await loadQuote(db, orgId, quoteId);
   if (!q) throw new Error("Quote not found.");
   if (q.state !== "MANAGER_APPROVED_FINAL" || !q.accepted_baseline || !q.baseline_hash) throw new Error("A quotation can only be sent after Manager approval.");
+  await verifySealedQuotePin(db, orgId, q); // sending a pinned quotation re-verifies its sealed template pin first
   const { to, cc, message } = validateRequest(req);
   const docs = await listDocuments(db, orgId, quoteId);
   const doc = docs.find((d) => d.id === req.documentId);

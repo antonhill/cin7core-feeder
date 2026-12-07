@@ -8,7 +8,7 @@ import type { createServiceRoleClient } from "@/supabase/server";
 import { baselineMatchesHash, hashOf } from "@/newquip/quote/baseline";
 import type { ScheduleStageTemplate } from "@/newquip/quote/billing-schedule";
 import type { ScheduleSource } from "@/newquip/quote/project-template";
-import { loadQuote } from "./quote-store";
+import { loadQuote, verifySealedQuotePin } from "./quote-store";
 import { latestSnapshot } from "./customer-store";
 import { fieldValue, snapshotIssues } from "./customer-snapshot";
 import { assertNoInternalLeak, buildCustomerDocumentModel, type CustomerDocumentModel } from "./customer-document";
@@ -133,6 +133,7 @@ export async function issueQuotationDocument(
   if (!q) throw new Error("Quote not found.");
   if (q.state !== "MANAGER_APPROVED_FINAL" || !q.accepted_baseline || !q.baseline_hash) throw new Error("A customer quotation can only be issued after Manager approval.");
   if (!baselineMatchesHash(q.accepted_baseline, q.baseline_hash)) throw new Error("The approved baseline does not match its seal; the quotation was not issued.");
+  await verifySealedQuotePin(db, orgId, q); // issuing freezes a customer document: the pinned template the baseline was sealed with must still be what was published
   const snap = await latestSnapshot(db, orgId, quoteId);
   if (!snap) throw new Error("Select the customer from Cin7 before issuing the quotation.");
   const issues = snapshotIssues(snap.snapshot);

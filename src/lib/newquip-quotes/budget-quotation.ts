@@ -21,6 +21,7 @@ import { applyEmailPolicy, isRestricted, productionEmailBlocked, PRODUCTION_EMAI
 import { sendEmail as resendSend, type SendEmailInput, type SendEmailResult } from "@/lib/email/resend";
 import { logActivityStrict } from "@/lib/activity-log";
 import { loadQuote } from "./quote-store";
+import { verifyStoredPin } from "@/lib/newquip-builder/template-store";
 import { evaluationContext } from "./context";
 import { latestSnapshot } from "./customer-store";
 import { latestProfile, supabaseStorage } from "./document-store";
@@ -53,6 +54,7 @@ export async function prepareBudget(db: Db, orgId: string, quoteId: string, env:
   const q = await loadQuote(db, orgId, quoteId);
   if (!q) throw new Error("Quotation not found.");
   if (!(BUDGET_STATES as readonly string[]).includes(q.state)) throw new Error("A budget quotation is for a quotation that is still being prepared. This quotation has already been approved: use the final quotation.");
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // a budget quotation is built from the pinned rules: verify the pin before it is prepared, previewed or sent
   const profile = await latestProfile(db, orgId);
   const testMode = isRestricted(env);
   // The preview always needs a BUILDABLE company block; a customer SEND (below) additionally needs REAL details outside the test environment.

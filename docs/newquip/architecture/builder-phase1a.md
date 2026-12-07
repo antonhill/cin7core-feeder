@@ -49,5 +49,25 @@ Phase 1 builder migrations are numbered by one owner (this workstream): **0135**
 - **Display and coverage follow the quotation's own rule table:** `ruleTableFor(draft)` (client-safe) returns the pinned rule table, or the built-in one when unpinned. `RepConfigSections` uses `ruleFor` (never a non-null `find`), `growerTemplateSections(rules)` and `buildBudgetCoverage(register, today, rules)` accept the table (defaults = built-in, unchanged). A pinned rule set that adds an item the built-in table lacks is listed (extra template section; coverage row `NO_PRICE_SOURCE`, nothing priced or approved for it); one that drops items does not throw ("(no rule in this template)"). Tested with a rule set adding `extra_widget`, including rendering the Rep screens.
 - **Documented, intentional (pending owner confirmation):** (3) retiring a rule set or product version after a template is published does not affect that template or the quotations pinned to it, and a new publication refuses retired inputs; the frozen data stays verifiable. (4) Resolving the pin when a quotation is created is not one atomic transaction with the insert: if anything changes in between, or verification fails, creation fails with an error, it never creates an unpinned quotation while the setting is on.
 
+## Update 5: audit of every path that seals, freezes, issues, sends or converts a pinned quotation (RC freeze)
+| Path | Freezes / issues? | Re-verifies the pin? |
+|---|---|---|
+| `createQuote` | creates the pin | resolved and hash-verified by `resolveCurrentPinnedTemplate` at creation; refused if anything fails |
+| `saveDraft`, `applyCustomerChange`, `invalidateConfirmation` | no (draft edits) | pin is server-owned (stored pin carried over, client pin discarded); calculation verifies the pin's own rule-set hash on every evaluation |
+| `returnToRep`, `returnToEstimator` (revision bump) | no | draft and pin carried unchanged; a revision never re-pins |
+| template adoption (built-in revision move) | no | draft transform only; the pin is carried (`keepServerOwnedTemplateRevision`) |
+| `sendToEstimator`, `sendToEstimatorUnpriced` | YES, indicative snapshot (0123) | **added** `verifyStoredPin` (draft pin vs template row, products, rule set, column) |
+| `prepareBudget` (budget preview and `sendBudgetQuotation`) | customer-facing budget document from the draft | **added** `verifyStoredPin` |
+| `estimatorSignOff` | yes (sign-off stamp) | `verifyStoredPin` (earlier commit) |
+| `managerApprove` (seals the baseline) | YES | `verifyStoredPin` (earlier commit); the baseline records `templatePin` |
+| `issueQuotationDocument` | YES, issues the customer document | **added** `verifySealedPin` from the baseline's sealed pin and the row's column |
+| `sendQuotationToCustomer` | sends the issued document | **added** `verifySealedPin` |
+| `createProjectFromAcceptedQuote` (project baseline) | YES, conversion | **added** `verifySealedPin` |
+| `retryFailedSend`, `previewQuotationDocument`, customer acceptance (`recordCustomerResponse`) | re-send / read-only / records a response; none re-seals | not added: they operate on an already issued, hash-checked document |
+| project variations (`lib/projects/variations*`) | project-level scope changes | not applicable: they never evaluate the quotation's rules (no `evaluateDraft`/rule-table use outside the quote workflow) |
+A legacy (unpinned) quotation is unaffected everywhere: no pin and no `template_version_id` means no check and no database call. Tests: `pinned-paths-audit.test.ts` (tampered sealed pin refused by project conversion, document issue and customer send with nothing written; draft pin refused by both handoffs and the budget quotation).
+- **Added item with no approved mapping or price:** a pinned rule set may add an item. With a quantity and no approved mapping/price the quotation is BLOCKED (not READY) and can be neither signed off nor approved, and no baseline can be sealed (`pinned-unmapped-item.test.ts`). **Finding:** the existing mapping mechanism does not know such an item, so mapping it does not make it priceable: it stays BLOCKED (fails closed) until Phase 1B adds per-item mapping for template-added items. A template that adds an item is therefore not usable for real quotations until then.
+- **Coverage page and template detail page:** both describe the ORGANISATION-level register and the built-in Grower template, not a quotation, so they intentionally keep the built-in table (`buildBudgetCoverage` and `growerTemplateSections` accept a rule table for a quotation-specific view). Where a pinned quotation is shown (the quote workspace) the screens use its own table, and the approved-quote audit panel now shows the sealed template pin.
+
 ## Not done
 B3 template lifecycle (review state, `template_version_id` pin on quotes), B6 freeze regression across versions, rule-authoring forms, dynamic input forms, second template (Phase 1B).

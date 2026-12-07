@@ -1767,6 +1767,7 @@ export default function QuoteEditorPage() {
           <div data-testid="baseline-audit">
             <p className="font-medium text-slate-700">Accepted baseline</p>
             <p className="mt-1">Template version v{q.accepted_baseline.template.version} · rule set {q.accepted_baseline.template.rulesetVersion} · price source {q.accepted_baseline.pricing.source.label}</p>
+            {q.accepted_baseline.templatePin && <p className="mt-1" data-testid="baseline-template-pin">Pinned template version v{q.accepted_baseline.templatePin.version} (published template {q.accepted_baseline.templatePin.contentHash.slice(0, 12)}…) · rule set {q.accepted_baseline.templatePin.ruleSetContentHash.slice(0, 12)}…</p>}
             <p className="mt-1">Overrides · exclusions · price resolutions: {q.accepted_baseline.overrides.length} · {q.accepted_baseline.exclusions.length} · {q.accepted_baseline.priceResolutions.length}</p>
             <p className="mt-1">Seal (sha256) {(q.baseline_hash ?? "").slice(0, 16)}…</p>
           </div>

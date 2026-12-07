@@ -31,7 +31,11 @@ import { verifyMappings } from "./mapping-check";
 import { effectiveMappings, mappedSkus } from "@/newquip/grower/mapping-integrity";
 import { buildIndicativeSnapshot } from "@/newquip/pricing/indicative-snapshot";
 import { handoffWithSnapshot } from "./indicative-store";
-import { verifyStoredPin } from "@/lib/newquip-builder/template-store";
+import { verifySealedPin, verifyStoredPin } from "@/lib/newquip-builder/template-store";
+
+/** Re-verifies the pin a quotation was SEALED with (no-op for a legacy quotation). Shared by every path that issues, sends or converts an approved quotation. */
+export const verifySealedQuotePin = (db: Db, orgId: string, q: { template_version_id?: string | null; accepted_baseline: { templatePin?: Parameters<typeof verifySealedPin>[2]["pin"] } | null }) =>
+  verifySealedPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.accepted_baseline?.templatePin });
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 
@@ -255,6 +259,7 @@ export async function sendToEstimator(
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "SEND_TO_ESTIMATOR");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // the handoff freezes an indicative snapshot: a pinned quotation is re-verified first
   const ev = evaluateDraft(q.draft, ctx);
   const chk = checkHandoff({ readiness: ev.readiness, totalExVatCents: indicativeTotalCents(ev), confirmedAmountCents: input.confirmedAmountCents, confirmedBy: input.confirmedBy });
   if (!chk.ok) fail(chk.error);
@@ -287,6 +292,7 @@ export async function sendToEstimatorUnpriced(
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "SEND_TO_ESTIMATOR");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // the handoff freezes an indicative snapshot: a pinned quotation is re-verified first
   const ev = evaluateDraft(q.draft, ctx);
   const hasChargeableProduct = ev.calc.lines.some((l) => l.basis !== "not_selected" && (l.projectQuantity ?? 0) > 0);
   const chk = checkUnpricedHandoff({ readiness: ev.readiness, totalExVatCents: indicativeTotalCents(ev), acknowledgedUnpriced: input.acknowledged === true, hasChargeableProduct });
@@ -418,6 +424,7 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
   if (q.state !== "MANAGER_APPROVED_FINAL" || !q.accepted_baseline || !q.baseline_hash) fail("Only a manager-approved final quote can become a Project.");
   if (q.project_id) return { projectId: q.project_id, created: false };
   if (!baselineMatchesHash(q.accepted_baseline, q.baseline_hash)) fail("The accepted baseline no longer matches its seal; refusing to create a Project.");
+  await verifySealedQuotePin(db, orgId, q); // conversion to a project baseline: the pinned template the baseline was sealed with must still be exactly what was published
 
   // Variation billing projects (migration 0105) copy originating_quote_ref from their parent, so this lookup must pick the BASE project only:
   // matching a child would link the quote to an internal billing project. Filtered in code so it also works before 0105 exists.
