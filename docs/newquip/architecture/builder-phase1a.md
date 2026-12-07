@@ -22,5 +22,14 @@ Phase 1 builder migrations are numbered by one owner (this workstream): **0135**
 - Both revisions share the same quantity rules (the 2026-11 changes were compositions, not quantity rules).
 - The old code path (`GROWER_RULES`, `calculateGrowerHouse`) stays authoritative in the product until template pinning switches quotes to data and parity has run in UAT.
 
+## Update: B3, B6 and review fixes
+- **Migrations:** 0137 (quote templates with DRAFT -> REVIEW -> PUBLISHED -> RETIRED, copy lineage, review mandatory, content frozen from submission, `newquip_quotes.template_version_id` pin: nullable, set once, published same-org version only) and 0138 (optimistic-concurrency `rev` counter). Next free builder number: 0139.
+- **Full-history proof:** all 132 migrations replay in the rehearsal harness (0095 excluded; 0131-0134 are not on this branch), then `scripts/newquip-builder/full-history-check.mjs` exercises the pin on the real `newquip_quotes` (legacy insert, pin once, clear refused, client roles have no privileges). `db-test.mjs`: 115 checks.
+- **Grower House template v1:** `growerTemplateDefinition()` (16 items, Grower rule set). Publishing resolves rule set and product references to exact versions + hashes and freezes them. `loadPinnedRules` returns exactly the frozen rule set (hash-checked) and reproduces the built-in Grower calculation byte-for-byte; a newer rule or template version does not change it.
+- **Baseline:** `AcceptedBaseline.templatePin` is additive (absent for legacy quotations, so no existing hash changes) and sealed with the baseline.
+- **B6 tests** (`baseline-freeze.test.ts`): new template/rule/product versions and retiring the old template leave the baseline JSON, hash and project baseline unchanged; changed prices, mappings and configuration only change a re-frozen baseline; deep-freeze and tamper detection.
+- **Review fixes:** F1 publish is conditional on the `rev` that was hashed (concurrent-edit test); F2 verified-rule parity test and no hidden null cast (a verified expression that cannot be evaluated gives no quantity); F5 divisor floor and finite-result checks; F3 catalogue/test-panel reads need Estimator or Manager.
+- **Not wired (decision needed):** pinning at quotation creation. `pinQuoteToTemplateVersion` (Manager) exists and is tested, but `createQuote` does not pin yet, so new quotations stay legacy until that flow change is approved. Rule authoring in the page is JSON-based (validated on save); form-based rule authoring is Phase 1B.
+
 ## Not done
 B3 template lifecycle (review state, `template_version_id` pin on quotes), B6 freeze regression across versions, rule-authoring forms, dynamic input forms, second template (Phase 1B).

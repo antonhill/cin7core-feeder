@@ -14,7 +14,7 @@ import { Status } from "@/components/ui/Status";
 import { TOPIGS_GROWER_INPUT } from "@/newquip/grower/fixture";
 import {
   createProductAction, discardProductDraftAction, loadBuilderAction, publishProductVersionAction, publishRuleVersionAction, retireProductVersionAction, retireRuleVersionAction,
-  saveProductDraftAction, seedGrowerBuilderAction, testRuleSetAction, type BuilderView, type RuleTestResult,
+  saveProductDraftAction, saveRuleSetDraftAction, seedGrowerBuilderAction, testRuleSetAction, submitTemplateForReviewAction, returnTemplateToDraftAction, approveAndPublishTemplateAction, retireTemplateVersionAction, copyTemplateVersionAction, type BuilderView, type RuleTestResult,
 } from "./actions";
 
 // Product catalogue and rules (Phase 1A). Estimators draft, a Manager publishes. A published version is frozen: changing a product or rule opens the NEXT draft version, so a quotation
@@ -36,6 +36,7 @@ export default function BuilderPage() {
   const [sel, setSel] = useState<string | "new" | null>(null);
   const [key, setKey] = useState(""); const [name, setName] = useState(""); const [kind, setKind] = useState("PACKAGE");
   const [comps, setComps] = useState<Comp[]>([blankComp(1)]); const [reason, setReason] = useState("");
+  const [ruleSetId, setRuleSetId] = useState(""); const [ruleJson, setRuleJson] = useState(""); const [ruleReason, setRuleReason] = useState("");
   const [testVersion, setTestVersion] = useState(""); const [cfg, setCfg] = useState(JSON.stringify(TOPIGS_GROWER_INPUT, null, 2)); const [result, setResult] = useState<RuleTestResult | null>(null);
 
   const load = useCallback(() => { loadBuilderAction().then((r) => (r.ok && r.data ? (setData(r.data), setError(null)) : setError(r.error ?? "Unable to load"))); }, []);
@@ -54,7 +55,7 @@ export default function BuilderPage() {
   };
   const upd = (i: number, patch: Partial<Comp>) => setComps(comps.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const canAuthor = !!data?.canAuthor; const canPublish = !!data?.canPublish;
-  const unavailable = data && (data.products === null || data.ruleSets === null);
+  const unavailable = data && (data.products === null || data.ruleSets === null || data.templates === null);
   const ruleVersions = (data?.ruleSets ?? []).flatMap((r) => r.versions.map((v) => ({ r, v })));
 
   const VersionRow = ({ v, publish, retire }: { v: Version; publish: (id: string) => Promise<{ ok: boolean; error?: string }>; retire: (id: string) => Promise<{ ok: boolean; error?: string }> }) => (
@@ -71,8 +72,8 @@ export default function BuilderPage() {
       <ModuleHeader variant="workspace" module={SOLUTION_BUILDER_MODULE}>Product catalogue and rules</ModuleHeader>
       <p className="mt-2 text-sm text-slate-600">Products, packages and quantity rules are versioned. A published version is frozen: changing one opens the next draft, and a quotation approved against an earlier version never changes. Estimators draft; a Manager publishes.</p>
       <div className="mt-2"><Link className="text-sm text-slate-700 underline" href="/newquip-grower">Back to Solution Builder</Link></div>
-      {unavailable && <div className="mt-4"><Alert tone="warning">The catalogue activates once the builder database migrations (0135 and 0136) have been applied.</Alert></div>}
-      {!canAuthor && data && !unavailable && <div className="mt-4"><Alert tone="info">You can view the catalogue. Only an Estimator or Manager can draft changes.</Alert></div>}
+      {unavailable && <div className="mt-4"><Alert tone="warning">The catalogue activates once the builder database migrations (0135 to 0138) have been applied.</Alert></div>}
+
       {error && <div className="mt-4"><Alert tone="danger">{error}</Alert></div>}
       {note && <div className="mt-4"><Alert tone="success">{note}</Alert></div>}
 
@@ -138,6 +139,18 @@ export default function BuilderPage() {
           ))}
           {data && (data.ruleSets?.length ?? 0) === 0 && !unavailable && <li className="text-sm text-slate-600">No rule sets yet.</li>}
         </ul>
+        {canAuthor && (data?.ruleSets?.length ?? 0) > 0 && (
+          <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+            <Select label="Edit rules as a new draft" value={ruleSetId} onChange={(e) => { setRuleSetId(e.target.value); const rs = data?.ruleSets?.find((r) => r.id === e.target.value); setRuleJson(rs ? JSON.stringify(rs.versions[0]?.content ?? [], null, 2) : ""); }}>
+              <option value="">Choose a rule set</option>{(data?.ruleSets ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select>
+            {ruleSetId && (<>
+              <label className="block text-sm font-medium text-slate-700">Rules (validated on save; only the supported rule building blocks are accepted)<textarea className="mt-1 h-48 w-full rounded-md border border-slate-300 p-2 font-mono text-xs" value={ruleJson} onChange={(e) => setRuleJson(e.target.value)} /></label>
+              <Input label="Reason for this version" value={ruleReason} onChange={(e) => setRuleReason(e.target.value)} />
+              <Button size="sm" disabled={busy} onClick={() => { let parsed: unknown = null; try { parsed = JSON.parse(ruleJson); } catch { setError("The rules are not valid JSON."); return; } void run(() => saveRuleSetDraftAction({ ruleSetId, rules: parsed, reason: ruleReason }), "Saved the rules as a draft. Test it, then a Manager can publish."); }}>Save rule draft</Button>
+            </>)}
+          </div>
+        )}
         {ruleVersions.length > 0 && (
           <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
             <Select label="Rule set version to test" value={testVersion} onChange={(e) => setTestVersion(e.target.value)}>
@@ -160,6 +173,27 @@ export default function BuilderPage() {
             )}
           </div>
         )}
+      </Panel>
+
+      <Panel className="mt-4">
+        <PanelTitle>Quote templates</PanelTitle>
+        <p className="mt-1 text-sm text-slate-600">A template version moves draft, review, published, retired. It is reviewed before it is published; a Manager approves and publishes. Publishing freezes the exact rule set and product versions it uses. Copying starts a new template with its source recorded.</p>
+        <ul className="mt-2 space-y-2">
+          {(data?.templates ?? []).map((t) => (
+            <li key={t.id}><div className="text-sm font-medium">{t.name}</div>
+              <ul className="ml-3 space-y-1">{t.versions.map((v) => (
+                <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-medium">v{v.version}</span><Status tone={v.status === "PUBLISHED" ? "success" : v.status === "RETIRED" ? "neutral" : "warning"}>{v.status.toLowerCase()}</Status>
+                  <span className="text-xs text-slate-600">{v.status === "PUBLISHED" || v.status === "RETIRED" ? `approved by ${v.approvedByEmail ?? "-"}${v.contentHash ? ` · ${v.contentHash.slice(0, 10)}` : ""}` : v.status === "REVIEW" ? `submitted by ${v.submittedByEmail ?? "-"}` : `draft by ${v.createdByEmail}`}</span>
+                  {canAuthor && v.status === "DRAFT" && <Button size="sm" disabled={busy} onClick={() => run(() => submitTemplateForReviewAction(v.id), "Submitted for review.")}>Submit for review</Button>}
+                  {canPublish && v.status === "REVIEW" && <><Button size="sm" disabled={busy} onClick={() => run(() => approveAndPublishTemplateAction(v.id), "Approved and published.")}>Approve and publish</Button>
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => { const n = window.prompt("Why is it being returned to draft?"); if (n) void run(() => returnTemplateToDraftAction(v.id, n), "Returned to draft."); }}>Return to draft</Button></>}
+                  {canPublish && v.status === "PUBLISHED" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => retireTemplateVersionAction(v.id), "Retired.")}>Retire</Button>}
+                  {canAuthor && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { const k = window.prompt("Key for the copy (lowercase, hyphens)", `${t.key}-copy`); if (k) void run(() => copyTemplateVersionAction({ versionId: v.id, key: k, name: `${t.name} (copy)`, reason: `Copied from ${t.name} v${v.version}` }), "Copied into a new draft template."); }}>Copy</Button>}
+                </li>))}</ul></li>
+          ))}
+          {data && (data.templates?.length ?? 0) === 0 && !unavailable && <li className="text-sm text-slate-600">No templates yet.</li>}
+        </ul>
       </Panel>
     </main>
   );

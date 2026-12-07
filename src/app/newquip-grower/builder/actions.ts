@@ -13,10 +13,14 @@ import { growerCatalogueSeed } from "@/lib/newquip-builder/grower-catalogue-seed
 import { parseRuleSet } from "@/lib/newquip-builder/rule-schema";
 import { PRODUCT_KINDS } from "@/lib/newquip-builder/product-schema";
 import { createParentWithDraft, discardDraft, listParents, publishVersion, retireVersion, saveDraft, type BuilderAuth, type ParentOut, type VersionRowOut } from "@/lib/newquip-builder/version-store";
+import { growerTemplateDefinition, GROWER_TEMPLATE_KEY } from "@/lib/newquip-builder/template-schema";
+import {
+  approveAndPublishTemplate, copyTemplateVersion, createTemplateWithDraft, listTemplates, retireTemplateVersion, returnTemplateToDraft, saveTemplateDraft, submitTemplateForReview, type TemplateOut, type TemplateVersionOut,
+} from "@/lib/newquip-builder/template-store";
 import { authoriseActor, errText } from "../actor";
 
 export interface BuilderResult<T> { ok: boolean; error?: string; data?: T }
-export interface BuilderView { canAuthor: boolean; canPublish: boolean; products: ParentOut[] | null; ruleSets: ParentOut[] | null }
+export interface BuilderView { canAuthor: boolean; canPublish: boolean; products: ParentOut[] | null; ruleSets: ParentOut[] | null; templates: TemplateOut[] | null }
 
 async function auth(write: boolean): Promise<BuilderAuth> {
   const a = await authoriseActor();
@@ -32,7 +36,7 @@ const wrap = async <T,>(write: boolean, f: (a: BuilderAuth, db: ReturnType<typeo
 };
 
 export async function loadBuilderAction(): Promise<BuilderResult<BuilderView>> {
-  return wrap(false, async (a, db) => ({ canAuthor: a.canAuthor, canPublish: a.canPublish, products: await listParents(db, PRODUCT_SPEC as never, a.orgId), ruleSets: await listParents(db, RULE_SET_SPEC as never, a.orgId) }));
+  return wrap(false, async (a, db) => ({ canAuthor: a.canAuthor, canPublish: a.canPublish, products: await listParents(db, PRODUCT_SPEC as never, a.orgId), ruleSets: await listParents(db, RULE_SET_SPEC as never, a.orgId), templates: await listTemplates(db, a.orgId) }));
 }
 
 export async function createProductAction(input: { key: string; name: string; kind: string; components: unknown; reason: string }): Promise<BuilderResult<ParentOut>> {
@@ -57,6 +61,14 @@ export async function saveRuleSetDraftAction(input: { ruleSetId: string; rules: 
 export async function publishRuleVersionAction(versionId: string): Promise<BuilderResult<VersionRowOut>> { return wrap(true, (a, db) => publishVersion(db, RULE_SET_SPEC, a, { versionId })); }
 export async function retireRuleVersionAction(versionId: string): Promise<BuilderResult<VersionRowOut>> { return wrap(true, (a, db) => retireVersion(db, RULE_SET_SPEC, a, { versionId })); }
 export async function discardRuleDraftAction(versionId: string): Promise<BuilderResult<null>> { return wrap(true, async (a, db) => { await discardDraft(db, RULE_SET_SPEC, a, { versionId }); return null; }); }
+
+export async function createTemplateAction(input: { key: string; name: string; definition: unknown; reason: string }): Promise<BuilderResult<TemplateOut>> { return wrap(true, (a, db) => createTemplateWithDraft(db, a, input)); }
+export async function saveTemplateDraftAction(input: { templateId: string; definition: unknown; reason: string }): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => saveTemplateDraft(db, a, input)); }
+export async function copyTemplateVersionAction(input: { versionId: string; key: string; name: string; reason: string }): Promise<BuilderResult<TemplateOut>> { return wrap(true, (a, db) => copyTemplateVersion(db, a, input)); }
+export async function submitTemplateForReviewAction(versionId: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => submitTemplateForReview(db, a, { versionId })); }
+export async function returnTemplateToDraftAction(versionId: string, note: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => returnTemplateToDraft(db, a, { versionId, note })); }
+export async function approveAndPublishTemplateAction(versionId: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => approveAndPublishTemplate(db, a, { versionId })); }
+export async function retireTemplateVersionAction(versionId: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => retireTemplateVersion(db, a, { versionId })); }
 
 export interface TestLine { itemKey: string; label: string; basis: string; quantityPerRoom: number | null; projectQuantity: number | null }
 export interface RuleTestResult { valid: boolean; issues: string[]; lines: TestLine[] }
@@ -94,6 +106,9 @@ export async function seedGrowerBuilderAction(): Promise<BuilderResult<{ created
     const existingRules = new Set(((await listParents(db, RULE_SET_SPEC as never, a.orgId)) ?? []).map((p) => p.key));
     if (existingRules.has(GROWER_RULE_SET_KEY)) skipped.push(GROWER_RULE_SET_KEY);
     else { await createParentWithDraft(db, RULE_SET_SPEC, a, { key: GROWER_RULE_SET_KEY, name: GROWER_RULE_SET_NAME, content: GROWER_RULES_DATA, reason: "Loaded from the proven Grower House rules (parity-tested)" }); created.push(GROWER_RULE_SET_KEY); }
+    const existingTemplates = new Set(((await listTemplates(db, a.orgId)) ?? []).map((t) => t.key));
+    if (existingTemplates.has(GROWER_TEMPLATE_KEY)) skipped.push(`template:${GROWER_TEMPLATE_KEY}`);
+    else { await createTemplateWithDraft(db, a, { key: GROWER_TEMPLATE_KEY, name: GROWER_RULE_SET_NAME, definition: growerTemplateDefinition(), reason: "Grower House as template data (same items, same rule set; calculations unchanged)" }); created.push(`template:${GROWER_TEMPLATE_KEY}`); }
     return { created, skipped };
   });
 }

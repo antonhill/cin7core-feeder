@@ -2,13 +2,15 @@ import { z } from "zod";
 import { GROWER_ITEM_KEYS } from "@/newquip/grower/types";
 import { GROWER_RULES_DATA, GROWER_RULE_SET_KEY } from "./grower-rules-data";
 import { growerCatalogueSeed } from "./grower-catalogue-seed";
+import { publishBlockers } from "./product-schema";
 
 // A QUOTE TEMPLATE definition is data: which input fields it asks for (rendered dynamically in Phase 1B), which sections and items it contains, which rule set decides quantities and which
 // catalogue product each item uses. References are by KEY (and optionally an exact version); they are resolved to exact versions and content hashes when the template is published and frozen then.
 
 const key = z.string().regex(/^[a-z][a-z0-9_]{1,40}$/);
+const fieldKey = z.string().regex(/^[a-z][A-Za-z0-9_]{1,40}$/);
 const fieldSchema = z.object({
-  key, label: z.string().trim().min(1).max(80),
+  key: fieldKey, label: z.string().trim().min(1).max(80),
   type: z.enum(["number", "integer", "select", "boolean", "text"]),
   required: z.boolean(), unit: z.string().max(20).optional(),
   min: z.number().finite().optional(), max: z.number().finite().optional(),
@@ -57,7 +59,8 @@ export interface ResolvedRefs {
 
 /** Grower House as a template definition (v1). Same items, same rule set: the calculations are the rule set's, unchanged. */
 export function growerTemplateDefinition(): TemplateDefinition {
-  const productKeys = new Set(growerCatalogueSeed().map((p) => p.key));
+  // Only products whose CURRENT composition is fully confirmed (publishable) are catalogue items; the rest stay estimator-mapped exactly as they are in the quote today.
+  const productKeys = new Set(growerCatalogueSeed().filter((p) => publishBlockers(p.kind, p.versions[p.versions.length - 1].components).length === 0).map((p) => p.key));
   const labelOf = (itemKey: string) => GROWER_RULES_DATA.find((r) => r.itemKey === itemKey)?.label ?? itemKey;
   const item = (itemKey: string) => {
     const pk = `grower-${itemKey.replace(/_/g, "-")}`;

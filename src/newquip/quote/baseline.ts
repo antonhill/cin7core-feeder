@@ -86,9 +86,16 @@ export interface AcceptedBaseline {
   exceptions?: BaselineException[];
   /** Server-set at approval from the server-owned POC flag AND the environment gate. Absent only on baselines sealed before this field existed (see approvedInPocMode). */
   pocPresentation?: boolean;
+  /**
+   * The published template version (builder, migration 0137) the quotation was pinned to, with the content hashes of the template and of the rule set it resolved to. Additive: absent on every
+   * baseline sealed before pinning existed (legacy, code-defined template), so no existing hash changes. Sealed with the baseline: a later template, rule or product version cannot reach it.
+   */
+  templatePin?: TemplatePin;
   /** Total contract value, ex VAT, integer cents. */
   contractCents: number;
 }
+
+export interface TemplatePin { templateVersionId: string; templateKey: string; version: number; contentHash: string; ruleSetVersionId: string; ruleSetContentHash: string }
 
 const cents = (rands: number): number => Math.round(rands * 100);
 
@@ -129,6 +136,8 @@ export interface BaselineInput {
   pocPresentation?: boolean;
   /** NQ-008B Phase 2: which SKUs with no captured supplier cost the CURRENT, independently verified supplier pricing covers (supplied by the caller; this module never imports the pricing model). */
   phase2Coverage?: (missingSkus: readonly string[]) => ReadonlySet<string>;
+  /** The pinned template version, resolved by the caller from the quotation's template_version_id (absent for a legacy quotation). */
+  templatePin?: TemplatePin;
 }
 
 type Budget = NonNullable<QuoteEvaluation["budget"]>;
@@ -208,6 +217,7 @@ export function buildAcceptedBaseline(i: BaselineInput): { baseline: AcceptedBas
     ...(exceptions ? { exceptions } : {}),
     // Always an explicit boolean on a new seal: it is the server's own record of the basis, and what tells a new baseline from one sealed before this field existed (see approvedInPocMode).
     pocPresentation: i.pocPresentation === true,
+    ...(i.templatePin ? { templatePin: { ...i.templatePin } } : {}),
     contractCents: subtotalCents,
   };
   return { baseline: deepFreeze(baseline), hash: hashOf(baseline) };
