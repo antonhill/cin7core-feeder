@@ -13,7 +13,7 @@ Branch `security/revoke-anon-org-membership-functions`, based on `origin/main` (
 
 **Definitions.** `is_org_member`: `0001_canonical_schema.sql`. `is_org_admin`: `0052_org_admin_rls.sql`. No other migration (on `origin/main` or on the NewQuip stack) redefines, drops or alters either; none touches their grants.
 
-**SQL callers.** 35 migrations mention them, all inside RLS policies: **77 policies** on `origin/main` call one of them (53 once the NewQuip stack's 0122/0127 have removed direct member-read policies on NewQuip tables). **All 77 are `FOR ... TO PUBLIC`**, i.e. they are also evaluated for `anon` (relevant to section 5). No function body, view or trigger calls them (queried from `pg_proc`: zero), so there is no definer-chain to consider; a SECURITY DEFINER function that did call them would be checked against its owner, not the end user.
+**SQL callers.** 35 migrations mention them, all inside RLS policies: **77 policies** on `origin/main` (counted by the verification script: `hosted-verification.sql` A2) call one of them (53 once the NewQuip stack's 0122/0127 have removed direct member-read policies on NewQuip tables). **All 77 are `FOR ... TO PUBLIC`**, i.e. they are also evaluated for `anon` (relevant to section 5). No function body, view or trigger calls them (queried from `pg_proc`: zero), so there is no definer-chain to consider; a SECURITY DEFINER function that did call them would be checked against its owner, not the end user.
 
 **Application callers.** None. There is no `.rpc("is_org_...")` anywhere in `src/`, and no script calls them. The only mention is a comment in `src/middleware.ts`. They are reached only through RLS.
 
@@ -101,3 +101,6 @@ Please review independently (do not rely on my write-up) and report findings on 
 5. **Test 0134 and `scripts/verify-0134/verify.mjs`:** confirm the assertions would fail against the pre-0134 schema (the verify script's BEFORE checks do exactly that), and that nothing in them can touch a hosted database (they cannot: PGlite only).
 6. **Default privileges.** Decide whether to open a separate change for `alter default privileges ... revoke execute on functions from anon` (not done here by design).
 7. **Numbering.** Confirm 0134 is still free when this is ready to merge (e-sign owns 0131-0133; `main` currently ends at 0125).
+
+## 9. Local validation record (2026-12-07) and hosted test pack
+`scripts/verify-0134/verify.mjs` (PGlite, shim): 16/16 checks pass. Owner postgres, SECURITY DEFINER preserved; before ACL `{=X/postgres,postgres,anon,authenticated,service_role}`, after `{postgres,authenticated,service_role}` (no PUBLIC entry); anon 42501 on both functions; member sees only own org via RLS; service_role intact; idempotent; rollback restores. Known PGlite artefacts: SQL files 0057-0059 (lock-expiry timing) fail on the baseline as well and are unrelated. PGlite is not hosted Supabase: function ownership and default privileges on the real project are NOT proven until `scripts/verify-0134/hosted-verification.sql` and `hosted-api-log-check.md` run on a test environment.

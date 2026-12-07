@@ -126,11 +126,12 @@
    "ok": true,
    "detail": {
     "files": 35,
-    "baselinePassed": 33,
+    "baselinePassed": 32,
     "postPassed": 33,
     "baselineFailures": [
      "0057_sync_locks.test.sql",
-     "0058_job_locks.test.sql"
+     "0058_job_locks.test.sql",
+     "0059_sync_route_locks.test.sql"
     ],
     "postFailures": [
      "0058_job_locks.test.sql",
@@ -138,7 +139,7 @@
     ],
     "postFailureErrors": {
      "0058_job_locks.test.sql": "expired claim should be reclaimable, got 0",
-     "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-06 20:13:17.978+00"
+     "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 05:48:11.6+00"
     }
    }
   }
@@ -195,11 +196,12 @@
  "otherAnonSecdef": [],
  "suite": {
   "files": 35,
-  "baselinePassed": 33,
+  "baselinePassed": 32,
   "postPassed": 33,
   "baselineFailures": [
    "0057_sync_locks.test.sql",
-   "0058_job_locks.test.sql"
+   "0058_job_locks.test.sql",
+   "0059_sync_route_locks.test.sql"
   ],
   "postFailures": [
    "0058_job_locks.test.sql",
@@ -207,7 +209,7 @@
   ],
   "postFailureErrors": {
    "0058_job_locks.test.sql": "expired claim should be reclaimable, got 0",
-   "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-06 20:13:17.978+00"
+   "0059_sync_route_locks.test.sql": "expired lock should be reclaimable with a fresh locked_at, got acquired=t locked_at=2026-12-07 05:48:11.6+00"
   }
  },
  "allPassed": true

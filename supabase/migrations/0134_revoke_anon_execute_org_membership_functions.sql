@@ -1,6 +1,6 @@
 -- 0134: stop the `anon` role (and the PUBLIC pseudo-role) from executing is_org_member(uuid) and is_org_admin(uuid).
 --
--- WHY. Both are SECURITY DEFINER helpers used by ~100 RLS policies (0001, 0052, ...). Postgres grants EXECUTE on every new function to PUBLIC, and Supabase's default
+-- WHY. Both are SECURITY DEFINER helpers used by 77 RLS policies on main (counted from pg_policies; 0001, 0052, ...). Postgres grants EXECUTE on every new function to PUBLIC, and Supabase's default
 -- privileges additionally grant it to anon / authenticated / service_role, so both functions were callable by an UNAUTHENTICATED client through PostgREST
 -- (POST /rest/v1/rpc/is_org_member). The Supabase security advisor flags this (lint 0028 "anon_security_definer_function_executable").
 -- Practical exposure was low: the bodies compare org_members.user_id with auth.uid(), and for role anon auth.uid() is NULL, so the answer is always false and nothing about any
