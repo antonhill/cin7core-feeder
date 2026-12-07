@@ -1,4 +1,4 @@
-// Full-history check of the builder migrations on the REAL schema (every migration 0101-0138 replayed, then the pin guard exercised on the real newquip_quotes).
+// Full-history check of the builder migrations on the REAL schema (every migration 0101-0139 replayed, then the pin guard exercised on the real newquip_quotes).
 // Needs the rehearsal harness, which lives on branch feature/newquip-dedicated-db-rehearsal and resolves the repo from its own location, so copy it in (do not commit it):
 //   cp -R <rehearsal worktree>/scripts/newquip-db-rehearsal scripts/newquip-db-rehearsal
 //   PGLITE_DIR=<scratch with @electric-sql/pglite> REHEARSAL_EXTRA_REF=none node scripts/newquip-builder/full-history-check.mjs

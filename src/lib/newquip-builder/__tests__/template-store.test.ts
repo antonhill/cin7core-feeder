@@ -154,3 +154,67 @@ describe("pinned rules and the calculation are unchanged", () => {
     expect(w.tables.newquip_quotes[0].template_version_id).toBe(v.id);
   });
 });
+
+describe("approve step hardening (review F-A, 4, 5, 6) and separation of duties", () => {
+  const readyForApproval = async () => {
+    const w = await world();
+    const t = await createTemplateWithDraft(w.db, est, { key: GROWER_TEMPLATE_KEY, name: "Grower House", definition: growerTemplateDefinition(), reason: "v1" });
+    await submitTemplateForReview(w.db, est, { versionId: t.versions[0].id });
+    return { w, t };
+  };
+  it("an edit/return/resubmission between the read and the update publishes nothing", async () => {
+    const { w, t } = await readyForApproval();
+    w.hooks.afterRead = (table) => { if (table !== "newquip_quote_template_versions") return; w.hooks.afterRead = undefined; const r = w.tables.newquip_quote_template_versions[0]; r.rev = (r.rev as number) + 3; };
+    await expect(approveAndPublishTemplate(w.db, mgr, { versionId: t.versions[0].id })).rejects.toThrow(/changed while it was being published/);
+    expect(w.tables.newquip_quote_template_versions[0].status).toBe("REVIEW");
+    expect(w.tables.newquip_quote_template_versions[0].content_hash ?? null).toBeNull();
+  });
+  it("a rule set retired between resolution and update is caught, not frozen", async () => {
+    const { w, t } = await readyForApproval();
+    w.hooks.afterRead = (table) => { if (table !== "newquip_rule_versions") return; w.hooks.afterRead = undefined; w.tables.newquip_rule_versions[0].status = "RETIRED"; };
+    await expect(approveAndPublishTemplate(w.db, mgr, { versionId: t.versions[0].id })).rejects.toThrow(/changed while it was being published/);
+    expect(w.tables.newquip_quote_template_versions[0].status).toBe("REVIEW");
+  });
+  it("loadPinnedRules refuses a tampered template definition, resolved reference, or product version", async () => {
+    const { w, t } = await readyForApproval();
+    const v = await approveAndPublishTemplate(w.db, mgr, { versionId: t.versions[0].id });
+    await expect(loadPinnedRules(w.db, "o1", v.id)).resolves.toBeTruthy();
+    const row = w.tables.newquip_quote_template_versions[0];
+    const defBackup = JSON.stringify(row.definition);
+    (row.definition as { sections: { title: string }[] }).sections[0].title = "tampered";
+    await expect(loadPinnedRules(w.db, "o1", v.id)).rejects.toThrow(/no longer matches what was published/);
+    row.definition = JSON.parse(defBackup);
+    const pv = w.tables.newquip_product_versions[0]; const comps = pv.components as { sku: string | null }[]; const was = comps[0].sku; comps[0].sku = "TAMPERED";
+    await expect(loadPinnedRules(w.db, "o1", v.id)).rejects.toThrow(/no longer matches what this template was published with/);
+    comps[0].sku = was;
+    await expect(loadPinnedRules(w.db, "o1", v.id)).resolves.toBeTruthy();
+  });
+  it("a failed first-version insert leaves no orphan template (and no orphan product or rule set)", async () => {
+    const f = fakeDb();
+    f.hooks.failInsert = (t) => t === "newquip_quote_template_versions";
+    await expect(createTemplateWithDraft(f.db, est, { key: "t-one", name: "T", definition: growerTemplateDefinition(), reason: "r" })).rejects.toThrow(/simulated/);
+    expect(f.tables.newquip_quote_templates).toEqual([]);
+    const g = fakeDb(); g.hooks.failInsert = (t) => t === "newquip_product_versions" || t === "newquip_rule_versions";
+    await expect(createParentWithDraft(g.db, RULE_SET_SPEC, mgr, { key: "rs-one", name: "R", content: GROWER_RULES_DATA, reason: "r" })).rejects.toThrow(/simulated/);
+    expect(g.tables.newquip_rule_sets).toEqual([]);
+  });
+  it("separation of duties: the submitter cannot approve by default", async () => {
+    const w = await world();
+    const t = await createTemplateWithDraft(w.db, mgr, { key: GROWER_TEMPLATE_KEY, name: "G", definition: growerTemplateDefinition(), reason: "v1" });
+    await submitTemplateForReview(w.db, mgr, { versionId: t.versions[0].id });
+    await expect(approveAndPublishTemplate(w.db, mgr, { versionId: t.versions[0].id })).rejects.toThrow(/different Manager/);
+    await expect(approveAndPublishTemplate(w.db, { ...mgr, email: "M@X " }, { versionId: t.versions[0].id })).rejects.toThrow(/different Manager/); // case/space tricks do not bypass it
+    await expect(approveAndPublishTemplate(w.db, { ...mgr, allowSelfApproval: true }, { versionId: t.versions[0].id })).rejects.toThrow(/reason for approving your own/);
+    expect(w.tables.newquip_quote_template_versions[0].status).toBe("REVIEW");
+    const v = await approveAndPublishTemplate(w.db, { ...mgr, allowSelfApproval: true }, { versionId: t.versions[0].id, selfApprovalReason: "single-Manager organisation" });
+    expect(v.status).toBe("PUBLISHED");
+    expect(w.tables.newquip_quote_template_versions[0].sod_override_reason).toBe("single-Manager organisation");
+    const ev = w.tables.newquip_builder_events.find((e) => e.action === "approved_and_published")!;
+    expect((ev.detail as { selfApprovalOverride: string }).selfApprovalOverride).toBe("single-Manager organisation");
+  });
+  it("a different approver needs no override and records none", async () => {
+    const { w, t } = await readyForApproval();
+    await approveAndPublishTemplate(w.db, mgr, { versionId: t.versions[0].id });
+    expect(w.tables.newquip_quote_template_versions[0].sod_override_reason).toBeUndefined();
+  });
+});

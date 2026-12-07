@@ -62,7 +62,10 @@ export async function createTemplateWithDraft(db: Db, a: BuilderAuth, input: { k
   if (t.error) { if (missingTable(t.error.message)) fail(PENDING); fail(/duplicate key|unique/i.test(t.error.message) ? "That key already exists." : t.error.message); }
   const tr = t.data as Row;
   const v = await db.from(V).insert({ org_id: a.orgId, template_id: tr.id, version: 1, definition, reason, created_by_email: a.email, ...(input.parentVersionId ? { parent_version_id: input.parentVersionId } : {}) }).select("*").single();
-  if (v.error) fail(v.error.message);
+  if (v.error) {
+    await db.from(T).delete().eq("org_id", a.orgId).eq("id", tr.id as string); // no orphan template without a version
+    fail(v.error.message);
+  }
   await audit(db, a, "quote_template", tr.id as string, "created", { key: input.key, copiedFrom: input.parentVersionId ?? null });
   return { id: tr.id as string, key: input.key, name, createdByEmail: a.email, versions: [toVersion(v.data as Row)] };
 }
@@ -144,20 +147,32 @@ export async function resolveTemplateRefs(db: Db, orgId: string, def: TemplateDe
   return { refs: { ruleSet: { key: def.ruleSetKey, versionId: rs.id as string, version: rs.version as number, contentHash: rs.content_hash as string }, items }, blockers };
 }
 
-/** Manager: approves a version in review and publishes it. Resolves and freezes every reference, stamps the content hash. */
-export async function approveAndPublishTemplate(db: Db, a: BuilderAuth, input: { versionId: string }): Promise<TemplateVersionOut> {
+/**
+ * Manager: approves a version in review and publishes it. Resolves and freezes every reference, stamps the content hash.
+ * The update is conditional on the revision that was read (an edit, return-to-draft or resubmission in between publishes nothing), the references are re-resolved immediately before it
+ * (a rule set or product retired in between is caught), and separation of duties applies: the approver must not be the submitter unless the deployment allows it AND a reason is recorded.
+ */
+export async function approveAndPublishTemplate(db: Db, a: BuilderAuth, input: { versionId: string; selfApprovalReason?: string }): Promise<TemplateVersionOut> {
   needManager(a);
   const row = await loadVersion(db, a.orgId, input.versionId);
   if (row.status !== "REVIEW") fail("Only a version in review can be approved and published.");
+  const self = String(row.submitted_by_email ?? "").trim().toLowerCase() === a.email.trim().toLowerCase();
+  let override: string | null = null;
+  if (self) {
+    if (!a.allowSelfApproval) fail("A different Manager must approve this version: the person who submitted it cannot approve it.");
+    override = clean(input.selfApprovalReason ?? "", "A reason for approving your own submission", 500);
+  }
   const def = parseTemplateDefinition(row.definition);
   const { refs, blockers } = await resolveTemplateRefs(db, a.orgId, def);
   if (!refs) fail("It cannot be published yet: " + blockers.slice(0, 6).join("; ") + (blockers.length > 6 ? `; and ${blockers.length - 6} more` : ""));
+  const again = await resolveTemplateRefs(db, a.orgId, def); // a reference retired between the first resolution and the update must not be frozen
+  if (!again.refs || JSON.stringify(again.refs) !== JSON.stringify(refs)) fail("A rule set or product it uses changed while it was being published. Review it and publish again.");
   const hash = contentHash({ definition: def, resolvedRefs: refs });
   const now = new Date().toISOString();
-  const u = await db.from(V).update({ status: "PUBLISHED", resolved_refs: refs, content_hash: hash, approved_by_email: a.email, approved_at: now, published_by_email: a.email, published_at: now })
-    .eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "REVIEW").select("*").single();
-  if (u.error) fail(u.error.message);
-  await audit(db, a, "quote_template_version", input.versionId, "approved_and_published", { version: row.version, contentHash: hash, submittedBy: row.submitted_by_email, ruleVersion: refs.ruleSet.version });
+  const u = await db.from(V).update({ status: "PUBLISHED", resolved_refs: refs, content_hash: hash, approved_by_email: a.email, approved_at: now, published_by_email: a.email, published_at: now, ...(override ? { sod_override_reason: override } : {}) })
+    .eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "REVIEW").eq("rev", row.rev as number).select("*").single();
+  if (u.error || !u.data) fail("The draft was changed while it was being published. Review it and publish again.");
+  await audit(db, a, "quote_template_version", input.versionId, "approved_and_published", { version: row.version, contentHash: hash, submittedBy: row.submitted_by_email, ruleVersion: refs.ruleSet.version, ...(override ? { selfApprovalOverride: override } : {}) });
   return toVersion(u.data as Row);
 }
 
@@ -171,11 +186,21 @@ export async function retireTemplateVersion(db: Db, a: BuilderAuth, input: { ver
   return toVersion(u.data as Row);
 }
 
-/** The rules a quotation pinned to this template version is evaluated with: exactly the rule-set version frozen at publication, checked against its recorded hash. */
+/**
+ * The rules a quotation pinned to this template version is evaluated with: exactly the rule-set version frozen at publication. Everything frozen is verified first: the template version's own
+ * content hash (definition + resolved references), every referenced product version's hash and content, and the rule set's hash and content. Any mismatch refuses (tamper / corruption).
+ */
 export async function loadPinnedRules(db: Db, orgId: string, templateVersionId: string): Promise<RuleDef[]> {
   const row = await loadVersion(db, orgId, templateVersionId);
   if (row.status !== "PUBLISHED" && row.status !== "RETIRED") fail("That template version is not published.");
   const refs = row.resolved_refs as ResolvedRefs;
+  if (contentHash({ definition: parseTemplateDefinition(row.definition), resolvedRefs: refs }) !== row.content_hash) fail("This template version no longer matches what was published.");
+  for (const it of refs.items) {
+    const pv = await db.from("newquip_product_versions").select("components, content_hash").eq("org_id", orgId).eq("id", it.versionId).maybeSingle();
+    if (pv.error || !pv.data) fail(`The product ${it.productKey} this template was published with could not be read.`);
+    const p = pv.data as Row;
+    if (p.content_hash !== it.contentHash || contentHash(p.components) !== it.contentHash) fail(`The product ${it.productKey} no longer matches what this template was published with.`);
+  }
   const rv = await db.from("newquip_rule_versions").select("rules, content_hash").eq("org_id", orgId).eq("id", refs.ruleSet.versionId).maybeSingle();
   if (rv.error || !rv.data) fail("The rule set this template was published with could not be read.");
   const d = rv.data as Row;

@@ -28,7 +28,8 @@ async function auth(write: boolean): Promise<BuilderAuth> {
   const canAuthor = !a.demo && (a.roles.has("estimator") || a.roles.has("manager"));
   const canPublish = !a.demo && a.roles.has("manager");
   if (!write && !canAuthor) throw new Error("Only an Estimator or Manager can view the catalogue and rules.");
-  return { orgId: a.orgId, email: a.email, canAuthor, canPublish };
+  // Separation of duties on template approval is ENFORCED by default; a single-Manager organisation must opt in explicitly (and every self-approval then records a reason in the audit trail).
+  return { orgId: a.orgId, email: a.email, canAuthor, canPublish, allowSelfApproval: process.env.NEWQUIP_BUILDER_ALLOW_SELF_APPROVAL === "true" };
 }
 
 const wrap = async <T,>(write: boolean, f: (a: BuilderAuth, db: ReturnType<typeof createServiceRoleClient>) => Promise<T>): Promise<BuilderResult<T>> => {
@@ -67,7 +68,7 @@ export async function saveTemplateDraftAction(input: { templateId: string; defin
 export async function copyTemplateVersionAction(input: { versionId: string; key: string; name: string; reason: string }): Promise<BuilderResult<TemplateOut>> { return wrap(true, (a, db) => copyTemplateVersion(db, a, input)); }
 export async function submitTemplateForReviewAction(versionId: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => submitTemplateForReview(db, a, { versionId })); }
 export async function returnTemplateToDraftAction(versionId: string, note: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => returnTemplateToDraft(db, a, { versionId, note })); }
-export async function approveAndPublishTemplateAction(versionId: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => approveAndPublishTemplate(db, a, { versionId })); }
+export async function approveAndPublishTemplateAction(versionId: string, selfApprovalReason?: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => approveAndPublishTemplate(db, a, { versionId, selfApprovalReason })); }
 export async function retireTemplateVersionAction(versionId: string): Promise<BuilderResult<TemplateVersionOut>> { return wrap(true, (a, db) => retireTemplateVersion(db, a, { versionId })); }
 
 export interface TestLine { itemKey: string; label: string; basis: string; quantityPerRoom: number | null; projectQuantity: number | null }

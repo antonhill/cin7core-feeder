@@ -30,6 +30,7 @@ await db.exec(sql("0136_newquip_builder_rules.sql"));
 await db.exec("create table newquip_quotes (id uuid primary key default gen_random_uuid(), org_id uuid not null references organizations (id) on delete cascade, quote_ref text)"); // stand-in for 0102
 await db.exec(sql("0137_newquip_quote_templates.sql"));
 await db.exec(sql("0138_newquip_builder_revision_counter.sql"));
+await db.exec(sql("0139_newquip_builder_review_hardening.sql"));
 ok(true, "0135 and 0136 apply on a clean database");
 // idempotent re-run of the table DDL is not required, but the migrations must not error twice on create-if-not-exists parts
 const o1 = (await db.query("insert into organizations(name) values ('A') returning id")).rows[0].id;
@@ -149,6 +150,39 @@ console.log("-- revision counter (0138)");
   const rid = (await db.query("insert into newquip_rule_versions(org_id,rule_set_id,version,rules,reason,created_by_email) values ($1,$2,1,'[]','r','a@x') returning id", [o1, sid])).rows[0].id;
   await db.query("update newquip_rule_versions set reason='r2' where id=$1", [rid]);
   ok((await db.query("select rev from newquip_rule_versions where id=$1", [rid])).rows[0].rev === 2, "rule versions bump rev too");
+}
+console.log("-- review hardening (0139)");
+{
+  const TV = "newquip_quote_template_versions";
+  const tp = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'sod1','S','a@x') returning id", [o1])).rows[0].id;
+  const mk = async (ver) => (await db.query(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email) values ($1,$2,$3,'{}','r','a@x') returning id`, [o1, tp, ver])).rows[0].id;
+  const pub = (id, approver, extra = "") => db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email=$2, published_at=now(), published_by_email=$2, content_hash=$3, resolved_refs='{}'${extra} where id=$1`, [id, approver, H]);
+  const v1 = await mk(1);
+  await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='m@x' where id=$1`, [v1]);
+  // approve step is conditional on the rev that was read (stale-rev case)
+  const rev = (await db.query(`select rev from ${TV} where id=$1`, [v1])).rows[0].rev;
+  await db.query(`update ${TV} set status='DRAFT', submitted_at=null, submitted_by_email=null where id=$1`, [v1]);
+  await db.query(`update ${TV} set definition='{"edited":1}' where id=$1`, [v1]);
+  await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='m@x' where id=$1`, [v1]);
+  const stale = await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='z@x', published_at=now(), published_by_email='z@x', content_hash=$2, resolved_refs='{}' where id=$1 and rev=$3 returning id`, [v1, H, rev]);
+  ok(stale.rows.length === 0, "approve conditional on a stale rev (returned to draft, edited, resubmitted) updates nothing");
+  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash='${H}', resolved_refs='{}' where id='${v1}'`, /someone other than the submitter/, "self-approval is refused by the database");
+  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash='${H}', resolved_refs='{}', sod_override_reason='  ' where id='${v1}'`, /violates check/, "a blank override reason is refused");
+  await pub(v1, "m@x", ", sod_override_reason='single-Manager organisation'"); ok(true, "self-approval with a recorded override reason is accepted");
+  await fails(`update ${TV} set sod_override_reason=null where id='${v1}'`, /only be recorded when publishing|immutable/, "the override record cannot be edited afterwards");
+  const v2 = await mk(2);
+  await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='e@x' where id=$1`, [v2]);
+  await fails(`update ${TV} set sod_override_reason='sneaky' where id='${v2}'`, /only be recorded when publishing|illegal status change|frozen/, "the override cannot be set outside publishing");
+  await pub(v2, "m@x"); ok(true, "a different approver publishes with no override");
+  // orphan parents can be removed; parents with versions cannot
+  const orphan = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'orph1','O','a@x') returning id", [o1])).rows[0].id;
+  await db.query("delete from newquip_quote_templates where id=$1", [orphan]); ok(true, "a template with no versions can be removed (orphan clean-up)");
+  await fails(`delete from newquip_quote_templates where id='${tp}'`, /never deleted/, "a template with versions still cannot be deleted");
+  const op = (await db.query("insert into newquip_products(org_id,key,name,kind,created_by_email) values ($1,'orph2','O','ITEM','a@x') returning id", [o1])).rows[0].id;
+  await db.query("delete from newquip_products where id=$1", [op]); ok(true, "a product with no versions can be removed");
+  const os = (await db.query("insert into newquip_rule_sets(org_id,key,name,created_by_email) values ($1,'orph3','O','a@x') returning id", [o1])).rows[0].id;
+  await db.query("delete from newquip_rule_sets where id=$1", [os]); ok(true, "a rule set with no versions can be removed");
+  ok(!(await db.query("select has_function_privilege('anon','newquip_quote_template_versions_sod_guard()','execute') a")).rows[0].a, "sod guard not executable by anon");
 }
 // org deletion cascades cleanly, including published history
 await db.query("delete from organizations where id=$1", [o1]); ok(true, "deleting an organisation cascades through published history");

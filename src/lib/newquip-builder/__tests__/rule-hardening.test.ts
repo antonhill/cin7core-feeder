@@ -34,6 +34,18 @@ describe("verified-rule parity (synthetic promotion of the lighting rule)", () =
     const led = calculateGrowerHouseWith(ruleDefsToGrowerRules(rules), i).lines.find((x) => x.itemKey === "led_light")!;
     expect(led.basis).toBe("awaiting_validation"); expect(led.quantityPerRoom).toBeNull();
   });
+  it("PINNED BEHAVIOUR: a verified data rule with an absent input falls through the normal order - estimator entry, then default, then typed input - before 'awaiting'", () => {
+    const mk = (extra: Record<string, unknown>) => ruleDefsToGrowerRules(parseRuleSet(GROWER_RULES_DATA.map((r) => r.itemKey === "led_light"
+      ? { ...r, classification: "verified", treatment: "auto_calculated", mode: "automatic", estimatorEntry: true, verified: { kind: "input", field: "coolingSystemLengthM" }, ...extra } : r)));
+    const i = cfg(); i.coolingSystemLengthM = null;
+    const lineOf = (rules: ReturnType<typeof mk>, c: GrowerConfigurationInput) => calculateGrowerHouseWith(rules, c).lines.find((x) => x.itemKey === "led_light")!;
+    expect(lineOf(mk({ default: undefined }), i).basis).toBe("awaiting_validation");                                   // nothing else supplies it
+    expect(lineOf(mk({}), i).basis).toBe("system_default");                                                            // the confirmed default (ceil(area/25)) applies
+    const withEstimator = { ...structuredClone(i), estimatorQuantities: { led_light: 7 } };
+    expect(lineOf(mk({ default: undefined }), withEstimator)).toMatchObject({ basis: "estimator_input", quantityPerRoom: 7 }); // the estimator's entry applies
+    const ok = { ...structuredClone(i), coolingSystemLengthM: 12 };
+    expect(lineOf(mk({}), ok)).toMatchObject({ basis: "system_calculated", quantityPerRoom: 12 });                      // once the input exists the verified rule wins
+  });
   it("the built-in behaviour is unchanged", () => { expect(calculateGrowerHouse(cfg()).lines.length).toBe(GROWER_RULES.length); });
 });
 

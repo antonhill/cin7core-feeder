@@ -31,5 +31,12 @@ Phase 1 builder migrations are numbered by one owner (this workstream): **0135**
 - **Review fixes:** F1 publish is conditional on the `rev` that was hashed (concurrent-edit test); F2 verified-rule parity test and no hidden null cast (a verified expression that cannot be evaluated gives no quantity); F5 divisor floor and finite-result checks; F3 catalogue/test-panel reads need Estimator or Manager.
 - **Not wired (decision needed):** pinning at quotation creation. `pinQuoteToTemplateVersion` (Manager) exists and is tested, but `createQuote` does not pin yet, so new quotations stay legacy until that flow change is approved. Rule authoring in the page is JSON-based (validated on save); form-based rule authoring is Phase 1B.
 
+## Update 2: second review (F-A and follow-ups), migration 0139
+- **F-A:** `approveAndPublishTemplate` is conditional on the `rev` it read (message identical to `publishVersion`), and the references are re-resolved immediately before the update so a rule set or product retired in between is caught. db-test covers the stale-rev approve case.
+- **Pinned-rule integrity:** `loadPinnedRules` now also verifies the template version's own content hash (definition + resolved references) and every referenced product version's hash and content.
+- **No orphan parents:** `createParentWithDraft` / `createTemplateWithDraft` delete the parent if the first-version insert fails (0139 lets a parent with no versions be removed; one with versions still cannot).
+- **Separation of duties (owner decision still needed):** the approver must differ from the submitter. Enforced in the store AND by a database trigger (0139, case/space-insensitive). Default ENFORCED. A single-Manager deployment can set `NEWQUIP_BUILDER_ALLOW_SELF_APPROVAL=true`; a self-approval then needs a reason, stored on the version (`sod_override_reason`, immutable once published) and in the audit event. NOTE: the NewQuip POC has one person acting in all three roles, so UAT will need this switch on, or a second Manager.
+- **Verified-rule fallback (documented, pinned by test):** a data rule marked verified whose input is absent yields no verified quantity and the normal order continues: estimator entry, then confirmed default, then typed input, then "awaiting validation". The built-in constants have no verified rule, so existing behaviour is unchanged.
+
 ## Not done
 B3 template lifecycle (review state, `template_version_id` pin on quotes), B6 freeze regression across versions, rule-authoring forms, dynamic input forms, second template (Phase 1B).

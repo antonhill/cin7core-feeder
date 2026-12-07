@@ -3,7 +3,7 @@
 export type Row = Record<string, unknown>;
 export function fakeDb() {
   const tables: Record<string, Row[]> = {};
-  const hooks: { afterRead?: (table: string) => void } = {};
+  const hooks: { afterRead?: (table: string) => void; failInsert?: (table: string) => boolean } = {};
   let n = 0;
   const q = (table: string) => {
     const rows = (tables[table] ??= []);
@@ -11,6 +11,7 @@ export function fakeDb() {
     const exec = (): { data: unknown; error: { message: string } | null } => {
       const hit = () => rows.filter((r) => filters.every((f) => f(r)));
       if (op === "insert") {
+        if (hooks.failInsert?.(table)) return { data: null, error: { message: "simulated insert failure" } };
         if (table.endsWith("s") && payload.key && rows.some((r) => r.org_id === payload.org_id && r.key === payload.key)) return { data: null, error: { message: "duplicate key value violates unique constraint" } };
         const r = { id: `id${++n}`, created_at: "2026-12-07T00:00:00Z", status: "DRAFT", rev: 1, content_hash: null, published_by_email: null, published_at: null, retired_at: null, ...payload }; rows.push(r); return { data: r, error: null };
       }

@@ -11,7 +11,11 @@ const missingTable = (m: string) => /does not exist|schema cache|relation/i.test
 const PENDING = "The builder is not available yet (database migration pending).";
 
 /** Who is asking. Built from the server-side actor in the action layer (never from client input). */
-export interface BuilderAuth { orgId: string; email: string; canAuthor: boolean; canPublish: boolean }
+export interface BuilderAuth {
+  orgId: string; email: string; canAuthor: boolean; canPublish: boolean;
+  /** Separation of duties on template approval is ENFORCED unless the deployment explicitly sets this (a single-Manager organisation); a self-approval then also needs a recorded reason. */
+  allowSelfApproval?: boolean;
+}
 
 export interface VersionKindSpec<C> {
   entity: "product" | "rule_set";
@@ -80,7 +84,10 @@ export async function createParentWithDraft<C>(db: Db, spec: VersionKindSpec<C>,
   if (p.error) { if (missingTable(p.error.message)) fail(PENDING); fail(/duplicate key|unique/i.test(p.error.message) ? "That key already exists." : p.error.message); }
   const parent = p.data as Record<string, unknown>;
   const v = await db.from(spec.versionTable).insert({ org_id: a.orgId, [spec.fk]: parent.id, version: 1, [spec.contentCol]: content, reason, created_by_email: a.email }).select("*").single();
-  if (v.error) fail(v.error.message);
+  if (v.error) {
+    await db.from(spec.parentTable).delete().eq("org_id", a.orgId).eq("id", parent.id as string); // no orphan parent without a version (the database allows removing a version-less parent)
+    fail(v.error.message);
+  }
   const ver = toVersion(spec as VersionKindSpec<unknown>, v.data as Record<string, unknown>);
   await audit(db, a, spec.entity, parent.id as string, "created", { key: input.key, version: 1 });
   return { id: parent.id as string, key: input.key, name, kind: parent.kind as string | undefined, createdByEmail: a.email, createdAt: parent.created_at as string, versions: [ver] };
