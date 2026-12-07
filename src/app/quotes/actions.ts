@@ -4,7 +4,7 @@ import { createServiceRoleClient } from "@/supabase/server";
 import { requireModuleAccess, requireModuleWrite } from "@/lib/authorization";
 import { QUOTES_MODULE } from "@/app/module-nav";
 import { isNewquipPocOrg, NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
-import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/toolbox-quote-write";
+import { newquipQuoteSubmitGate } from "@/newquip/toolbox-quote-write";
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
 import { fetchCustomerDefaults, type Cin7CustomerDefaults } from "@/cin7/customers";
@@ -538,14 +538,15 @@ export interface SubmitQuoteResult {
 export async function submitQuoteAction(quoteId: string): Promise<QuoteActionResult<SubmitQuoteResult>> {
   if (!quoteId) return { ok: false, error: "Missing quote id." };
   try {
-    const { orgId } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
+    const { orgId, email: actorEmail } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
     // NewQuip POC: creating Cin7 quotations from this Toolbox is controlled by its OWN switch (NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED, src/newquip/toolbox-quote-write.ts), independent of the
     // NewQuip Grower Cin7 write switch. Default OFF: refused on the server, by the organisation's immutable id, BEFORE anything is read or sent to Cin7; it does not depend on the UI.
     // Reading and saving drafts is unaffected, and every other organisation behaves exactly as before.
     const newquip = isNewquipPocOrg(orgId);
-    if (newquip && !toolboxQuoteWritesEnabled(process.env)) {
-      const off = newquipQuoteSubmitGate(process.env, NEWQUIP_POC_CIN7_INSTANCE_ID);
-      return { ok: false, error: off.ok ? "Creating Cin7 quotations from the Toolbox is not enabled for this organization yet. Nothing was sent to Cin7." : off.error };
+    if (newquip) {
+      // Fail closed BEFORE any read: environment, database, target instance and actor must all be approved (see toolbox-quote-write.ts).
+      const pre = newquipQuoteSubmitGate(process.env, NEWQUIP_POC_CIN7_INSTANCE_ID, actorEmail);
+      if (!pre.ok) return { ok: false, error: pre.error };
     }
     const db = createServiceRoleClient();
 
@@ -560,7 +561,7 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     }
     if (newquip) {
       // The switch is on: the quotation must target the NewQuip POC Cin7 instance (never another instance, whatever id the saved quote carries).
-      const g = newquipQuoteSubmitGate(process.env, q.instance_id);
+      const g = newquipQuoteSubmitGate(process.env, q.instance_id, actorEmail);
       if (!g.ok) return { ok: false, error: g.error };
     }
     if (!q.customer_name) return { ok: false, error: "Choose a customer before submitting." };

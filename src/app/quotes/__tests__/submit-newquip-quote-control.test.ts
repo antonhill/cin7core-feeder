@@ -23,6 +23,7 @@ const NEWQUIP_POC = "e1aea782-d095-47ad-90fb-4fa65c9bf855";
 const POC_INSTANCE = "30eac8f2-d55c-486c-be70-a5f2d778a761";
 const OTHER_INSTANCE = "99999999-9999-4999-8999-999999999999";
 const REF = "pnzwjqjovxxdikxtfngq";
+const APPROVED = { NEWQUIP_TOOLBOX_QUOTE_WRITE_INSTANCE_IDS: POC_INSTANCE, NEWQUIP_TOOLBOX_QUOTE_WRITE_USER_EMAILS: "Shirnel@NewQuip.co.za, other@spark.co.za" };
 const WIRED = { SUPABASE_URL: `https://${REF}.supabase.co`, NEXT_PUBLIC_SUPABASE_URL: `https://${REF}.supabase.co` };
 
 const quote = (over: Record<string, unknown> = {}) => ({ id: "q1", status: "draft", customer_name: "Test Customer", location: "Main", instance_id: POC_INSTANCE, tax_inclusive: false, price_tier: null, sales_rep: null, notes: "", overall_margin_pct: 20, estimated_gp: 100, margin_revenue_ex_tax: 500, margin_scope: "all", ...over });
@@ -73,25 +74,25 @@ describe("NewQuip Toolbox quotation switch (independent of the Grower Cin7 write
     expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("switch on but the deployment is not wired to the NewQuip database: refused", async () => {
-    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co" });
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co" });
     expect((await submitQuoteAction("q1")).ok).toBe(false);
     expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("switch on but the quote targets another Cin7 instance: refused, nothing sent", async () => {
-    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
     vi.mocked(createServiceRoleClient).mockReturnValue(db(quote({ instance_id: OTHER_INSTANCE })));
     const r = await submitQuoteAction("q1");
-    expect(r.ok === false && r.error).toMatch(/not linked to the NewQuip POC Cin7 instance/);
+    expect(r.ok === false && r.error).toMatch(/not linked to the approved NewQuip POC Cin7 instance/);
     expect(loadCin7Credentials).not.toHaveBeenCalled(); expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("the module-access check still runs first (a user without Quotes access is refused)", async () => {
-    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
     vi.mocked(requireModuleWrite).mockRejectedValue(new Error("You don't have access to this feature."));
     expect((await submitQuoteAction("q1") as { error: string }).error).toBe("You don't have access to this feature.");
     expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("ON + NewQuip instance: Shirnel's submit reaches Cin7 once and returns the real Cin7 reference", async () => {
-    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
     const r = await submitQuoteAction("q1");
     expect(r).toEqual({ ok: true, data: { cin7SaleId: "sale-1", cin7QuoteNumber: "SO-00099" } });
     expect(createSaleQuote).toHaveBeenCalledTimes(1);
@@ -101,7 +102,7 @@ describe("NewQuip Toolbox quotation switch (independent of the Grower Cin7 write
     expect((charges ?? []).map((c) => [c.description, c.unitPrice, c.taxRule, c.taxRatePct])).toEqual([["Freight", 350, "VAT 15%", 15]]);
   });
   it("retry: a claim already completed returns the SAME reference and creates nothing; one in progress is refused", async () => {
-    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
     vi.mocked(claimQuoteCreation).mockResolvedValue({ claimed: false, existingStatus: "completed", cin7SaleId: "sale-1", quoteNumber: "SO-00099" } as never);
     expect(await submitQuoteAction("q1")).toEqual({ ok: true, data: { cin7SaleId: "sale-1", cin7QuoteNumber: "SO-00099" } });
     vi.mocked(claimQuoteCreation).mockResolvedValue({ claimed: false, existingStatus: "pending" } as never);
@@ -109,7 +110,7 @@ describe("NewQuip Toolbox quotation switch (independent of the Grower Cin7 write
     expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("an already-submitted quote returns its stored reference without touching Cin7", async () => {
-    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
     vi.mocked(createServiceRoleClient).mockReturnValue(db(quote({ status: "submitted", cin7_sale_id: "sale-1", cin7_quote_number: "SO-00099" })));
     expect(await submitQuoteAction("q1")).toEqual({ ok: true, data: { cin7SaleId: "sale-1", cin7QuoteNumber: "SO-00099" } });
     expect(createSaleQuote).not.toHaveBeenCalled();
@@ -120,6 +121,45 @@ describe("NewQuip Toolbox quotation switch (independent of the Grower Cin7 write
     vi.mocked(createServiceRoleClient).mockReturnValue(db(quote({ instance_id: OTHER_INSTANCE })));
     expect((await submitQuoteAction("q1")).ok).toBe(true);
     expect(createSaleQuote).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("D4 hardening: the switch alone is never enough (every refusal sends nothing to Cin7)", () => {
+  const refused = async () => { const r = await submitQuoteAction("q1"); expect(r.ok).toBe(false); expect(createServiceRoleClient).not.toHaveBeenCalled(); expect(loadCin7Credentials).not.toHaveBeenCalled(); expect(createSaleQuote).not.toHaveBeenCalled(); return r; };
+  it("switch true + approved lists but PRODUCTION without the UAT credential store: refused", async () => {
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, VERCEL_ENV: "production" }); await refused();
+  });
+  it("local / test / unknown environments: refused", async () => {
+    for (const v of [undefined, "development", "test", "Preview", ""]) { env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, VERCEL_ENV: v }); await refused(); }
+  });
+  it("production + UAT credential store is an approved environment (still needs every other check)", async () => {
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, VERCEL_ENV: "production", CIN7_CREDENTIAL_STORE: "uat" });
+    expect((await submitQuoteAction("q1")).ok).toBe(true);
+  });
+  it("wrong or half-wired Supabase ref (server or public): refused", async () => {
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, NEXT_PUBLIC_SUPABASE_URL: "https://bbbbbbbbbbbbbbbbbbbb.supabase.co" }); await refused();
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, SUPABASE_URL: undefined }); await refused();
+  });
+  it("instance allowlist missing, empty, malformed or naming another instance: refused", async () => {
+    for (const v of [undefined, "", " , ", OTHER_INSTANCE, "30eac8f2", `*`]) {
+      env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, NEWQUIP_TOOLBOX_QUOTE_WRITE_INSTANCE_IDS: v });
+      const r = await submitQuoteAction("q1"); expect(r.ok).toBe(false);
+    }
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("actor not authorised: missing list, empty list, user absent, null email: refused", async () => {
+    for (const v of [undefined, "", " , ", "someone.else@x.com"]) { env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED, NEWQUIP_TOOLBOX_QUOTE_WRITE_USER_EMAILS: v }); const r = await submitQuoteAction("q1"); expect(r.ok === false && r.error).toMatch(/not (authorised|enabled)|authorised/); }
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
+    vi.mocked(requireModuleWrite).mockResolvedValue({ userId: "u", orgId: NEWQUIP_POC, email: null } as never);
+    expect((await submitQuoteAction("q1")).ok).toBe(false);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("email match is case-insensitive and exact (no substring or domain match)", async () => {
+    env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true", ...APPROVED });
+    vi.mocked(requireModuleWrite).mockResolvedValue({ userId: "u", orgId: NEWQUIP_POC, email: "xshirnel@newquip.co.za" } as never);
+    expect((await submitQuoteAction("q1")).ok).toBe(false);
+    vi.mocked(requireModuleWrite).mockResolvedValue({ userId: "u", orgId: NEWQUIP_POC, email: "SHIRNEL@newquip.co.za" } as never);
+    expect((await submitQuoteAction("q1")).ok).toBe(true);
   });
 });
 
