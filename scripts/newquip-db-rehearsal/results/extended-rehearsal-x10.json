@@ -1,0 +1,173 @@
+{
+ "scale": 10,
+ "checks": {
+  "copy committed with every checksum matching (authUsers=require, ids pre-created)": {
+   "ok": true,
+   "detail": {
+    "rows": 4327,
+    "ms": 1027
+   }
+  },
+  "identity: target auth.users ids == source org members ids (same UUIDs)": {
+   "ok": true,
+   "detail": {
+    "users": 5
+   }
+  },
+  "permissions: org_members role per user identical": {
+   "ok": true
+  },
+  "permissions: org_functional_roles identical (NewQuip Rep/Estimator/Manager assignments)": {
+   "ok": true,
+   "detail": {
+    "rows": 8
+   }
+  },
+  "permissions: every user_id referenced by a role resolves to an auth user": {
+   "ok": true
+  },
+  "identity: no password hash, session or MFA material was transferred": {
+   "ok": true
+  },
+  "identity: super_admins NOT copied (platform privilege must be re-granted deliberately)": {
+   "ok": true
+  },
+  "MFA: re-enrolment list computed (owners/admins forced by middleware; enrolled non-privileged users listed for manual notice)": {
+   "ok": true,
+   "detail": {
+    "forced": 2,
+    "manualNotice": 1
+   }
+  },
+  "storage: every object named by the TARGET database copied, read-back hash verified": {
+   "ok": true,
+   "detail": {
+    "objects": 2
+   }
+  },
+  "storage: target audit clean (hash+size vs DB, no orphans)": {
+   "ok": true
+  },
+  "storage: logo_url rewritten to the new project host": {
+   "ok": true
+  },
+  "storage: a corrupted source object is refused (not laundered into the new project)": {
+   "ok": true
+  },
+  "integrity: newquip_quotes row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 200
+   }
+  },
+  "integrity: newquip_quote_documents row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 1
+   }
+  },
+  "integrity: approval_requests row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 880
+   }
+  },
+  "integrity: approval_events row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 1700
+   }
+  },
+  "integrity: project_claims row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 170
+   }
+  },
+  "integrity: projects row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 200
+   }
+  },
+  "integrity: project_stages row-by-row checksum identical": {
+   "ok": true,
+   "detail": {
+    "rows": 600
+   }
+  },
+  "integrity: approval totals (count, approved, amount) reconcile source = target": {
+   "ok": true,
+   "detail": {
+    "requests": 880,
+    "approved": 780,
+    "amount": 387640000
+   }
+  },
+  "integrity: approval event history per request identical (append-only audit preserved)": {
+   "ok": true,
+   "detail": {
+    "request_id": "77777777-0000-4000-8000-000000000001",
+    "n": 2,
+    "h": "505b5bcc5e72d7647453e53b49ad7101"
+   }
+  },
+  "integrity: claim arithmetic gap and totals identical (no financial drift)": {
+   "ok": true,
+   "detail": {
+    "claims": 170,
+    "arithmetic_gap": 0,
+    "total": 187000
+   }
+  },
+  "integrity: frozen quotation baseline hashes and document hashes identical": {
+   "ok": true,
+   "detail": {
+    "quote_ref": "syn-newquip_quote_documents-quote_ref-ORGA",
+    "baseline_hash": "0007ab0007ab0007ab0007ab0007ab0007ab0007ab0007ab0007ab0007ab0007",
+    "content_hash": "e07c99452ce12a8365053618c6891d32a397e6c359c82d0334ac0ca3b63726fd"
+   }
+  },
+  "integrity: approval_events remains append-only in target (trigger live)": {
+   "ok": true
+  },
+  "isolation: no other-organisation data in target": {
+   "ok": true,
+   "detail": {
+    "orgScopedTables": 102
+   }
+  },
+  "recovery: NewQuip database rebuilt from schema + logical copy of ITSELF, all checksums match": {
+   "ok": true,
+   "detail": {
+    "totalMs": 2371,
+    "rows": 4327
+   }
+  }
+ },
+ "timings": {
+  "createUsersMs": 6,
+  "migration": {
+   "preflightMs": 142,
+   "copyMs": 378,
+   "verifyMs": 144,
+   "totalMs": 1027
+  },
+  "storageCopyMs": 0,
+  "recoveryBootstrapMs": 1745,
+  "recoveryCopyMs": 626,
+  "recoveryTotalMs": 2371
+ },
+ "counts": {
+  "rowsCopied": 4327,
+  "publicSequencesInTarget": 0
+ },
+ "mfa": {
+  "sourceUsersWithVerifiedFactor": 2,
+  "targetFactors": 0,
+  "forcedReenrolmentOwnersAdmins": 2,
+  "note": "src/middleware.ts forces aal2 challenge only for users who HAVE a verified factor and forces enrolment for owners/admins of write-enabled orgs; copied users have none, so owners/admins are routed to /settings/security?mfa=required at first login. Other previously enrolled members are NOT forced: the cut-over runbook must list them (below) and ask them to re-enrol.",
+  "enrolledNonPrivilegedNeedingManualNotice": 1
+ },
+ "allPassed": true
+}

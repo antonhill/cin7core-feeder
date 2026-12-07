@@ -1,0 +1,1176 @@
+{
+ "order": "numeric",
+ "excluded": [
+  "0095"
+ ],
+ "pgVersion": "19.0",
+ "startMs": 63,
+ "shimMs": 2526,
+ "totalMs": 3822,
+ "migrations": 128,
+ "passed": 127,
+ "failed": 1,
+ "failures": [
+  {
+   "file": "0058_job_locks.sql",
+   "ok": false,
+   "ms": 6,
+   "error": "relation \"push_jobs\" does not exist"
+  }
+ ],
+ "counts": {
+  "tables": 114,
+  "views": 1,
+  "materialized_views": 0,
+  "functions": 126,
+  "policies": 56,
+  "triggers": 65,
+  "indexes": 261,
+  "types_enum": 14,
+  "rls_enabled_tables": 114
+ },
+ "names": {
+  "tables": [
+   "activity_log",
+   "approval_events",
+   "approval_notifications",
+   "approval_policies",
+   "approval_policy_events",
+   "approval_requests",
+   "approval_settings",
+   "assembly_bom_lines",
+   "assembly_builds",
+   "assembly_consumption_lines",
+   "billing_checkout_tokens",
+   "bom_alert_notifications",
+   "bom_alert_settings",
+   "box_label_print_state",
+   "categories",
+   "category_instances",
+   "cin7_instances",
+   "cin7_rate_limits",
+   "custom_reports",
+   "customer_addresses",
+   "customer_contacts",
+   "customer_sync_state",
+   "customers",
+   "import_batches",
+   "import_rows",
+   "newquip_company_profiles",
+   "newquip_fx_rates",
+   "newquip_indicative_price_snapshots",
+   "newquip_package_mappings",
+   "newquip_pricing_revisions",
+   "newquip_project_template_versions",
+   "newquip_project_templates",
+   "newquip_quote_customers",
+   "newquip_quote_documents",
+   "newquip_quote_responses",
+   "newquip_quote_sends",
+   "newquip_quotes",
+   "newquip_response_evidence",
+   "newquip_response_links",
+   "newquip_response_reviews",
+   "order_fulfillment_export_columns",
+   "org_functional_role_events",
+   "org_functional_roles",
+   "org_member_module_audit",
+   "org_members",
+   "organization_scorecards",
+   "organizations",
+   "picking_calendar_settings",
+   "po_creation_claims",
+   "price_tiers",
+   "product_availability",
+   "production_bom_items",
+   "production_bom_operations",
+   "production_bom_versions",
+   "production_operations",
+   "production_orders",
+   "products",
+   "project_cin7_links",
+   "project_cin7_sale_creations",
+   "project_cin7_sale_links",
+   "project_claim_cin7_postings",
+   "project_claim_lines",
+   "project_claims",
+   "project_cost_entries",
+   "project_deliveries",
+   "project_delivery_allocations",
+   "project_delivery_events",
+   "project_milestone_confirmations",
+   "project_opening_commitments",
+   "project_progress_events",
+   "project_stage_allocations",
+   "project_stages",
+   "project_variation_schedule_amendments",
+   "project_variation_stages",
+   "project_variations",
+   "projects",
+   "pull_jobs",
+   "purchase_order_lines",
+   "purchase_planner_settings",
+   "purchase_receipt_lines",
+   "purchases",
+   "purchases_sync_state",
+   "push_jobs",
+   "quote_creation_claims",
+   "quote_lines",
+   "quotes",
+   "sale_lines",
+   "sale_order_lines",
+   "sale_pick_pack_lines",
+   "sales",
+   "sales_sync_state",
+   "scorecard_actions",
+   "scorecard_definitions",
+   "scorecard_metric_definitions",
+   "scorecard_metric_results",
+   "scorecard_review_events",
+   "scorecard_reviews",
+   "scorecard_sections",
+   "ship_by_change_notifications",
+   "ship_by_change_pending",
+   "ship_by_notification_reps",
+   "ship_by_notification_settings",
+   "stock_transfer_creation_claims",
+   "super_admins",
+   "supplier_addresses",
+   "supplier_contacts",
+   "supplier_plan_created_po_lines",
+   "supplier_sync_state",
+   "suppliers",
+   "sync_locks",
+   "sync_route_attempts",
+   "sync_route_locks",
+   "sync_state",
+   "uoms"
+  ],
+  "views": [
+   "scorecard_bottleneck_orders_v"
+  ],
+  "functions": [
+   "amend_variation_schedule",
+   "approval_append_only_guard",
+   "approval_decide",
+   "approval_decide_staged",
+   "approval_enqueue",
+   "approval_event",
+   "approval_mark_viewed",
+   "approval_notifications_guard",
+   "approval_policy_save",
+   "approval_reassign",
+   "approval_record_reminder",
+   "approval_requests_guard",
+   "approval_submit",
+   "approval_submit_staged",
+   "check_scorecard_section_weights_on_delete",
+   "check_scorecard_section_weights_on_upsert",
+   "cin7_rate_limit_acquire",
+   "cin7_rate_limit_report_cooldown",
+   "create_self_serve_org",
+   "is_org_admin",
+   "is_org_member",
+   "newquip_append_only_guard",
+   "newquip_apply_pricing_revision",
+   "newquip_company_profiles_guard",
+   "newquip_company_profiles_version",
+   "newquip_fx_rates_guard",
+   "newquip_handoff_with_snapshot",
+   "newquip_indicative_price_snapshots_guard",
+   "newquip_package_mappings_guard",
+   "newquip_pricing_revisions_guard",
+   "newquip_project_template_versions_guard",
+   "newquip_project_templates_guard",
+   "newquip_quote_customers_guard",
+   "newquip_quote_documents_guard",
+   "newquip_quote_responses_guard",
+   "newquip_quote_sends_guard",
+   "newquip_quotes_acceptance_flag_guard",
+   "newquip_quotes_guard",
+   "newquip_response_evidence_guard",
+   "newquip_response_links_guard",
+   "newquip_response_reviews_guard",
+   "org_member_module_audit_append_only",
+   "org_role_assign",
+   "org_role_remove",
+   "po_creation_claim",
+   "prevent_finalised_result_mutation",
+   "prevent_finalised_review_mutation",
+   "prevent_scorecard_review_event_mutation",
+   "project_append_only_guard",
+   "project_cin7_sale_creations_guard",
+   "project_cin7_sale_links_creation_guard",
+   "project_cin7_sale_links_guard",
+   "project_cin7_sale_links_role_guard",
+   "project_claim_cin7_postings_guard",
+   "project_claim_cin7_postings_lines_guard",
+   "project_claim_lines_guard",
+   "project_claims_guard",
+   "project_cost_entries_guard",
+   "project_delivery_allocations_guard",
+   "project_has_committed_claim",
+   "project_opening_commitments_guard",
+   "project_opening_commitments_scope_guard",
+   "project_progress_events_append_only",
+   "project_schedule_balanced",
+   "project_stages_guard",
+   "project_unresolved_obligations",
+   "project_variation_amendments_append_only",
+   "project_variation_stages_guard",
+   "project_variations_guard",
+   "project_variations_schedule_guard",
+   "projects_billing_scope_guard",
+   "projects_closure_guard",
+   "projects_guard",
+   "projects_original_contract_guard",
+   "purchase_refresh_queue",
+   "quote_creation_claim",
+   "recompute_customer_hash",
+   "recompute_product_hash",
+   "recompute_production_bom_hash",
+   "recompute_supplier_hash",
+   "record_ship_by_change_pending",
+   "replace_product_availability",
+   "replace_purchase_detail",
+   "replace_purchase_detail_guarded",
+   "report_calendar_banner_counts",
+   "report_inventory_movement",
+   "report_inventory_movement_lines",
+   "report_order_fulfillment",
+   "report_order_fulfillment_all_page_json",
+   "report_order_fulfillment_fs",
+   "report_order_fulfillment_json",
+   "report_order_fulfillment_lines",
+   "report_order_fulfillment_lines_fs",
+   "report_order_fulfillment_lines_json",
+   "report_order_fulfillment_queue_candidates",
+   "report_order_fulfillment_queue_page_json",
+   "report_order_fulfillment_tab_counts",
+   "report_reorder",
+   "report_sales_by_product",
+   "report_sales_facts",
+   "report_sales_pivot",
+   "report_scorecard_bottleneck_dashboard",
+   "report_scorecard_bottleneck_orders",
+   "report_scorecard_bottleneck_summary",
+   "report_scorecard_shipment_unclear_summary",
+   "report_ship_today_counts",
+   "report_stock_health",
+   "report_stocktake_staged_stock",
+   "report_supplier_plan_location_demand",
+   "scorecard_finalise_review",
+   "scorecard_reverse_finalisation",
+   "set_member_modules",
+   "stock_transfer_creation_claim",
+   "trg_child_touch",
+   "trg_customer_address_touch",
+   "trg_customer_contact_touch",
+   "trg_customer_touch",
+   "trg_product_touch",
+   "trg_production_bom_child_touch",
+   "trg_production_bom_version_touch",
+   "trg_supplier_address_touch",
+   "trg_supplier_contact_touch",
+   "trg_supplier_touch",
+   "try_acquire_sync_lock",
+   "try_acquire_sync_route_lock",
+   "variation_stage_cents"
+  ],
+  "policies": [
+   "activity_log.org members read activity_log",
+   "assembly_builds.org members read assembly_builds",
+   "bom_alert_settings.org admins manage bom_alert_settings",
+   "bom_alert_settings.org members read bom_alert_settings",
+   "box_label_print_state.org members read box_label_print_state",
+   "categories.org members read categories",
+   "cin7_instances.org admins manage instances",
+   "custom_reports.org members manage custom_reports",
+   "custom_reports.org members read custom_reports",
+   "customer_addresses.org members read customer_addresses",
+   "customer_contacts.org members read customer_contacts",
+   "customer_sync_state.org members read customer_sync_state",
+   "customers.org members read customers",
+   "import_batches.org members read import_batches",
+   "import_rows.org members read import_rows",
+   "order_fulfillment_export_columns.org members manage order_fulfillment_export_columns",
+   "order_fulfillment_export_columns.org members read order_fulfillment_export_columns",
+   "org_members.members read own membership rows",
+   "organization_scorecards.org members read organization_scorecards",
+   "organizations.members read own org",
+   "picking_calendar_settings.org admins manage picking_calendar_settings",
+   "picking_calendar_settings.org members read picking_calendar_settings",
+   "price_tiers.org members read price_tiers",
+   "product_availability.org members read product_availability",
+   "production_bom_operations.org members read production_bom_operations",
+   "production_bom_versions.org members read production_bom_versions",
+   "pull_jobs.org members manage pull_jobs",
+   "purchase_order_lines.org members read purchase_order_lines",
+   "purchase_planner_settings.org admins manage purchase_planner_settings",
+   "purchase_planner_settings.org members read purchase_planner_settings",
+   "purchase_receipt_lines.org members read purchase_receipt_lines",
+   "purchases.org members read purchases",
+   "purchases_sync_state.org members read purchases_sync_state",
+   "push_jobs.org members manage push_jobs",
+   "sale_order_lines.org members read sale_order_lines",
+   "sale_pick_pack_lines.org members read sale_pick_pack_lines",
+   "sales.org members read sales",
+   "sales_sync_state.org members read sales_sync_state",
+   "scorecard_actions.org members read scorecard_actions",
+   "scorecard_definitions.authenticated users read scorecard_definitions",
+   "scorecard_metric_definitions.authenticated users read scorecard_metric_definitions",
+   "scorecard_metric_results.org members read scorecard_metric_results",
+   "scorecard_review_events.org members read scorecard_review_events",
+   "scorecard_reviews.org members read scorecard_reviews",
+   "scorecard_sections.authenticated users read scorecard_sections",
+   "ship_by_notification_reps.org admins manage ship_by_notification_reps",
+   "ship_by_notification_reps.org members read ship_by_notification_reps",
+   "ship_by_notification_settings.org admins manage ship_by_notification_settings",
+   "ship_by_notification_settings.org members read ship_by_notification_settings",
+   "supplier_addresses.org members read supplier_addresses",
+   "supplier_contacts.org members read supplier_contacts",
+   "supplier_plan_created_po_lines.org members read supplier_plan_created_po_lines",
+   "supplier_sync_state.org members read supplier_sync_state",
+   "suppliers.org members read suppliers",
+   "sync_state.org members read sync_state",
+   "uoms.org members read uoms"
+  ],
+  "triggers": [
+   "approval_events.approval_events_append_only_trg",
+   "approval_notifications.approval_notifications_guard_trg",
+   "approval_policy_events.approval_policy_events_append_only_trg",
+   "approval_requests.approval_requests_guard_trg",
+   "assembly_bom_lines.assembly_bom_lines_touch",
+   "customer_addresses.customer_addresses_touch",
+   "customer_contacts.customer_contacts_touch",
+   "customers.customers_touch",
+   "newquip_company_profiles.newquip_company_profiles_guard_trg",
+   "newquip_company_profiles.newquip_company_profiles_version_trg",
+   "newquip_fx_rates.newquip_fx_rates_guard_trg",
+   "newquip_indicative_price_snapshots.newquip_indicative_price_snapshots_guard_trg",
+   "newquip_package_mappings.newquip_package_mappings_guard_trg",
+   "newquip_pricing_revisions.newquip_pricing_revisions_guard_trg",
+   "newquip_project_template_versions.newquip_project_template_versions_guard_trg",
+   "newquip_project_templates.newquip_project_templates_guard_trg",
+   "newquip_quote_customers.newquip_quote_customers_guard_trg",
+   "newquip_quote_documents.newquip_quote_documents_guard_trg",
+   "newquip_quote_responses.newquip_quote_responses_guard_trg",
+   "newquip_quote_sends.newquip_quote_sends_guard_trg",
+   "newquip_quotes.newquip_quotes_acceptance_flag_guard_trg",
+   "newquip_quotes.newquip_quotes_guard_trg",
+   "newquip_response_evidence.newquip_response_evidence_guard_trg",
+   "newquip_response_links.newquip_response_links_guard_trg",
+   "newquip_response_reviews.newquip_response_reviews_guard_trg",
+   "org_functional_role_events.org_functional_role_events_append_only_trg",
+   "org_member_module_audit.org_member_module_audit_append_only_trg",
+   "price_tiers.price_tiers_touch",
+   "production_bom_items.production_bom_items_touch",
+   "production_bom_operations.production_bom_operations_touch",
+   "production_bom_versions.production_bom_versions_touch",
+   "products.products_touch",
+   "project_cin7_sale_creations.project_cin7_sale_creations_guard_trg",
+   "project_cin7_sale_links.project_cin7_sale_links_creation_guard_trg",
+   "project_cin7_sale_links.project_cin7_sale_links_guard_trg",
+   "project_cin7_sale_links.project_cin7_sale_links_role_guard_trg",
+   "project_claim_cin7_postings.project_claim_cin7_postings_guard_trg",
+   "project_claim_cin7_postings.project_claim_cin7_postings_lines_guard_trg",
+   "project_claim_lines.project_claim_lines_guard_trg",
+   "project_claims.project_claims_guard_trg",
+   "project_cost_entries.project_cost_entries_guard_trg",
+   "project_delivery_allocations.project_delivery_allocations_guard_trg",
+   "project_delivery_events.project_delivery_events_append_only_trg",
+   "project_milestone_confirmations.project_milestone_confirmations_append_only_trg",
+   "project_opening_commitments.project_opening_commitments_guard_trg",
+   "project_opening_commitments.project_opening_commitments_scope_guard_trg",
+   "project_progress_events.project_progress_events_append_only_trg",
+   "project_stages.project_stages_guard_trg",
+   "project_variation_schedule_amendments.project_variation_amendments_append_only_trg",
+   "project_variation_stages.project_variation_stages_guard_trg",
+   "project_variations.project_variations_guard_trg",
+   "project_variations.project_variations_schedule_guard_trg",
+   "projects.projects_billing_scope_guard_trg",
+   "projects.projects_closure_guard_trg",
+   "projects.projects_guard_trg",
+   "projects.projects_original_contract_guard_trg",
+   "scorecard_metric_results.scorecard_metric_results_prevent_finalised_mutation",
+   "scorecard_review_events.scorecard_review_events_append_only",
+   "scorecard_reviews.scorecard_reviews_prevent_finalised_mutation",
+   "scorecard_sections.scorecard_section_weights_delete",
+   "scorecard_sections.scorecard_section_weights_insert",
+   "scorecard_sections.scorecard_section_weights_update",
+   "supplier_addresses.supplier_addresses_touch",
+   "supplier_contacts.supplier_contacts_touch",
+   "suppliers.suppliers_touch"
+  ]
+ },
+ "results": [
+  {
+   "file": "0001_canonical_schema.sql",
+   "ok": true,
+   "ms": 29,
+   "error": null
+  },
+  {
+   "file": "0002_harden_function_search_paths.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0003_production_bom_items_unique.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0004_product_status.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0005_product_costing_method.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0006_product_cin7_type.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0007_product_brand.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0008_product_full_fields.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null
+  },
+  {
+   "file": "0009_force_resync_description.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0010_product_supplier_push.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0011_super_admins.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0012_org_logo.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0013_customers_suppliers.sql",
+   "ok": true,
+   "ms": 21,
+   "error": null
+  },
+  {
+   "file": "0014_customer_supplier_sync.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null
+  },
+  {
+   "file": "0015_customer_supplier_contacts.sql",
+   "ok": true,
+   "ms": 24,
+   "error": null
+  },
+  {
+   "file": "0016_customer_credit_limit_hash.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0017_full_contact_address_hash.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0018_sales_reporting.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null
+  },
+  {
+   "file": "0019_sales_report_function.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0020_sales_pivot_function.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0021_org_disabled_modules.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0022_activity_log.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0023_billing_and_trials.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0024_purchase_receipts.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0025_purchase_receipt_lines_key.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0026_assembly_builds.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0027_inventory_movement_report.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0028_custom_reports.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0029_custom_reports_sales_facts.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0030_product_availability.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0031_stock_health_report.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0032_sale_fulfillment_fields.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0033_order_fulfillment_report.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0034_order_fulfillment_improvements.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null
+  },
+  {
+   "file": "0035_backorder_eta.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0036_customer_reference.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0037_category_instances.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0038_subscription_event_ordering.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0039_org_member_module_permissions.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0040_sync_route_attempts.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0041_production_tracking.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0042_production_tracking_stage_detail.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0043_production_tracking_planned_quantity.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0044_production_tracking_current_input_shortfall.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0045_production_tracking_output_wastage.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0046_production_tracking_tags_and_output.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0047_pull_jobs.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null
+  },
+  {
+   "file": "0048_reorder_report.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0049_supplier_plan_location_demand.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0050_supplier_plan_created_po_lines.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0051_purchase_planner_settings.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0052_org_admin_rls.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0053_stocktake_staged_stock.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0054_cin7_rate_limit.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0055_po_creation_claims.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0056_stock_transfer_creation_claims.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null
+  },
+  {
+   "file": "0057_sync_locks.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null
+  },
+  {
+   "file": "0058_job_locks.sql",
+   "ok": false,
+   "ms": 6,
+   "error": "relation \"push_jobs\" does not exist"
+  },
+  {
+   "file": "0059_sync_route_locks.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null
+  },
+  {
+   "file": "0060_purchases_sync_state.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0061_fulfilment_view_start_date.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0062_ready_to_invoice.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0063_box_label_queue.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null
+  },
+  {
+   "file": "0064_fix_report_order_fulfillment_lines_perf.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0065_picking_calendar.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0066_ship_by_notifications.sql",
+   "ok": true,
+   "ms": 14,
+   "error": null
+  },
+  {
+   "file": "0067_bom_alerts.sql",
+   "ok": true,
+   "ms": 9,
+   "error": null
+  },
+  {
+   "file": "0068_backorder_po_linkage.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0069_order_fulfillment_qty_aggregates.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0070_order_fulfillment_export_columns.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0071_box_label_snapshot_requalify.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0072_reconstruct_category_instances_rls.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0074_atomic_snapshot_replace.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0075_cin7_rate_limit_fingerprint_and_cooldown.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0076_atomic_self_serve_org.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0077_billing_checkout_tokens.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0078_fix_admin_only_settings_rls.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0079_category_instances_service_role_only.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0080_claim_ambiguous_never_age_reclaims.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0081_fulfilment_grain_invoicing.sql",
+   "ok": true,
+   "ms": 121,
+   "error": null
+  },
+  {
+   "file": "0082_order_fulfillment_date_scoping.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0083_fix_date_scoping_performance.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0084_quotes.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null
+  },
+  {
+   "file": "0085_hide_quotes_module_by_default.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0086_quote_line_margin_treatment.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0087_fix_order_fulfillment_timeout.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0088_sync_failure_policy.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0089_order_fulfillment_single_call.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0090_calendar_ship_by_window.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0091_order_fulfillment_server_paging.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0092_warehouse_performance_scorecard.sql",
+   "ok": true,
+   "ms": 12,
+   "error": null
+  },
+  {
+   "file": "0093_warehouse_performance_bottleneck_queues.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0094_hide_warehouse_performance_module_by_default.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0096_sale_pick_pack_lines_ship_state.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0097_warehouse_queue_fulfilment_level_shipping.sql",
+   "ok": true,
+   "ms": 5,
+   "error": null
+  },
+  {
+   "file": "0098_warehouse_queue_view_scan_consolidation.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0099_warehouse_backorders_exclude_terminal_orders.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0100_warehouse_closed_shipped_uninvoiced_control.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0101_newquip_projects.sql",
+   "ok": true,
+   "ms": 19,
+   "error": null
+  },
+  {
+   "file": "0102_newquip_quotes_and_variations.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null
+  },
+  {
+   "file": "0103_project_opening_commitments.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0104_project_cin7_claim_posting.sql",
+   "ok": true,
+   "ms": 6,
+   "error": null
+  },
+  {
+   "file": "0105_project_multi_sale_variation_billing.sql",
+   "ok": true,
+   "ms": 21,
+   "error": null
+  },
+  {
+   "file": "0106_project_variation_safeguards.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0107_project_delivery_allocation_and_milestones.sql",
+   "ok": true,
+   "ms": 8,
+   "error": null
+  },
+  {
+   "file": "0108_project_cost_entries.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0109_newquip_package_mappings.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0110_newquip_commercial_approvals.sql",
+   "ok": true,
+   "ms": 180,
+   "error": null
+  },
+  {
+   "file": "0111_newquip_project_templates.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0112_newquip_roles_and_staged_approvals.sql",
+   "ok": true,
+   "ms": 8,
+   "error": null
+  },
+  {
+   "file": "0113_newquip_fx_rates.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0114_newquip_email_suppressed_status.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0115_newquip_customer_quotation_delivery.sql",
+   "ok": true,
+   "ms": 23,
+   "error": null
+  },
+  {
+   "file": "0116_newquip_delivery_privilege_hardening.sql",
+   "ok": true,
+   "ms": 1,
+   "error": null
+  },
+  {
+   "file": "0117_newquip_customer_response_portal.sql",
+   "ok": true,
+   "ms": 15,
+   "error": null
+  },
+  {
+   "file": "0120_project_partial_claim_lines.sql",
+   "ok": true,
+   "ms": 3,
+   "error": null
+  },
+  {
+   "file": "0121_warehouse_performance_review_audit_and_reversal.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0122_newquip_database_level_rep_isolation.sql",
+   "ok": true,
+   "ms": 11,
+   "error": null
+  },
+  {
+   "file": "0123_newquip_indicative_price_snapshots.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "0124_purchase_receipt_key_includes_purchase.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null
+  },
+  {
+   "file": "0125_purchase_refresh_queue_and_guarded_replace.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "0126_newquip_pricing_revisions.sql",
+   "ok": true,
+   "ms": 11,
+   "error": null
+  },
+  {
+   "file": "0127_toolbox_cost_confidentiality.sql",
+   "ok": true,
+   "ms": 12,
+   "error": null
+  },
+  {
+   "file": "0128_cin7_instances_uat_credential_column.sql",
+   "ok": true,
+   "ms": 0,
+   "error": null
+  },
+  {
+   "file": "0129_org_member_module_access_audit.sql",
+   "ok": true,
+   "ms": 7,
+   "error": null
+  },
+  {
+   "file": "0130_newquip_approved_quote_billing_address_refresh.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  },
+  {
+   "file": "00461_reconstruct_push_jobs.sql",
+   "ok": true,
+   "ms": 4,
+   "error": null
+  },
+  {
+   "file": "00521_reorder_report_net_on_order.sql",
+   "ok": true,
+   "ms": 2,
+   "error": null
+  }
+ ]
+}
