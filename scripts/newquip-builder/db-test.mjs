@@ -8,9 +8,10 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-if (!process.env.PGLITE_DIR) { console.error("Set PGLITE_DIR (a scratch dir with @electric-sql/pglite installed)"); process.exit(2); }
-const { PGlite } = await import(pathToFileURL(resolve(process.env.PGLITE_DIR, "node_modules/@electric-sql/pglite/dist/index.js")).href);
-const db = new PGlite();
+// verify-hosted.mjs passes a rolled-back sandbox on an already migrated database: the local stand-in setup is then skipped.
+const hosted = globalThis.__hostedDb;
+if (!hosted && !process.env.PGLITE_DIR) { console.error("Set PGLITE_DIR (a scratch dir with @electric-sql/pglite installed)"); process.exit(2); }
+const db = hosted ?? new (await import(pathToFileURL(resolve(process.env.PGLITE_DIR, "node_modules/@electric-sql/pglite/dist/index.js")).href)).PGlite();
 let passed = 0;
 const ok = (c, l) => { if (!c) throw new Error("FAILED: " + l); passed++; console.log("  ok  " + l); };
 const fails = async (sql, re, l, params) => { try { await db.query(sql, params); } catch (e) { ok(re.test(e.message), `${l} (${e.message.slice(0, 90)})`); return; } throw new Error("FAILED (no error): " + l); };
@@ -34,6 +35,7 @@ async function realRefs(org, { product = false } = {}) {
   return { json: JSON.stringify(refs), rv, pv };
 }
 
+if (!hosted) {
 await db.exec(`
   do $$ begin
     create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -50,6 +52,7 @@ await db.exec(sql("0138_newquip_builder_revision_counter.sql"));
 await db.exec(sql("0139_newquip_builder_review_hardening.sql"));
 await db.exec(sql("0140_newquip_builder_publish_integrity.sql"));
 ok(true, "0135 and 0136 apply on a clean database");
+}
 // idempotent re-run of the table DDL is not required, but the migrations must not error twice on create-if-not-exists parts
 const o1 = (await db.query("insert into organizations(name) values ('A') returning id")).rows[0].id;
 const o2 = (await db.query("insert into organizations(name) values ('B') returning id")).rows[0].id;
