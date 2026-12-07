@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Status } from "@/components/ui/Status";
-import { GROWER_RULES, CCM_FEEDER_CAPACITY_PIGS, PIGS_PER_DRINKER } from "@/newquip/grower/rules";
+import { CCM_FEEDER_CAPACITY_PIGS, PIGS_PER_DRINKER } from "@/newquip/grower/rules";
+import { ruleFor, ruleTableFor } from "@/lib/newquip-builder/rule-table";
 import { CHARGE_LABEL, type BridgeLine, type ChargeKey } from "@/newquip/grower/quote-bridge";
 import { valueKindOf, VALUE_KIND_LABEL, type ValueKind } from "@/newquip/grower/bom-view";
 import { mappingControlFor } from "@/newquip/grower/mapping-access";
@@ -42,6 +43,7 @@ export function LineDecisionsTable({ draft, ev, edit, roles, editable, mode, qua
   draft: QuoteDraft; ev: QuoteEvaluation; edit: Edit; roles: ReadonlySet<string>; editable: boolean; mode: "rep" | "estimator"; quantitiesEditable: boolean;
 }) {
   const cfg = draft.config;
+  const rules = ruleTableFor(draft); // the quotation's own (pinned) rule table when it has one
   const budget = ev.budget;
   const bridgeByKey = new Map<string, BridgeLine>((budget?.lines ?? []).map((b) => [b.itemKey, b]));
   const rep = mode === "rep";
@@ -56,7 +58,7 @@ export function LineDecisionsTable({ draft, ev, edit, roles, editable, mode, qua
         </thead>
         <tbody>
           {ev.calc.lines.map((l) => {
-            const rule = GROWER_RULES.find((r) => r.itemKey === l.itemKey)!;
+            const rule = ruleFor(rules, l.itemKey);
             const b = bridgeByKey.get(l.itemKey);
             const kind = valueKindOf(l);
             const k = l.itemKey as GrowerItemKey;
@@ -136,11 +138,12 @@ export function ChargesSection({ draft, edit }: { draft: QuoteDraft; edit: Edit 
 /** Customer-driven exclusions with their required reasons. */
 export function ExclusionsSection({ draft, ev, edit }: { draft: QuoteDraft; ev: QuoteEvaluation; edit: Edit }) {
   const cfg = draft.config;
+  const rules = ruleTableFor(draft);
   return (
     <>
       <p className="mt-2 text-xs text-slate-600">Everything in the template is required by default. Exclude a section only at the customer&apos;s request, with a reason that stays visible and is frozen in the baseline.</p>
       <ul className="mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-        {ev.calc.lines.filter((l) => !GROWER_RULES.find((r) => r.itemKey === l.itemKey)!.optionalKey).map((l) => {
+        {ev.calc.lines.filter((l) => !ruleFor(rules, l.itemKey).optionalKey).map((l) => {
           const k = l.itemKey as GrowerItemKey;
           const on = cfg.exclusions?.[k] !== undefined;
           return (

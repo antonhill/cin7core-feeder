@@ -246,3 +246,26 @@ export async function pinForNewQuote(db: Db, orgId: string, ctx: { poc: boolean;
   if (ctx.poc || !pinnedTemplateEnabled(ctx.env)) return undefined;
   return resolveCurrentPinnedTemplate(db, orgId, GROWER_TEMPLATE_KEY);
 }
+
+/**
+ * Re-verifies a quotation's stored pin against the database BEFORE anything is signed off or sealed. The pin lives in the quotation draft (server-owned, but stored data): this proves it is still exactly what was
+ * published. Checks, each refusing on mismatch: the draft pin and the row's `template_version_id` agree (a pin cannot be dropped from either side); the template version row is published (or retired, never draft)
+ * with the same version number and content hash; its own hash over definition + resolved references still holds; every referenced product and the rule set still match their recorded hashes; and the frozen
+ * rule set carried in the draft is byte-for-byte the published one. An unpinned quotation (no pin, no column) is not affected.
+ */
+export async function verifyStoredPin(db: Db, orgId: string, stored: { templateVersionId: string | null | undefined; pin: PinnedTemplate | undefined }): Promise<void> {
+  const { pin } = stored; const col = stored.templateVersionId ?? null;
+  if (!pin && !col) return; // legacy / unpinned
+  const refuse = (why: string): never => fail(`This quotation's pinned template no longer matches what was published (${why}). Nothing was signed off or sealed.`);
+  if (!pin || !col) refuse("the pin and the quotation's recorded template version disagree");
+  const p = pin as PinnedTemplate;
+  if (col !== p.templateVersionId) refuse("the pin and the quotation's recorded template version disagree");
+  const row = await loadVersion(db, orgId, p.templateVersionId);
+  if (row.status !== "PUBLISHED" && row.status !== "RETIRED") refuse("the template version is not published");
+  const refs = row.resolved_refs as ResolvedRefs | null;
+  if (!refs || row.content_hash !== p.contentHash || row.version !== p.version) refuse("the template version differs");
+  if (refs!.ruleSet.versionId !== p.ruleSetVersionId || refs!.ruleSet.contentHash !== p.ruleSetContentHash) refuse("the rule set reference differs");
+  let dbRules: RuleDef[];
+  try { dbRules = await loadPinnedRules(db, orgId, p.templateVersionId); } catch (e) { return refuse(e instanceof Error ? e.message : "verification failed"); }
+  if (contentHash(dbRules) !== p.ruleSetContentHash || contentHash(p.rules) !== p.ruleSetContentHash) refuse("the frozen rule set differs from the published one");
+}

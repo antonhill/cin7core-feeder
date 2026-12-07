@@ -31,6 +31,7 @@ import { verifyMappings } from "./mapping-check";
 import { effectiveMappings, mappedSkus } from "@/newquip/grower/mapping-integrity";
 import { buildIndicativeSnapshot } from "@/newquip/pricing/indicative-snapshot";
 import { handoffWithSnapshot } from "./indicative-store";
+import { verifyStoredPin } from "@/lib/newquip-builder/template-store";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 
@@ -40,6 +41,8 @@ function fail(message: string): never {
 
 export interface QuoteRecord {
   id: string;
+  /** The published template version the quotation is pinned to (migration 0137); null for every legacy quotation. */
+  template_version_id?: string | null;
   org_id: string;
   quote_ref: string;
   revision: number;
@@ -338,6 +341,7 @@ export async function estimatorSignOff(db: Db, orgId: string, roles: ReadonlySet
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "ESTIMATOR_SIGN_OFF");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // a pinned quotation is re-verified against the published template before it is signed off
   const ev = evaluateDraft(q.draft, ctx);
   const chk = checkSignOff({ readiness: ev.readiness, totalExVatCents: totalCents(ev), customerConfirmedCents: q.customer_confirmed_cents, costing: await costingOf(db, orgId, q.draft, ctx) });
   if (!chk.ok) fail(chk.error);
@@ -365,6 +369,7 @@ export async function managerApprove(db: Db, orgId: string, roles: ReadonlySet<Q
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "MANAGER_APPROVE");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // and again before the baseline is sealed: refuse on any mismatch
   // A baseline exception is a Manager's own decision: re-checked here (before anything is built or written), bound to the exact version they reviewed, and fail-closed on any change.
   const bx = opts.baselineException;
   if (bx) {

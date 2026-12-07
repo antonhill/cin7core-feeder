@@ -15,7 +15,8 @@ export type PriceSourceKind = "cin7_sku" | "provisional_package" | "approved_rat
 export type PriceEvidence = "current_cin7" | "approved_rate" | "approved_record" | "historical_only" | "none";
 
 export interface CoverageRow {
-  itemKey: GrowerItemKey;
+  /** A built-in Grower item, or (for a pinned template) any item its rule set adds. */
+  itemKey: string;
   label: string;
   quantityRule: string;
   mapping: string;
@@ -39,6 +40,8 @@ export interface CoverageRow {
 interface Facts { mapping: string; priceSource: PriceSourceKind; priceEvidence: PriceEvidence; mechanismSupported: boolean; evidenceNote: string | null; state: CoverageState; blocker: string | null; owner: string | null; nextAction: string | null }
 
 // What the evidence showed for each item on FACTS_VALIDATED. An approved register entry (below) overrides the state; nothing here approves anything.
+/** An item the built-in facts table does not know (only a pinned template's rule set can add one): nothing is approved or priced for it, and it says so. */
+const UNKNOWN_ITEM_FACTS: Facts = { mapping: "No product mapping yet (added by a template version)", priceSource: "none" as PriceSourceKind, priceEvidence: "none", mechanismSupported: false, evidenceNote: "No price evidence has been recorded for this item.", state: "NO_PRICE_SOURCE", blocker: "No approved product or price for this item yet.", owner: "NewQuip", nextAction: "Define the product and price for this item." };
 const FACTS: Record<GrowerItemKey, Facts> = {
   bulk_tank: { mapping: "Source-backed SKU (13.39t silo)", priceSource: "cin7_sku", priceEvidence: "current_cin7", mechanismSupported: true, evidenceNote: null, state: "READY", blocker: null, owner: null, nextAction: null },
   feeder: { mapping: "Source-backed SKU (CCM feeder)", priceSource: "cin7_sku", priceEvidence: "current_cin7", mechanismSupported: true, evidenceNote: null, state: "READY", blocker: null, owner: null, nextAction: null },
@@ -66,8 +69,9 @@ const REP_EXPLANATION: Record<CoverageState, { status: "priced" | "provisional" 
   NO_PRICE_SOURCE: { status: "missing", text: "This item cannot be priced yet. It shows as 'price to be confirmed' on the Budget." },
 };
 
-function quantityRuleOf(k: GrowerItemKey): string {
-  const r = GROWER_RULES.find((x) => x.itemKey === k);
+type RuleLike = Pick<(typeof GROWER_RULES)[number], "itemKey" | "label" | "mode">;
+function quantityRuleOf(k: string, rules: readonly RuleLike[]): string {
+  const r = rules.find((x) => x.itemKey === k);
   if (!r) return "Entered by the Rep";
   if (r.mode === "automatic") return "Calculated from the room measurements (approved rule)";
   if (r.mode === "default") return "Suggested from an approved default; the Rep may change it with a reason";
@@ -75,13 +79,17 @@ function quantityRuleOf(k: GrowerItemKey): string {
 }
 
 /** The coverage of every selectable category. `register` defaults to none: pass the active register (the Rep and Manager screens do). Pure. */
-export function buildBudgetCoverage(register: readonly BudgetBasisEntry[] | undefined, today: string): CoverageRow[] {
-  return GROWER_ITEM_KEYS.map((k) => {
-    const f = FACTS[k];
-    const label = GROWER_RULES.find((x) => x.itemKey === k)?.label ?? k;
-    const entry = usableBudgetBasis(register, k, today);
+export function buildBudgetCoverage(register: readonly BudgetBasisEntry[] | undefined, today: string, rules: readonly RuleLike[] = GROWER_RULES): CoverageRow[] {
+  // `rules` defaults to the built-in table. For a quotation pinned to a template version pass ITS rule table: items it adds (which the built-in facts table does not know) get an explicit
+  // "no approved price source yet" row instead of being dropped or crashing, and rules the pinned set drops simply fall back to the built-in wording.
+  const extraKeys = rules.map((r) => r.itemKey as string).filter((k) => !(GROWER_ITEM_KEYS as readonly string[]).includes(k));
+  return [...GROWER_ITEM_KEYS as readonly string[], ...extraKeys].map((k): CoverageRow => {
+    const f = (FACTS as Record<string, (typeof FACTS)[GrowerItemKey] | undefined>)[k] ?? UNKNOWN_ITEM_FACTS;
+    const label = rules.find((x) => x.itemKey === k)?.label ?? GROWER_RULES.find((x) => x.itemKey === k)?.label ?? k;
+    const builtIn = (GROWER_ITEM_KEYS as readonly string[]).includes(k);
+    const entry = builtIn ? usableBudgetBasis(register, k as GrowerItemKey, today) : null; // an approved budget basis exists only for the built-in items
     const lapsed = (register ?? []).filter((e) => e.itemKey === k && !entry).map((e) => budgetBasisProblems(e, today)).find((p) => p.length > 0);
-    const base = { itemKey: k, label, quantityRule: quantityRuleOf(k) };
+    const base = { itemKey: k, label, quantityRule: quantityRuleOf(k, rules) };
     const approvedFlag = f.state === "READY"; // "approved and price-ready" only when priced from approved sources today; a provisional package or an empty register is NOT
     if (entry && f.state !== "READY") {
       return { ...base, mapping: entry.kind === "default_sku" ? `Approved Budget default product ${entry.sku} (${entry.specification})` : `Approved Budget rate (${entry.specification}, per ${entry.unit})`, priceSource: "approved_budget_basis" as const, priceEvidence: (entry.evidence.kind === "erp_historical" ? "historical_only" : entry.evidence.kind === "cin7_supplier_cost" && entry.evidence.verified ? "current_cin7" : "approved_record") as PriceEvidence, mechanismSupported: true, approvedPriceReady: true,
