@@ -22,6 +22,8 @@ export type QuantityExpr =
   | { kind: "ratio"; of: QuantityExpr; divisor: number; round2?: boolean }
   | { kind: "quantity_of"; item: string; from: ("estimator" | "override")[] };
 
+/** A divisor this small could only produce absurd or non-finite quantities. */
+export const MIN_DIVISOR = 0.0001;
 // Depth-limited recursion keeps validation total (no pathological nesting).
 const MAX_DEPTH = 6;
 const exprAt = (depth: number): z.ZodType<QuantityExpr> => {
@@ -30,9 +32,9 @@ const exprAt = (depth: number): z.ZodType<QuantityExpr> => {
     z.object({ kind: z.literal("fixed"), qty: z.number().finite().min(0) }).strict(),
     z.object({ kind: z.literal("input"), field: numericField }).strict(),
     z.object({ kind: z.literal("area"), fields: z.tuple([numericField, numericField]) }).strict(),
-    z.object({ kind: z.literal("per_unit"), factor: z.number().finite().positive(), of: inner }).strict(),
-    z.object({ kind: z.literal("ceil_ratio"), of: inner, divisor: z.number().finite().positive() }).strict(),
-    z.object({ kind: z.literal("ratio"), of: inner, divisor: z.number().finite().positive(), round2: z.boolean().optional() }).strict(),
+    z.object({ kind: z.literal("per_unit"), factor: z.number().finite().positive().max(1_000_000), of: inner }).strict(),
+    z.object({ kind: z.literal("ceil_ratio"), of: inner, divisor: z.number().finite().min(MIN_DIVISOR) }).strict(),
+    z.object({ kind: z.literal("ratio"), of: inner, divisor: z.number().finite().min(MIN_DIVISOR), round2: z.boolean().optional() }).strict(),
     z.object({ kind: z.literal("quantity_of"), item: itemKey, from: z.array(z.enum(["estimator", "override"])).min(1).max(2) }).strict(),
   ]) as z.ZodType<QuantityExpr>;
 };

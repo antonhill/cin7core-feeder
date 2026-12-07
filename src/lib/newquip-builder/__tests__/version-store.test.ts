@@ -9,6 +9,7 @@ import { contentHash } from "../canonical";
 type Row = Record<string, unknown>;
 function fakeDb() {
   const tables: Record<string, Row[]> = {};
+  const hooks: { afterRead?: (table: string) => void } = {};
   let n = 0;
   const q = (table: string) => {
     const rows = (tables[table] ??= []);
@@ -17,12 +18,12 @@ function fakeDb() {
       const hit = () => rows.filter((r) => filters.every((f) => f(r)));
       if (op === "insert") {
         if (table.endsWith("s") && payload.key && rows.some((r) => r.org_id === payload.org_id && r.key === payload.key)) return { data: null, error: { message: "duplicate key value violates unique constraint" } };
-        const r = { id: `id${++n}`, created_at: "2026-12-07T00:00:00Z", status: "DRAFT", content_hash: null, published_by_email: null, published_at: null, retired_at: null, ...payload }; rows.push(r); return { data: r, error: null };
+        const r = { id: `id${++n}`, created_at: "2026-12-07T00:00:00Z", status: "DRAFT", rev: 1, content_hash: null, published_by_email: null, published_at: null, retired_at: null, ...payload }; rows.push(r); return { data: r, error: null };
       }
-      if (op === "update") { const h = hit(); h.forEach((r) => Object.assign(r, payload)); return { data: h[0] ?? null, error: h.length ? null : { message: "no row" } }; }
+      if (op === "update") { const h = hit(); h.forEach((r) => Object.assign(r, payload, { rev: ((r.rev as number) ?? 1) + 1 })); return { data: h[0] ?? null, error: h.length ? null : { message: "no row" } }; }
       if (op === "delete") { for (const r of hit()) rows.splice(rows.indexOf(r), 1); return { data: null, error: null }; }
       let h = hit(); if (ord) { const [c, asc] = ord; h = [...h].sort((a, b) => ((a[c] as number | string) < (b[c] as number | string) ? -1 : 1) * (asc ? 1 : -1)); }
-      return { data: h.slice(0, lim), error: null };
+      const out = { data: h.slice(0, lim).map((r) => ({ ...r })), error: null }; hooks.afterRead?.(table); return out;
     };
     const c: Record<string, unknown> = {
       select: () => c, eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return c; }, order: (k: string, o: { ascending: boolean }) => { ord = [k, o.ascending]; return c; }, limit: (x: number) => { lim = x; return c; },
@@ -33,7 +34,7 @@ function fakeDb() {
     };
     return c;
   };
-  return { db: { from: (t: string) => q(t) } as never, tables };
+  return { db: { from: (t: string) => q(t) } as never, tables, hooks };
 }
 const mgr: BuilderAuth = { orgId: "o1", email: "m@x", canAuthor: true, canPublish: true };
 const est: BuilderAuth = { orgId: "o1", email: "e@x", canAuthor: true, canPublish: false };
@@ -98,6 +99,22 @@ describe("product lifecycle", () => {
     const { db } = fakeDb();
     await createParentWithDraft(db, PRODUCT_SPEC, mgr, { key: "pkg-one", name: "P", kind: "ITEM", content: [comp()], reason: "r" });
     await expect(createParentWithDraft(db, PRODUCT_SPEC, mgr, { key: "pkg-one", name: "P2", kind: "ITEM", content: [comp()], reason: "r" })).rejects.toThrow(/already exists/);
+  });
+});
+
+describe("publish is atomic with the content that was hashed (review F1)", () => {
+  it("an edit landing between the read and the publish update publishes nothing", async () => {
+    const { db, tables, hooks } = fakeDb();
+    const p = await createParentWithDraft(db, PRODUCT_SPEC, mgr, { key: "pkg-one", name: "P", kind: "ITEM", content: [comp()], reason: "r" });
+    hooks.afterRead = (t) => { // someone saves the draft after the publisher read it
+      if (t !== "newquip_product_versions") return; hooks.afterRead = undefined;
+      const row = tables.newquip_product_versions[0]; row.components = [comp({ sku: "CHANGED" })]; row.rev = (row.rev as number) + 1;
+    };
+    await expect(publishVersion(db, PRODUCT_SPEC, mgr, { versionId: p.versions[0].id })).rejects.toThrow(/changed while it was being published/);
+    expect(tables.newquip_product_versions[0].status).toBe("DRAFT");
+    expect(tables.newquip_product_versions[0].content_hash).toBeNull();
+    const v = await publishVersion(db, PRODUCT_SPEC, mgr, { versionId: p.versions[0].id }); // retried against the new content: hash matches what is published
+    expect(v.contentHash).toBe(contentHash([comp({ sku: "CHANGED" })]));
   });
 });
 

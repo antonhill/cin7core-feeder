@@ -15,6 +15,11 @@ const numeric = (input: Cfg, field: string): number | null => {
 
 /** Evaluates a quantity expression against the configuration. null = "cannot be evaluated yet" (an input is absent): never a guessed number. */
 export function evalExpr(q: QuantityExpr, input: Cfg): number | null {
+  const v = evalRaw(q, input);
+  return v != null && Number.isFinite(v) ? v : null; // a non-finite result is "cannot be evaluated", never a quantity
+}
+
+function evalRaw(q: QuantityExpr, input: Cfg): number | null {
   switch (q.kind) {
     case "fixed": return q.qty;
     case "input": return numeric(input, q.field);
@@ -77,7 +82,7 @@ export function ruleDefToGrowerRule(r: RuleDef): GrowerRuleDef {
   if (r.estimatorEntry !== undefined) def.estimatorEntry = r.estimatorEntry;
   if (r.unit) def.unit = r.unit;
   if (r.suggested) { const q = r.suggested; def.suggested = (i) => evalExpr(q, i); }
-  if (r.verified) { const q = r.verified; def.verifiedCompute = (i) => evalExpr(q, i) as number; }
+  if (r.verified) { const q = r.verified; def.verifiedCompute = (i) => evalExpr(q, i); }
   if (r.default) { const q = r.default; def.defaultCompute = (i) => evalExpr(q, i); }
   if (r.typedInput) {
     const t = r.typedInput;

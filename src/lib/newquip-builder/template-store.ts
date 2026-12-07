@@ -1,0 +1,194 @@
+import "server-only";
+// Lifecycle store for quote templates (migration 0137): create, draft, submit for review, return to draft, approve + publish (resolving and freezing the rule-set and product references),
+// retire, copy into a new template (lineage), and the pin on a quotation. Org-scoped on every query, role-checked, audited; the database trigger is the last line of defence.
+import type { createServiceRoleClient } from "@/supabase/server";
+import { contentHash } from "./canonical";
+import { parseTemplateDefinition, type ResolvedRefs, type TemplateDefinition } from "./template-schema";
+import { parseRuleSet, type RuleDef } from "./rule-schema";
+import type { BuilderAuth } from "./version-store";
+
+type Db = ReturnType<typeof createServiceRoleClient>;
+function fail(m: string): never { throw new Error(m); }
+const missingTable = (m: string) => /does not exist|schema cache|relation/i.test(m);
+const PENDING = "Templates are not available yet (database migration pending).";
+const T = "newquip_quote_templates"; const V = "newquip_quote_template_versions";
+type Row = Record<string, unknown>;
+export type TemplateStatus = "DRAFT" | "REVIEW" | "PUBLISHED" | "RETIRED";
+
+export interface TemplateVersionOut {
+  id: string; templateId: string; version: number; status: TemplateStatus; definition: unknown; resolvedRefs: ResolvedRefs | null; contentHash: string | null; reason: string; parentVersionId: string | null;
+  createdByEmail: string; submittedByEmail: string | null; approvedByEmail: string | null; publishedByEmail: string | null; publishedAt: string | null; retiredAt: string | null;
+}
+export interface TemplateOut { id: string; key: string; name: string; createdByEmail: string; versions: TemplateVersionOut[] }
+
+const toVersion = (r: Row): TemplateVersionOut => ({
+  id: r.id as string, templateId: r.template_id as string, version: r.version as number, status: r.status as TemplateStatus, definition: r.definition, resolvedRefs: (r.resolved_refs as ResolvedRefs | null) ?? null,
+  contentHash: (r.content_hash as string | null) ?? null, reason: r.reason as string, parentVersionId: (r.parent_version_id as string | null) ?? null, createdByEmail: r.created_by_email as string,
+  submittedByEmail: (r.submitted_by_email as string | null) ?? null, approvedByEmail: (r.approved_by_email as string | null) ?? null, publishedByEmail: (r.published_by_email as string | null) ?? null,
+  publishedAt: (r.published_at as string | null) ?? null, retiredAt: (r.retired_at as string | null) ?? null,
+});
+
+async function audit(db: Db, a: BuilderAuth, entity: "quote_template" | "quote_template_version", id: string, action: string, detail: Row): Promise<void> {
+  const r = await db.from("newquip_builder_events").insert({ org_id: a.orgId, entity_type: entity, entity_id: id, action, actor_email: a.email, detail });
+  if (r.error) fail("The change was saved but its audit record failed: " + r.error.message);
+}
+const needAuthor = (a: BuilderAuth) => { if (!a.canAuthor) fail("Only an Estimator or Manager can change templates."); };
+const needManager = (a: BuilderAuth) => { if (!a.canPublish) fail("Only a Manager can approve, publish or retire a template."); };
+const clean = (s: string, what: string, max: number) => { const t = (s ?? "").trim(); if (!t) fail(`${what} is required.`); if (t.length > max) fail(`${what} is too long.`); return t; };
+
+export async function listTemplates(db: Db, orgId: string): Promise<TemplateOut[] | null> {
+  const t = await db.from(T).select("*").eq("org_id", orgId).order("name", { ascending: true });
+  if (t.error) { if (missingTable(t.error.message)) return null; fail(t.error.message); }
+  const v = await db.from(V).select("*").eq("org_id", orgId).order("version", { ascending: false });
+  if (v.error) fail(v.error.message);
+  const by = new Map<string, TemplateVersionOut[]>();
+  for (const r of (v.data ?? []) as Row[]) { const o = toVersion(r); (by.get(o.templateId) ?? by.set(o.templateId, []).get(o.templateId)!).push(o); }
+  return ((t.data ?? []) as Row[]).map((r) => ({ id: r.id as string, key: r.key as string, name: r.name as string, createdByEmail: r.created_by_email as string, versions: by.get(r.id as string) ?? [] }));
+}
+
+async function loadVersion(db: Db, orgId: string, id: string): Promise<Row> {
+  const v = await db.from(V).select("*").eq("org_id", orgId).eq("id", id).maybeSingle();
+  if (v.error) { if (missingTable(v.error.message)) fail(PENDING); fail(v.error.message); }
+  return (v.data as Row | null) ?? fail("That template version was not found.");
+}
+
+export async function createTemplateWithDraft(db: Db, a: BuilderAuth, input: { key: string; name: string; definition: unknown; reason: string; parentVersionId?: string }): Promise<TemplateOut> {
+  needAuthor(a);
+  const name = clean(input.name, "A name", 120); const reason = clean(input.reason, "A reason", 500);
+  if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(input.key)) fail("The key must be 2-64 lowercase letters, digits, hyphens or underscores.");
+  const definition = parseTemplateDefinition(input.definition);
+  if (input.parentVersionId) await loadVersion(db, a.orgId, input.parentVersionId); // the source must be this organisation's
+  const t = await db.from(T).insert({ org_id: a.orgId, key: input.key, name, created_by_email: a.email }).select("*").single();
+  if (t.error) { if (missingTable(t.error.message)) fail(PENDING); fail(/duplicate key|unique/i.test(t.error.message) ? "That key already exists." : t.error.message); }
+  const tr = t.data as Row;
+  const v = await db.from(V).insert({ org_id: a.orgId, template_id: tr.id, version: 1, definition, reason, created_by_email: a.email, ...(input.parentVersionId ? { parent_version_id: input.parentVersionId } : {}) }).select("*").single();
+  if (v.error) fail(v.error.message);
+  await audit(db, a, "quote_template", tr.id as string, "created", { key: input.key, copiedFrom: input.parentVersionId ?? null });
+  return { id: tr.id as string, key: input.key, name, createdByEmail: a.email, versions: [toVersion(v.data as Row)] };
+}
+
+/** Copy a version (any status) into a NEW template as its first draft; the lineage is recorded. */
+export async function copyTemplateVersion(db: Db, a: BuilderAuth, input: { versionId: string; key: string; name: string; reason: string }): Promise<TemplateOut> {
+  needAuthor(a);
+  const src = await loadVersion(db, a.orgId, input.versionId);
+  return createTemplateWithDraft(db, a, { key: input.key, name: input.name, definition: src.definition, reason: input.reason, parentVersionId: src.id as string });
+}
+
+/** Saves the definition as the working DRAFT, or opens the next draft version when the newest version is in review, published or retired. */
+export async function saveTemplateDraft(db: Db, a: BuilderAuth, input: { templateId: string; definition: unknown; reason: string }): Promise<TemplateVersionOut> {
+  needAuthor(a);
+  const reason = clean(input.reason, "A reason", 500); const definition = parseTemplateDefinition(input.definition);
+  const t = await db.from(T).select("id").eq("org_id", a.orgId).eq("id", input.templateId).maybeSingle();
+  if (t.error) { if (missingTable(t.error.message)) fail(PENDING); fail(t.error.message); }
+  if (!t.data) fail("That template was not found.");
+  const l = await db.from(V).select("*").eq("org_id", a.orgId).eq("template_id", input.templateId).order("version", { ascending: false }).limit(1);
+  if (l.error) fail(l.error.message);
+  const top = ((l.data ?? []) as Row[])[0];
+  if (top && top.status === "DRAFT") {
+    const u = await db.from(V).update({ definition, reason }).eq("org_id", a.orgId).eq("id", top.id as string).eq("status", "DRAFT").select("*").single();
+    if (u.error) fail(u.error.message);
+    await audit(db, a, "quote_template_version", top.id as string, "draft_saved", { version: top.version });
+    return toVersion(u.data as Row);
+  }
+  const next = ((top?.version as number | undefined) ?? 0) + 1;
+  const i = await db.from(V).insert({ org_id: a.orgId, template_id: input.templateId, version: next, definition, reason, created_by_email: a.email, ...(top ? { parent_version_id: top.id } : {}) }).select("*").single();
+  if (i.error) fail(/duplicate key|unique|next version/i.test(i.error.message) ? "Someone else changed this at the same time. Reload and try again." : i.error.message);
+  await audit(db, a, "quote_template_version", (i.data as Row).id as string, "draft_created", { version: next });
+  return toVersion(i.data as Row);
+}
+
+export async function submitTemplateForReview(db: Db, a: BuilderAuth, input: { versionId: string }): Promise<TemplateVersionOut> {
+  needAuthor(a);
+  const row = await loadVersion(db, a.orgId, input.versionId);
+  if (row.status !== "DRAFT") fail("Only a draft can be submitted for review.");
+  parseTemplateDefinition(row.definition);
+  const u = await db.from(V).update({ status: "REVIEW", submitted_by_email: a.email, submitted_at: new Date().toISOString() }).eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "DRAFT").eq("rev", row.rev as number).select("*").single();
+  if (u.error || !u.data) fail("The draft was changed while it was being submitted. Review it and submit again.");
+  await audit(db, a, "quote_template_version", input.versionId, "submitted_for_review", { version: row.version });
+  return toVersion(u.data as Row);
+}
+
+export async function returnTemplateToDraft(db: Db, a: BuilderAuth, input: { versionId: string; note: string }): Promise<TemplateVersionOut> {
+  needManager(a);
+  const note = clean(input.note, "A reason for returning it", 500);
+  const row = await loadVersion(db, a.orgId, input.versionId);
+  if (row.status !== "REVIEW") fail("Only a version in review can be returned to draft.");
+  const u = await db.from(V).update({ status: "DRAFT", submitted_by_email: null, submitted_at: null }).eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "REVIEW").select("*").single();
+  if (u.error) fail(u.error.message);
+  await audit(db, a, "quote_template_version", input.versionId, "returned_to_draft", { version: row.version, note });
+  return toVersion(u.data as Row);
+}
+
+/** Resolves the definition's key references to EXACT published versions and their content hashes (never a retired or draft one). Returns the refs and why it cannot be resolved. */
+export async function resolveTemplateRefs(db: Db, orgId: string, def: TemplateDefinition): Promise<{ refs: ResolvedRefs | null; blockers: string[] }> {
+  const blockers: string[] = [];
+  const pick = async (parentTable: string, versionTable: string, fk: string, key: string, version: number | undefined, label: string) => {
+    const p = await db.from(parentTable).select("id").eq("org_id", orgId).eq("key", key).maybeSingle();
+    if (p.error) fail(p.error.message);
+    if (!p.data) { blockers.push(`${label} "${key}" does not exist`); return null; }
+    const vs = await db.from(versionTable).select("*").eq("org_id", orgId).eq(fk, (p.data as Row).id as string).eq("status", "PUBLISHED").order("version", { ascending: false });
+    if (vs.error) fail(vs.error.message);
+    const list = (vs.data ?? []) as Row[];
+    const hit = version ? list.find((r) => r.version === version) : list[0];
+    if (!hit) { blockers.push(`${label} "${key}" has no published ${version ? `version ${version}` : "version"}`); return null; }
+    return hit;
+  };
+  const rs = await pick("newquip_rule_sets", "newquip_rule_versions", "rule_set_id", def.ruleSetKey, def.ruleSetVersion, "Rule set");
+  const items: ResolvedRefs["items"] = [];
+  for (const s of def.sections) for (const it of s.items) {
+    if (it.mode !== "catalogue") continue;
+    const pv = await pick("newquip_products", "newquip_product_versions", "product_id", it.productKey!, it.productVersion, "Product");
+    if (pv) items.push({ itemKey: it.itemKey, productKey: it.productKey!, versionId: pv.id as string, version: pv.version as number, contentHash: pv.content_hash as string });
+  }
+  if (blockers.length || !rs) return { refs: null, blockers };
+  return { refs: { ruleSet: { key: def.ruleSetKey, versionId: rs.id as string, version: rs.version as number, contentHash: rs.content_hash as string }, items }, blockers };
+}
+
+/** Manager: approves a version in review and publishes it. Resolves and freezes every reference, stamps the content hash. */
+export async function approveAndPublishTemplate(db: Db, a: BuilderAuth, input: { versionId: string }): Promise<TemplateVersionOut> {
+  needManager(a);
+  const row = await loadVersion(db, a.orgId, input.versionId);
+  if (row.status !== "REVIEW") fail("Only a version in review can be approved and published.");
+  const def = parseTemplateDefinition(row.definition);
+  const { refs, blockers } = await resolveTemplateRefs(db, a.orgId, def);
+  if (!refs) fail("It cannot be published yet: " + blockers.slice(0, 6).join("; ") + (blockers.length > 6 ? `; and ${blockers.length - 6} more` : ""));
+  const hash = contentHash({ definition: def, resolvedRefs: refs });
+  const now = new Date().toISOString();
+  const u = await db.from(V).update({ status: "PUBLISHED", resolved_refs: refs, content_hash: hash, approved_by_email: a.email, approved_at: now, published_by_email: a.email, published_at: now })
+    .eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "REVIEW").select("*").single();
+  if (u.error) fail(u.error.message);
+  await audit(db, a, "quote_template_version", input.versionId, "approved_and_published", { version: row.version, contentHash: hash, submittedBy: row.submitted_by_email, ruleVersion: refs.ruleSet.version });
+  return toVersion(u.data as Row);
+}
+
+export async function retireTemplateVersion(db: Db, a: BuilderAuth, input: { versionId: string }): Promise<TemplateVersionOut> {
+  needManager(a);
+  const row = await loadVersion(db, a.orgId, input.versionId);
+  if (row.status !== "PUBLISHED") fail("Only a published version can be retired.");
+  const u = await db.from(V).update({ status: "RETIRED", retired_at: new Date().toISOString() }).eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "PUBLISHED").select("*").single();
+  if (u.error) fail(u.error.message);
+  await audit(db, a, "quote_template_version", input.versionId, "retired", { version: row.version });
+  return toVersion(u.data as Row);
+}
+
+/** The rules a quotation pinned to this template version is evaluated with: exactly the rule-set version frozen at publication, checked against its recorded hash. */
+export async function loadPinnedRules(db: Db, orgId: string, templateVersionId: string): Promise<RuleDef[]> {
+  const row = await loadVersion(db, orgId, templateVersionId);
+  if (row.status !== "PUBLISHED" && row.status !== "RETIRED") fail("That template version is not published.");
+  const refs = row.resolved_refs as ResolvedRefs;
+  const rv = await db.from("newquip_rule_versions").select("rules, content_hash").eq("org_id", orgId).eq("id", refs.ruleSet.versionId).maybeSingle();
+  if (rv.error || !rv.data) fail("The rule set this template was published with could not be read.");
+  const d = rv.data as Row;
+  if (d.content_hash !== refs.ruleSet.contentHash || contentHash(d.rules) !== refs.ruleSet.contentHash) fail("The rule set no longer matches what this template was published with.");
+  return parseRuleSet(d.rules);
+}
+
+/** Pins a quotation (not yet pinned) to a published template version. Set once; the database refuses any later change. Existing quotations are left unpinned (legacy). */
+export async function pinQuoteToTemplateVersion(db: Db, a: BuilderAuth, input: { quoteId: string; versionId: string }): Promise<void> {
+  needManager(a);
+  const row = await loadVersion(db, a.orgId, input.versionId);
+  if (row.status !== "PUBLISHED") fail("A quotation can only be pinned to a published template version.");
+  const u = await db.from("newquip_quotes").update({ template_version_id: input.versionId }).eq("org_id", a.orgId).eq("id", input.quoteId).select("id").single();
+  if (u.error) fail(u.error.message);
+  await audit(db, a, "quote_template_version", input.versionId, "quote_pinned", { quoteId: input.quoteId });
+}

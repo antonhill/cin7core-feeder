@@ -27,6 +27,9 @@ await db.exec(`
 `);
 await db.exec(sql("0135_newquip_builder_catalogue.sql"));
 await db.exec(sql("0136_newquip_builder_rules.sql"));
+await db.exec("create table newquip_quotes (id uuid primary key default gen_random_uuid(), org_id uuid not null references organizations (id) on delete cascade, quote_ref text)"); // stand-in for 0102
+await db.exec(sql("0137_newquip_quote_templates.sql"));
+await db.exec(sql("0138_newquip_builder_revision_counter.sql"));
 ok(true, "0135 and 0136 apply on a clean database");
 // idempotent re-run of the table DDL is not required, but the migrations must not error twice on create-if-not-exists parts
 const o1 = (await db.query("insert into organizations(name) values ('A') returning id")).rows[0].id;
@@ -82,6 +85,70 @@ for (const t of ["newquip_products", "newquip_product_versions", "newquip_rule_s
 for (const f of ["newquip_builder_version_guard", "newquip_builder_events_guard", "newquip_products_guard", "newquip_rule_sets_guard"]) {
   const r = (await db.query("select has_function_privilege('anon', p.oid, 'execute') a, has_function_privilege('authenticated', p.oid, 'execute') b from pg_proc p where proname=$1", [f])).rows[0];
   ok(!r.a && !r.b, `${f}: not executable by anon/authenticated`);
+}
+
+console.log("-- quote templates (0137)");
+{
+  const tp = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'t1','T1','a@x') returning id", [o1])).rows[0].id;
+  const tv = (ver, extra = "") => db.query(`insert into newquip_quote_template_versions(org_id,template_id,version,definition,reason,created_by_email${extra ? ",parent_version_id" : ""}) values ($1,$2,$3,'{"a":1}'::jsonb,'r','a@x'${extra ? ",$4" : ""}) returning id`, extra ? [o1, tp, ver, extra] : [o1, tp, ver]);
+  const TV = "newquip_quote_template_versions";
+  await fails(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email) values ('${o2}','${tp}',1,'{}','r','a@x')`, /organisation/, "template version: cross-organisation refused");
+  await fails(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email) values ('${o1}','${tp}',2,'{}','r','a@x')`, /next version must be 1/, "template version: must be max+1");
+  const v1 = (await tv(1)).rows[0].id;
+  await db.query(`update ${TV} set definition='{"a":2}' where id=$1`, [v1]); ok(true, "template draft content can change");
+  await fails(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m', published_at=now(), published_by_email='m', content_hash='${H}', resolved_refs='{}' where id='${v1}'`, /must be reviewed/, "DRAFT cannot skip review");
+  await fails(`update ${TV} set status='REVIEW' where id='${v1}'`, /violates check|records who and when/, "submitting needs who and when");
+  await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='e@x' where id=$1`, [v1]); ok(true, "draft submits for review");
+  await fails(`update ${TV} set definition='{"a":3}' where id='${v1}'`, /frozen while in review/, "content frozen in review");
+  await db.query(`update ${TV} set status='DRAFT', submitted_at=null, submitted_by_email=null where id=$1`, [v1]); ok(true, "review returns to draft");
+  await db.query(`update ${TV} set status='REVIEW', submitted_at=now(), submitted_by_email='e@x' where id=$1`, [v1]);
+  await fails(`update ${TV} set status='PUBLISHED', published_at=now(), published_by_email='m' where id='${v1}'`, /violates check|publishing needs/, "publish without approval/hash/refs refused");
+  await db.query(`update ${TV} set status='PUBLISHED', approved_at=now(), approved_by_email='m@x', published_at=now(), published_by_email='m@x', content_hash=$2, resolved_refs='{"rules":"x"}' where id=$1`, [v1, H]); ok(true, "review approves and publishes");
+  for (const [set, label] of [["definition='{}'", "definition"], ["resolved_refs='{}'", "resolved refs"], [`content_hash='${"c".repeat(64)}'`, "hash"], ["reason='x'", "reason"], ["approved_by_email='z'", "approver"], ["submitted_by_email='z'", "submitter"]])
+    await fails(`update ${TV} set ${set} where id='${v1}'`, /immutable/, `published ${label} is immutable`);
+  await fails(`update ${TV} set status='DRAFT', published_at=null where id='${v1}'`, /violates check|immutable/, "published cannot revert");
+  await fails(`delete from ${TV} where id='${v1}'`, /never deleted/, "published template version cannot be deleted");
+  // copy lineage
+  const tp2 = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'t2','T2','a@x') returning id", [o1])).rows[0].id;
+  const cp = (await db.query(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email,parent_version_id) values ($1,$2,1,'{"a":2}','copy of t1 v1','a@x',$3) returning id`, [o1, tp2, v1])).rows[0].id; ok(!!cp, "a copy records its source version");
+  await fails(`update ${TV} set parent_version_id=null where id='${cp}'`, /lineage/, "lineage is immutable");
+  const o3 = (await db.query("insert into organizations(name) values ('C') returning id")).rows[0].id;
+  const tp3 = (await db.query("insert into newquip_quote_templates(org_id,key,name,created_by_email) values ($1,'t3','T3','a@x') returning id", [o3])).rows[0].id;
+  await fails(`insert into ${TV}(org_id,template_id,version,definition,reason,created_by_email,parent_version_id) values ('${o3}','${tp3}',1,'{}','r','a@x','${v1}')`, /same organisation/, "cannot copy another organisation's version");
+  // the pin on quotations
+  const q = (await db.query("insert into newquip_quotes(org_id,quote_ref) values ($1,'Q1') returning id", [o1])).rows[0].id; ok(!!q, "a legacy quotation (no pin) is unaffected");
+  await db.query("update newquip_quotes set quote_ref='Q1b' where id=$1", [q]); ok(true, "other quotation updates are unaffected by the pin guard");
+  const draft2 = (await tv(2)).rows[0].id;
+  await fails(`update newquip_quotes set template_version_id='${draft2}' where id='${q}'`, /PUBLISHED/, "a quotation cannot pin a draft version");
+  await fails(`insert into newquip_quotes(org_id,quote_ref,template_version_id) values ('${o2}','Q2','${v1}')`, /another organisation|PUBLISHED/, "a quotation cannot pin another organisation's version");
+  await db.query("update newquip_quotes set template_version_id=$2 where id=$1", [q, v1]); ok(true, "a legacy quotation can be pinned once to a published version");
+  await fails(`update newquip_quotes set template_version_id=null where id='${q}'`, /never changes/, "the pin cannot be cleared");
+  await db.query(`update ${TV} set status='RETIRED', retired_at=now() where id=$1`, [v1]); ok(true, "a pinned published version can be retired");
+  await fails(`update newquip_quotes set template_version_id='${cp}' where id='${q}'`, /never changes/, "the pin cannot be moved");
+  await fails(`delete from ${TV} where id='${v1}'`, /never deleted/, "a retired, pinned version cannot be deleted");
+  const q2 = (await db.query("insert into newquip_quotes(org_id,quote_ref) values ($1,'Q9') returning id", [o1])).rows[0].id;
+  await fails(`update newquip_quotes set template_version_id='${v1}' where id='${q2}'`, /PUBLISHED/, "a retired version cannot be pinned by a new quotation");
+  for (const t of ["newquip_quote_templates", TV]) {
+    ok((await db.query("select relrowsecurity from pg_class where relname=$1", [t])).rows[0].relrowsecurity, `${t}: RLS enabled`);
+    for (const role of ["anon", "authenticated"]) ok(!(await db.query(`select has_table_privilege('${role}', $1, 'select,insert,update,delete,truncate') a`, [t])).rows[0].a, `${t}: ${role} has no privileges`);
+  }
+  for (const f of ["newquip_quote_template_versions_guard", "newquip_quote_templates_guard", "newquip_quotes_template_pin_guard"])
+    ok(!(await db.query("select has_function_privilege('anon', p.oid, 'execute') a from pg_proc p where proname=$1", [f])).rows[0].a, `${f}: not executable by anon`);
+}
+console.log("-- revision counter (0138)");
+{
+  const pid = (await db.query("insert into newquip_products(org_id,key,name,kind,created_by_email) values ($1,'rv1','R','ITEM','a@x') returning id", [o1])).rows[0].id;
+  const id = (await db.query("insert into newquip_product_versions(org_id,product_id,version,components,reason,created_by_email) values ($1,$2,1,'[]','r','a@x') returning id", [o1, pid])).rows[0].id;
+  ok((await db.query("select rev from newquip_product_versions where id=$1", [id])).rows[0].rev === 1, "a new version starts at rev 1");
+  await db.query("update newquip_product_versions set components='[{\"x\":1}]' where id=$1", [id]);
+  await db.query("update newquip_product_versions set reason='r2' where id=$1", [id]);
+  ok((await db.query("select rev from newquip_product_versions where id=$1", [id])).rows[0].rev === 3, "every update bumps rev");
+  const r = await db.query("update newquip_product_versions set status='PUBLISHED', content_hash=$2, published_at=now(), published_by_email='m' where id=$1 and rev=$3 returning id", [id, H, 1]);
+  ok(r.rows.length === 0, "a publish conditional on a stale rev updates nothing");
+  const sid = (await db.query("insert into newquip_rule_sets(org_id,key,name,created_by_email) values ($1,'rv2','R','a@x') returning id", [o1])).rows[0].id;
+  const rid = (await db.query("insert into newquip_rule_versions(org_id,rule_set_id,version,rules,reason,created_by_email) values ($1,$2,1,'[]','r','a@x') returning id", [o1, sid])).rows[0].id;
+  await db.query("update newquip_rule_versions set reason='r2' where id=$1", [rid]);
+  ok((await db.query("select rev from newquip_rule_versions where id=$1", [rid])).rows[0].rev === 2, "rule versions bump rev too");
 }
 // org deletion cascades cleanly, including published history
 await db.query("delete from organizations where id=$1", [o1]); ok(true, "deleting an organisation cascades through published history");

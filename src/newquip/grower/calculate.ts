@@ -136,7 +136,9 @@ export function evaluateRule(
     return { basis: "manual_override", quantityPerRoom: override };
   }
   if (def.classification === "verified" && def.verifiedCompute) {
-    return { basis: "system_calculated", quantityPerRoom: def.verifiedCompute(input) };
+    // A verified rule that cannot be evaluated (a data rule whose input is absent) yields no quantity and falls through; the built-in rules always return a number, so their behaviour is unchanged.
+    const verified = def.verifiedCompute(input);
+    if (verified != null) return { basis: "system_calculated", quantityPerRoom: verified };
   }
   // A quantity that is an ESTIMATOR INPUT by design (feeders, drinkers, slats, M75, doors, ventilation scope).
   if (def.estimatorEntry) {

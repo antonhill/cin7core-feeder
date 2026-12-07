@@ -6,7 +6,7 @@ import type { createServiceRoleClient } from "@/supabase/server";
 import { contentHash } from "./canonical";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
-const fail = (m: string): never => { throw new Error(m); };
+function fail(m: string): never { throw new Error(m); }
 const missingTable = (m: string) => /does not exist|schema cache|relation/i.test(m);
 const PENDING = "The builder is not available yet (database migration pending).";
 
@@ -118,9 +118,10 @@ export async function publishVersion<C>(db: Db, spec: VersionKindSpec<C>, a: Bui
   const blockers = spec.blockers(parent, content);
   if (blockers.length) fail("It cannot be published yet: " + blockers.slice(0, 6).join("; ") + (blockers.length > 6 ? `; and ${blockers.length - 6} more` : ""));
   const hash = contentHash(content);
+  // Conditional on the revision that was READ and hashed: if anyone edited the draft in between, nothing is published (the hash must always match the published content).
   const u = await db.from(spec.versionTable).update({ status: "PUBLISHED", content_hash: hash, published_by_email: a.email, published_at: new Date().toISOString() })
-    .eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "DRAFT").select("*").single();
-  if (u.error) fail(u.error.message);
+    .eq("org_id", a.orgId).eq("id", input.versionId).eq("status", "DRAFT").eq("rev", row.rev as number).select("*").single();
+  if (u.error || !u.data) fail("The draft was changed while it was being published. Review it and publish again.");
   await audit(db, a, `${spec.entity}_version`, input.versionId, "published", { version: row.version, contentHash: hash, authoredBy: row.created_by_email });
   return toVersion(spec as VersionKindSpec<unknown>, u.data as Record<string, unknown>);
 }

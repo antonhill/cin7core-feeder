@@ -23,6 +23,7 @@ async function auth(write: boolean): Promise<BuilderAuth> {
   if (write && a.demo) throw new Error("Demo Mode cannot change the catalogue or rules.");
   const canAuthor = !a.demo && (a.roles.has("estimator") || a.roles.has("manager"));
   const canPublish = !a.demo && a.roles.has("manager");
+  if (!write && !canAuthor) throw new Error("Only an Estimator or Manager can view the catalogue and rules.");
   return { orgId: a.orgId, email: a.email, canAuthor, canPublish };
 }
 
