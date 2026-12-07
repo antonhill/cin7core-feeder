@@ -11,6 +11,10 @@ export const PRODUCTION_REF = "pnzwjqjovxxdikxtfngq";
 export function connectionConfig(env = process.env) {
   const { PGHOST: host, PGUSER: user, PGPASSWORD: password, PGSSLROOTCERT: ca } = env;
   const port = env.PGPORT || "5432";
+  // `pg` and the server also read other PG* variables (PGOPTIONS can switch off triggers): refuse anything not listed here.
+  const allowed = ["PGHOST", "PGUSER", "PGPASSWORD", "PGSSLROOTCERT", "PGPORT", "PGDATABASE"];
+  const unexpected = Object.keys(env).filter((k) => k.startsWith("PG") && !allowed.includes(k));
+  if (unexpected.length) throw new Error(`refused: unset ${unexpected.join(", ")}`);
   for (const [k, v] of Object.entries(env)) {
     if ((k.startsWith("PG") || k === "DATABASE_URL") && String(v).includes(PRODUCTION_REF)) throw new Error(`refused: ${k} names the PRODUCTION project`);
   }

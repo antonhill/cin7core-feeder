@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // LOCAL test of apply-remaining.mjs and verify-hosted.mjs against PGlite served over the Postgres wire protocol. No hosted access.
 //   PGLITE_DIR=/scratch NEWQUIP_PG_DIR=/scratch node test-apply.mjs      (npm i pg@8.23.1 @electric-sql/pglite @electric-sql/pglite-socket)
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, cpSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO, loadSource, run } from "./apply-remaining.mjs";
@@ -23,6 +25,18 @@ await refuses(() => connectionConfig({ ...env, PGHOST: `db.${PRODUCTION_REF}.sup
 await refuses(() => connectionConfig({ ...env, DATABASE_URL: `postgres://x@db.${PRODUCTION_REF}.supabase.co` }), /PRODUCTION/, "production anywhere in config refused");
 await refuses(() => connectionConfig({ ...env, PGHOST: "db.other.supabase.co" }), /not the test project/, "unknown project refused");
 await refuses(() => connectionConfig({ ...env, PGPORT: "6543" }), /port/, "transaction pooler refused");
+
+await refuses(() => connectionConfig({ ...env, PGOPTIONS: "-c session_replication_role=replica" }), /unset PGOPTIONS/, "PGOPTIONS refused");
+
+const copy = mkdtempSync(join(tmpdir(), "nq-tamper-"));
+mkdirSync(join(copy, "scripts/newquip-uat-bootstrap"), { recursive: true });
+cpSync(join(REPO, "supabase/migrations"), join(copy, "supabase/migrations"), { recursive: true });
+const manifest = JSON.parse(readFileSync(join(REPO, "scripts/newquip-uat-bootstrap/manifest.json"), "utf8"));
+const victim = manifest.migrations[70], text = readFileSync(join(copy, "supabase/migrations", victim.file), "utf8") + "grant select on organizations to anon;\n";
+writeFileSync(join(copy, "supabase/migrations", victim.file), text);
+victim.sha256 = createHash("sha256").update(text).digest("hex");
+writeFileSync(join(copy, "scripts/newquip-uat-bootstrap/manifest.json"), JSON.stringify(manifest));
+await refuses(() => loadSource(copy), /entries differ/, "a migration edited together with its manifest checksum is refused");
 
 async function target(port, applied) {
   const db = new PGlite();
@@ -63,10 +77,20 @@ ok(rows.every((r, i) => r.name === source[i].name && r.sql === source[i].sql && 
 ok((await run({ ...base, execute: true })).remaining === 0 && (await count(client)) === 135, "a second run applies nothing");
 await client.end();
 
-const results = await verify({ connect: t.connect, source, firstVersion: "20261207000001", log: quiet });
+const opts = { connect: t.connect, source, firstVersion: "20261207000001", log: quiet };
+const wrong = await verify({ ...opts, firstVersion: "1" });
+ok(wrong.length === 1 && !wrong[0].ok, "verifier runs nothing else after a target mismatch");
+const results = await verify(opts);
 const failed = results.filter((r) => !r.ok);
 for (const f of failed) console.log("  verify FAIL", f.id, JSON.stringify(f.detail).slice(0, 300));
 console.log(`verify on local replay: ${results.length - failed.length}/${results.length}`);
+// PGlite's 1 ms clock can fail the three lock-expiry tests; nothing else may fail.
+ok(failed.every((f) => /^SQL 005[789]_/.test(f.id)), "verifier passes the clean replay apart from the known PGlite clock cases");
+await t.db.exec(`create policy zz_open on storage.objects for all to anon using (true);
+  grant execute on function amend_variation_schedule to anon;
+  create policy zz_wide on uoms for select using (true);`);
+const weak = (await verify(opts)).filter((r) => !r.ok).map((r) => r.id);
+ok(weak.some((i) => i.startsWith("SEC policies")) && weak.some((i) => i.startsWith("SEC functions")), "weakened policies and function grants fail verification");
 await t.server.stop();
-console.log(`\n${passed} applier checks passed`);
+console.log(`\n${passed} checks passed`);
 process.exit(0);

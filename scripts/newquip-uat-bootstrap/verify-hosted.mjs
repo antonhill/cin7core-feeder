@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Post-bootstrap verification of bsjxshhpsvdecwtevrer: ledger, schema, permissions, RLS, 0134, builder guards, SQL tests, no data left behind.
-// Everything that writes runs inside a transaction that is rolled back. Usage: node verify-hosted.mjs [--out results.json]
+// Nothing is written until the ledger and environment checks pass; everything that writes then runs inside a transaction that is
+// rolled back. Usage: node verify-hosted.mjs --sha <approved commit> [--out results.json]
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REF, connectionConfig, loadPg } from "./lib/target.mjs";
-import { REPO, loadSource, checkLedger, FIRST_VERSION } from "./apply-remaining.mjs";
+import { REPO, loadSource, checkLedger, checkEnvironment, checkApprovedCheckout, FIRST_VERSION, LOCK_KEY } from "./apply-remaining.mjs";
+import { securitySnapshot } from "./lib/security-snapshot.mjs";
 
 const HERE = join(REPO, "scripts/newquip-uat-bootstrap");
 const json = (p) => JSON.parse(readFileSync(join(HERE, p), "utf8"));
+const BUILDER_CHECKS = 142;
 const EXPECTED_COUNTS = { tables: 121, views: 1, matviews: 0, functions: 137, policies: 56, triggers: 78, indexes: 278, enums: 14, rls: 121 };
 
 const COUNTS = `select
@@ -62,11 +65,22 @@ export async function verify({ connect, source, firstVersion = FIRST_VERSION, lo
     finally { await client.query("rollback").catch(() => {}); await client.end().catch(() => {}); }
   };
 
+  // Gate: wrong database, unexpected ledger or another executor stops everything before any write-capable step.
+  const gate = await connect();
+  try {
+    if (!(await gate.query("select pg_try_advisory_lock(hashtext($1)) as ok", [LOCK_KEY])).rows[0].ok) throw new Error("another bootstrap executor holds the lock");
+    await checkEnvironment(gate);
+    await checkLedger(gate, source, { appliedBefore: source.length, firstVersion });
+    check("V1 ledger identical to manifest", true);
+  } catch (error) {
+    check("V1 gate (nothing else was run)", false, error.message);
+    await gate.end().catch(() => {});
+    return results;
+  }
+
   await withClient("catalogue", async (db) => {
     const rows = async (sql) => (await db.query(sql)).rows;
     await db.query("begin read only");
-    const ledger = await checkLedger(db, source, { appliedBefore: source.length, firstVersion });
-    check("V1 ledger identical to manifest", ledger.length === source.length, ledger.length);
     const counts = (await rows(COUNTS))[0];
     check("V2 object counts", Object.entries(EXPECTED_COUNTS).every(([k, v]) => counts[k] === v), counts);
     const expected = json("expected-inventory.json").names;
@@ -89,9 +103,11 @@ export async function verify({ connect, source, firstVersion = FIRST_VERSION, lo
     const wantDefs = json("expected-fndefs.json");
     const differ = Object.keys({ ...wantDefs, ...defs }).filter((k) => wantDefs[k] !== defs[k]);
     check("V9 function definitions", !differ.length, differ);
-    // Recorded for the reviewer, not pass/fail: hosted default privileges differ from the local replay.
-    check("INFO anon-executable SECURITY DEFINER functions", true, await rows("select p.oid::regprocedure::text as fn from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')"));
-    check("INFO tables where anon holds a grant", true, await rows("select table_name from information_schema.role_table_grants where table_schema='public' and grantee='anon' group by 1 order by 1"));
+    const live = await securitySnapshot(db), wanted = json("expected-security.json");
+    for (const [kind, lines] of Object.entries(wanted)) {
+      const extra = live[kind].filter((l) => !lines.includes(l)), missing = lines.filter((l) => !live[kind].includes(l));
+      check(`SEC ${kind} match the reviewed replay`, !extra.length && !missing.length, { extra: extra.slice(0, 15), missing: missing.slice(0, 15), extraCount: extra.length, missingCount: missing.length });
+    }
   });
 
   await withClient("V6 anon call refused", async (db) => {
@@ -112,8 +128,15 @@ export async function verify({ connect, source, firstVersion = FIRST_VERSION, lo
 
   for (const file of readdirSync(join(REPO, "supabase/tests")).filter((f) => f.endsWith(".test.sql")).sort()) {
     await withClient(`SQL ${file}`, async (db) => {
-      await db.query(readFileSync(join(REPO, "supabase/tests", file), "utf8"));
-      check(`SQL ${file}`, true);
+      let sql = readFileSync(join(REPO, "supabase/tests", file), "utf8");
+      if (/^\s*commit\b/im.test(sql)) throw new Error("test file commits: not run");
+      // 0076 silently skips on a database with no users: give it one inside its own rolled-back transaction.
+      if (file.startsWith("0076_")) sql = sql.replace(/^begin;$/m, "begin;\ninsert into auth.users (id, email) values (gen_random_uuid(), 'verify-0076@example.invalid');");
+      const skipped = [];
+      db.on("notice", (n) => { if (/skipping \(/i.test(n.message)) skipped.push(n.message); });
+      if (!/^\s*begin\s*;/im.test(sql)) await db.query("begin read only");
+      await db.query(sql);
+      check(`SQL ${file}`, !skipped.length, skipped);
     });
   }
 
@@ -121,8 +144,8 @@ export async function verify({ connect, source, firstVersion = FIRST_VERSION, lo
     await db.query("begin");
     await db.query("set local lock_timeout = '15s'");
     globalThis.__hostedDb = sandbox(db);
-    try { await import(`${pathToFileURL(join(REPO, "scripts/newquip-builder/db-test.mjs")).href}?hosted=${Date.now()}`); check("builder DML guards", true); }
-    finally { delete globalThis.__hostedDb; }
+    try { await import(`${pathToFileURL(join(REPO, "scripts/newquip-builder/db-test.mjs")).href}?hosted=${Date.now()}`); check("builder DML guards", globalThis.__builderPassed === BUILDER_CHECKS, globalThis.__builderPassed); }
+    finally { delete globalThis.__hostedDb; delete globalThis.__builderPassed; }
   });
 
   await withClient("V8 no data", async (db) => {
@@ -131,16 +154,19 @@ export async function verify({ connect, source, firstVersion = FIRST_VERSION, lo
     const other = (await db.query("select (select count(*) from auth.users)::int as users, (select count(*) from storage.objects)::int as objects")).rows[0];
     check("V8 no data after all tests", !data.length && other.users === 0 && other.objects === 0, { data, ...other });
   });
+  await gate.end().catch(() => {});
   return results;
 }
 
 async function main() {
-  const out = process.argv.indexOf("--out");
+  const args = checkApprovedCheckout(process.argv.slice(2));
+  const out = args.indexOf("--out");
+  if (args.length && !(out === 0 && args.length === 2)) throw new Error("usage: verify-hosted.mjs --sha <approved> [--out results.json]");
   const config = connectionConfig();
   const { Client } = await loadPg();
   console.log(`target: ${REF}`);
   const results = await verify({ source: loadSource(), connect: async () => { const c = new Client(config); await c.connect(); return c; } });
-  if (out > -1) writeFileSync(process.argv[out + 1], JSON.stringify(results, null, 1));
+  if (out > -1) writeFileSync(args[out + 1], JSON.stringify(results, null, 1));
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

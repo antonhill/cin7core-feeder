@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Completes the NewQuip UAT test-project bootstrap (bsjxshhpsvdecwtevrer ONLY) by sending the manifest's SQL files byte-for-byte.
-//   node apply-remaining.mjs                                   dry run: read-only checks, prints what would be applied
-//   node apply-remaining.mjs --execute --confirm bsjxshhpsvdecwtevrer
+//   node apply-remaining.mjs --sha <approved commit>           dry run: read-only checks, prints what would be applied
+//   node apply-remaining.mjs --sha <approved commit> --execute --confirm bsjxshhpsvdecwtevrer
 // Each migration is one transaction holding both its SQL and its ledger row, so a migration is recorded if and only if it committed.
 // Stops at the first problem. Never deletes, repairs or marks anything. Safe to re-run: it starts at the first unapplied migration.
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REF, connectionConfig, loadPg } from "./lib/target.mjs";
@@ -16,13 +17,16 @@ export const MANIFEST_DIGEST = "a6473c9df244e274d5532034ed081a9b1fcdd374409a1f24
 /** State already on the target before this script existed (applied by apply_migration on 2026-12-07). */
 export const APPLIED_BEFORE = 65;
 export const FIRST_VERSION = "20261207080656";
-const LOCK_KEY = "newquip-uat-bootstrap";
+export const LOCK_KEY = "newquip-uat-bootstrap";
 const hash = (alg, data) => createHash(alg).update(data).digest("hex");
 
 /** Reads every manifest file and verifies it against its checksum. The text sent to the database is exactly the file's bytes. */
 export function loadSource(repo = REPO) {
   const manifest = JSON.parse(readFileSync(join(repo, "scripts/newquip-uat-bootstrap/manifest.json"), "utf8"));
   if (manifest.digestSha256 !== MANIFEST_DIGEST) throw new Error("manifest digest differs from the approved manifest");
+  // The stored digest field proves nothing on its own: recompute it from the entries being applied.
+  const digest = hash("sha256", manifest.migrations.map((e) => `${e.version}\t${e.name}\t${e.sha256}\n`).join(""));
+  if (digest !== MANIFEST_DIGEST) throw new Error("manifest entries differ from the approved manifest");
   return manifest.migrations.map((m) => {
     const bytes = readFileSync(join(repo, "supabase/migrations", m.file));
     if (hash("sha256", bytes) !== m.sha256) throw new Error(`checksum mismatch: ${m.file}`);
@@ -48,13 +52,23 @@ export async function checkLedger(client, source, { appliedBefore, firstVersion 
   return rows;
 }
 
-async function checkEnvironment(client) {
+export async function checkEnvironment(client) {
   const users = (await client.query("select count(*)::int as n from auth.users")).rows[0].n;
   if (users !== 0) throw new Error(`auth.users has ${users} rows: this is not the empty bootstrap target`);
   const busy = (await client.query(
     "select pid, application_name, state from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and usename = current_user and state <> 'idle'",
   )).rows;
   if (busy.length) throw new Error(`another session is active on the database: ${JSON.stringify(busy)}`);
+}
+
+/** The working tree must be clean and HEAD exactly the approved commit: scripts, tests and rollback files are not in the manifest. */
+export function checkApprovedCheckout(args) {
+  const i = args.indexOf("--sha");
+  const sha = i > -1 ? args[i + 1] : "";
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("--sha <approved 40-character commit> is required");
+  try { execFileSync(process.execPath, [join(HERE, "check-checkout.mjs"), sha], { stdio: "pipe" }); }
+  catch (error) { throw new Error(`checkout is not the approved commit:\n${error.stdout}`); }
+  return args.filter((_, n) => n !== i && n !== i + 1);
 }
 
 async function applyOne(client, migration, position) {
@@ -119,10 +133,10 @@ export async function run({ client, source, execute, appliedBefore = APPLIED_BEF
 }
 
 async function main() {
-  const args = process.argv.slice(2);
+  const args = checkApprovedCheckout(process.argv.slice(2));
   const execute = args.includes("--execute");
   const known = execute ? ["--execute", "--confirm", REF] : [];
-  if (args.join(" ") !== known.join(" ")) throw new Error(`usage: apply-remaining.mjs [--execute --confirm ${REF}]`);
+  if (args.join(" ") !== known.join(" ")) throw new Error(`usage: apply-remaining.mjs --sha <approved> [--execute --confirm ${REF}]`);
   const source = loadSource();
   const config = connectionConfig();
   const { Client } = await loadPg();
