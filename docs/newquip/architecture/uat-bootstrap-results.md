@@ -29,3 +29,13 @@ Scope: schema and functions only. No auth users, no data, no env/secret changes,
 - Applied 0025 through 0063 one at a time; after each, ledger count, name and md5 of stored SQL matched the source file. No failures.
 - **PAUSED (executor's choice, not a failure): 65/135 applied; last `box_label_queue` (0063); next `fix_report_order_fulfillment_lines_perf` (0064).** Post-flight and security verification NOT run.
 - The account-wide claude.ai Supabase connector was connected but not called. Production was not accessed.
+
+## Scripted completion: PASS (2026-12-07)
+Run by the owner with the reviewed scripts at `b4eb81f3` against `bsjxshhpsvdecwtevrer`.
+- Attempt 1 (10:25 UTC) was refused before connecting: a connection string was entered at the host prompt. Nothing changed. The launcher (outside the repo) was corrected and re-reviewed.
+- Attempt 2: dry run 65/135, 70 to apply; execute 10:35:41-10:40:32 UTC, 70 applied; verification finished 10:44:26 UTC, **80/80 passed**, including SQL tests 0057-0059.
+- Independent read afterwards: 135 ledger rows, names and versions distinct, stored SQL identical to source (combined md5 `a1733626396fce7eec304fc0a4a13ae3`); 121 public tables, all with RLS; no users, organisations or storage objects.
+- Supabase security advisors: no errors. INFO: 72 tables with RLS and no policy (no client access through them). WARN: 14 functions without a fixed search_path; 2 SECURITY DEFINER membership helpers executable by signed-in users (required by RLS).
+- Evidence outside the repository: `~/newquip-uat-evidence/2026-12-07-bootstrap/` (logs, results, SHA256SUMS).
+- Not covered: API-level and signed-in-user access tests; application behaviour against this project.
+- Outstanding: owner to confirm the temporary database password was reset.

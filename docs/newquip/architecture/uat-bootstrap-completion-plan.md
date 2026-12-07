@@ -1,6 +1,6 @@
 # NewQuip UAT bootstrap: scripted completion plan
 
-Status: AWAITING independent review and the owner's final approval. Nothing here has been run against a hosted database.
+Status: EXECUTED 2026-12-07, PASS. See uat-bootstrap-results.md.
 Target: `bsjxshhpsvdecwtevrer` only. Supersedes section 3 ("Tooling reality") of `uat-bootstrap-plan.md` for migrations 66-135; sections 4 and 5 still apply.
 
 ## 1. Starting state (read from the hosted ledger, 2026-12-07)
