@@ -6,6 +6,16 @@ export interface OverviewTile { id: string; title: string; status: string; detai
 
 const TONE: Record<OverviewTile["tone"], string> = { ok: "border-emerald-700 text-emerald-900", open: "border-amber-600 text-amber-900", wait: "border-slate-400 text-slate-800" };
 
+export function acceptanceTile(f: { final: boolean; requires: boolean; accepted: boolean; status: string | null; evidenceNeeded?: boolean }): OverviewTile {
+  const tile = (status: string, detail: string, tone: OverviewTile["tone"]): OverviewTile => ({ id: "acceptance", title: "Customer acceptance", status, detail, tone });
+  if (!f.final) return tile("Not available yet", "Recorded against the issued quotation.", "wait");
+  if (!f.requires) return tile("Not required", "Approved before acceptance was introduced.", "ok");
+  if (f.accepted) return tile("Accepted", "Verified acceptance recorded.", "ok");
+  if (f.evidenceNeeded) return tile("Evidence needed", "Attach the evidence of the acceptance first.", "open");
+  if (f.status === "ACCEPTANCE_PENDING_VERIFICATION") return tile("Verification pending", "The customer accepted. A Rep or Manager must verify it.", "open");
+  return tile("Awaiting the customer", "Verify the customer's response when it arrives.", "open");
+}
+
 export function HandoverOverview({ tiles }: { tiles: OverviewTile[] }) {
   return (
     <section aria-label="Customer and handover status" className="mt-4" data-testid="handover-overview">

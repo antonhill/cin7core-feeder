@@ -638,3 +638,11 @@ describe("an expired quotation cannot be accepted online", () => {
     expect((await submit(w, accept(s.token), late)).ok).toBe(true);
   });
 });
+
+describe("a later UAT test document does not supersede the real one's link", () => {
+  it("the customer can still respond", async () => {
+    const { w, doc } = await ready(); const s = await sendWithLinks(w, doc.id);
+    w.db.rows("newquip_quote_documents").push({ ...doc, id: "00000000-0000-0000-0000-00000000test", version: doc.version + 1, content: { ...doc.content, testOnly: true } });
+    expect((await loadPublicQuotation(w.db as never, s.token, PREVIEW)).ok).toBe(true);
+  });
+});

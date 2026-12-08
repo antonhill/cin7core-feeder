@@ -12,7 +12,8 @@ import { defaultDeps, issueQuotationDocument, latestGovernance, latestProfile, s
 import { approveReadiness, extendValidity, readinessFor } from "../governance";
 import { renderCustomerPdf } from "../customer-pdf";
 import { sendQuotationToCustomer } from "../send-store";
-import { recordCustomerResponse, reviewResponse } from "../acceptance";
+import { recordCustomerResponse, requireAcceptance, reviewResponse } from "../acceptance";
+import { loadQuote } from "../quote-store";
 import { approveForTest } from "./approve-for-test";
 
 const ORG = "org-a";
@@ -144,5 +145,19 @@ describe("review findings", () => {
     const deps = { ...w.deps, today: defaultDeps(w.db as never).today };
     const { document } = await issueQuotationDocument(w.db as never, ORG, "q1", who, NEWQUIP_STANDARD_SCHEDULE, deps);
     expect(document.content.quote.issuedOn).toBe("2026-10-02");
+  });
+});
+
+describe("a UAT test PDF issued after an expired real one does not strand it", () => {
+  it("the real document can still be extended, sent and accepted", async () => {
+    const w = await world(); await approveForTest(w.db, ORG, "q1"); const { document } = await issue(w);
+    at("2026-11-05T08:00:00Z");
+    const test = (await issue(w, { uatTest: true })).document;
+    expect(test.id).not.toBe(document.id);
+    await expect(extendValidity(w.db as never, ORG, "q1", who, { until: "2026-11-20", reason: "Customer asked for more time" })).resolves.toMatchObject({ documentId: document.id });
+    expect((await send(w, document.id)).send.status).toBe("ACCEPTED");
+    expect((await respond(w, document.id, "2026-11-05")).created).toBe(true);
+    const q = (await loadQuote(w.db as never, ORG, "q1"))!;
+    expect((await requireAcceptance(w.db as never, ORG, q))!.document.id).toBe(document.id);
   });
 });

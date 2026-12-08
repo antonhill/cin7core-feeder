@@ -8,7 +8,7 @@ import { loadQuote } from "@/lib/newquip-quotes/quote-store";
 import { documentsAvailable, latestGovernance, latestProfile, listDocuments } from "@/lib/newquip-quotes/document-store";
 import { readinessFor } from "@/lib/newquip-quotes/governance";
 import { readinessRefusal } from "@/lib/newquip-quotes/commercial-readiness";
-import { effectiveValidUntil, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
+import { currentDocumentOf, effectiveValidUntil, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import { latestSnapshot } from "@/lib/newquip-quotes/customer-store";
 import { snapshotIssues } from "@/lib/newquip-quotes/customer-snapshot";
 import { describeProfileProblems, profileProblems } from "@/lib/newquip-quotes/company-profile";
@@ -31,7 +31,7 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
   const policy = { restricted, production: !restricted, allowlist: restricted ? [...PREVIEW_EMAIL_ALLOWLIST] : [], emailConfigured: emailConfigStatus().configured, productionEmailOff: productionEmailBlocked(process.env) };
   if (!(await documentsAvailable(db))) return { available: false, status: "NOT_APPROVED", statusLabel: "", requiresAcceptance: false, accepted: false, latestDocumentId: null, defaultTo: null, sends: [], responses: [], canSend: false, canRecord: false, portal: false, responseContacts: [], deliveryContact: null, canReview: false, links: { state: "NONE", expiresOn: null }, contactEmails: [], policy };
   const [docs, sends, responses] = await Promise.all([listDocuments(db, a.orgId, quoteId), listSends(db, a.orgId, quoteId), listResponses(db, a.orgId, quoteId)]);
-  const latest = docs[0] ?? null;
+  const latest = currentDocumentOf(docs);
   const snap = await latestSnapshot(db, a.orgId, quoteId);
   const portal = await portalAvailable(db);
   const [reviews, evidence, files, links] = portal ? await Promise.all([listReviews(db, a.orgId, quoteId), evidenceCounts(db, a.orgId, quoteId), listEvidence(db, a.orgId, quoteId), listLinks(db, a.orgId, quoteId)]) : [[], new Map<string, number>(), [], []];
@@ -47,7 +47,7 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
   const validity = latest && until ? { until, expired, canExtend: current && a.roles.has("manager") && !a.demo && status !== "CUSTOMER_ACCEPTED", extensions: extensions.filter((x) => x.documentId === latest.id).map((x) => ({ until: x.until, reason: x.reason, by: x.by, at: x.at })) } : null;
   return {
     validity,
-    available: true, status, statusLabel: COMMERCIAL_STATUS_LABEL[status], requiresAcceptance: requiresAcceptance(q), accepted: status === "CUSTOMER_ACCEPTED",
+    available: true, evidenceNeeded: status === "ACCEPTANCE_PENDING_VERIFICATION" && !!latest && responses.filter((r) => r.document_id === latest.id).slice(0, 1).some((r) => standingOf(r, reviews, evidence) === "EVIDENCE_MISSING"), status, statusLabel: COMMERCIAL_STATUS_LABEL[status], requiresAcceptance: requiresAcceptance(q), accepted: status === "CUSTOMER_ACCEPTED",
     latestDocumentId: latest?.id ?? null, defaultTo: latest?.content.customer.contactEmail ?? null,
     sends: sends.map((s) => ({ id: s.id, documentId: s.document_id, status: s.status, to: s.to_emails, cc: s.cc_emails, suppressed: s.suppressed_emails, alternatives: s.alternative_recipients ?? [], alternativeReason: s.alternative_reason, subject: s.subject, sentBy: s.sent_by_email, at: s.attempted_at ?? s.created_at, providerMessageId: s.provider_message_id, error: s.last_error, resendOf: s.resend_of, resendReason: s.resend_reason })),
     responses: responses.map((r) => {

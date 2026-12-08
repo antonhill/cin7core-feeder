@@ -34,7 +34,7 @@ function Sec({ steps, id, number, title, children }: { steps?: DeliverySteps; id
   return <StepPanel railId="s4" stepId={id} number={number} title={title} current={steps.current === id} showAll={steps.showAll} headingClassName="mt-5">{children}</StepPanel>;
 }
 
-export interface DeliveryGate { requires: boolean; accepted: boolean; status: string | null; hasDocument: boolean; linkState?: "NONE" | "ACTIVE" | "EXPIRED" | "REVOKED" }
+export interface DeliveryGate { requires: boolean; accepted: boolean; status: string | null; hasDocument: boolean; evidenceNeeded?: boolean; linkState?: "NONE" | "ACTIVE" | "EXPIRED" | "REVOKED" }
 
 /** `section`: Stage 4 (Customer Quotation) shows the PDF and the send; Stage 5 (Customer Acceptance) shows the customer's response. The same data and server actions serve both. */
 export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, seed, onSeedUsed }: { /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section: "quotation"; steps?: DeliverySteps }) {
@@ -54,7 +54,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
   const reload = useCallback(async () => {
     const [a, b] = await Promise.all([getQuoteDocumentsAction(quoteId), getQuoteDeliveryAction(quoteId)]);
     if (a.ok && a.data) setDocs(a.data); else setErr(a.error ?? "Could not load documents.");
-    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state }); if (!to && b.data.defaultTo) setTo(b.data.defaultTo); }
+    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state, evidenceNeeded: b.data.evidenceNeeded }); if (!to && b.data.defaultTo) setTo(b.data.defaultTo); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteId, onGate]);
   useEffect(() => {

@@ -42,6 +42,8 @@ export interface DeliveryView {
   /** Rep / Manager: may verify or reject an emailed acceptance. */
   canReview: boolean;
   links: { state: "NONE" | "ACTIVE" | "EXPIRED" | "REVOKED"; expiresOn: string | null };
+  /** The pending acceptance was recorded by staff and has no evidence file yet (nothing to verify until one is attached). */
+  evidenceNeeded?: boolean;
   /** Validity of the latest issued document (Africa/Johannesburg date), including any Manager extension. */
   validity?: { until: string; expired: boolean; extensions: Array<{ until: string; reason: string; by: string; at: string }>; canExtend: boolean } | null;
   /** Cin7 contact emails of the selected customer. In Production any other recipient needs an audited reason. */

@@ -3,7 +3,7 @@ import "server-only";
 // existing append-only company-profile row; nothing issued, sealed or priced is changed. The CALLER authorises (Manager) and writes the activity-log entry.
 import type { createServiceRoleClient } from "@/supabase/server";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
-import { effectiveValidUntil, expiredOn, sastDate, type ValidityExtension } from "@/lib/newquip-portal/validity";
+import { currentDocumentOf, effectiveValidUntil, expiredOn, sastDate, type ValidityExtension } from "@/lib/newquip-portal/validity";
 import { loadQuote, type QuoteRecord } from "./quote-store";
 import { evaluationContext } from "./context";
 import { appendGovernance, latestGovernance, latestProfile, listDocuments, printedProfile, type StoredDocument } from "./document-store";
@@ -22,8 +22,8 @@ function basisOfQuote(q: QuoteRecord): ReadinessBasis {
   return { lines, charges: q.draft.estimator.charges, pricing: q.draft.estimator.pricing };
 }
 
-const currentDocument = async (db: Db, orgId: string, q: QuoteRecord): Promise<StoredDocument | null> => {
-  const d = (await listDocuments(db, orgId, q.id))[0];
+const liveRealDocument = async (db: Db, orgId: string, q: QuoteRecord): Promise<StoredDocument | null> => {
+  const d = currentDocumentOf(await listDocuments(db, orgId, q.id));
   return d && d.revision === q.revision && d.baseline_hash === q.baseline_hash && d.content.testOnly !== true ? d : null;
 };
 
@@ -38,7 +38,7 @@ export async function readinessFor(db: Db, orgId: string, quoteId: string, env: 
   let profile = stored ? applyDemoTerms(stored, orgId, q.quote_ref, marked) : null;
   const demonstration = profile !== stored;
   // Once the printed validity date has passed no new version can be issued, so what can still go out is the issued document: classify ITS printed company details.
-  const doc = q.state === "MANAGER_APPROVED_FINAL" ? await currentDocument(db, orgId, q) : null;
+  const doc = q.state === "MANAGER_APPROVED_FINAL" ? await liveRealDocument(db, orgId, q) : null;
   if (doc && expiredOn(doc.content.quote.validUntil, sastDate()) && !expiredOn(effectiveValidUntil(doc, extensions), sastDate())) profile = printedProfile(doc);
   return { items: classifyReadiness({ quoteId, basis: basisOfQuote(q), profile, approvals, demonstration }), demonstration, approvals };
 }
@@ -65,7 +65,7 @@ export async function extendValidity(db: Db, orgId: string, quoteId: string, who
   const q = await loadQuote(db, orgId, quoteId);
   if (!q) throw new Error("Quote not found.");
   if (q.state !== "MANAGER_APPROVED_FINAL") throw new Error("Only an approved, issued quotation has a validity date to extend.");
-  const doc = (await listDocuments(db, orgId, quoteId))[0];
+  const doc = currentDocumentOf(await listDocuments(db, orgId, quoteId));
   if (!doc || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("Issue the quotation first: there is no current document to extend.");
   const [responses, reviews] = await Promise.all([listResponses(db, orgId, quoteId), listReviews(db, orgId, quoteId)]);
   if (responses.some((r) => r.response === "ACCEPTED" && standingOf(r, reviews) !== "REJECTED")) throw new Error("The customer has already accepted (or an acceptance is awaiting verification); there is nothing to extend.");
