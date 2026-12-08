@@ -97,7 +97,7 @@ describe("the currency is derived from the supplier's Cin7 record", () => {
     expect(ex.textContent).toMatch(/Exception: Cin7 holds no currency for Zeta Nocur/);
     expect((screen.getByTestId("currency-override-select") as HTMLSelectElement).value).toBe(""); // no silent ZAR
     fireEvent.click(screen.getByTestId("kind-manual_estimate"));
-    typeIn("Unit cost (up to 7 decimals)", "50"); typeIn("Where this cost comes from", "Estimated from NQ1161");
+    typeIn("Unit cost (up to 7 decimals)", "50"); typeIn("Where this cost comes from", "Estimated from NQ1161"); typeIn("Freight factor", "1");
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/say why you are setting it by hand/);
     fireEvent.change(within(screen.getByTestId("currency-exception")).getByLabelText("Why is the currency set by hand?"), { target: { value: "Cin7 record is empty; invoices are in USD" } });
@@ -146,7 +146,7 @@ describe("what Cin7 already holds is shown first, and the kinds of cost are neve
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
     fireEvent.click(screen.getByTestId("kind-supplier_quotation"));
-    typeIn("Unit cost (up to 7 decimals)", "27"); typeIn("Where this cost comes from", "Quote Q-9");
+    typeIn("Unit cost (up to 7 decimals)", "27"); typeIn("Where this cost comes from", "Quote Q-9"); typeIn("Freight factor", "1");
     typeIn("EUR spot rate", "18.4195"); typeIn("Rate source", "bank");
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/date of the supplier quotation/);
@@ -176,7 +176,7 @@ describe("supplier changes, save and reload", () => {
     const save = mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
     fireEvent.click(screen.getByTestId("kind-supplier_quotation"));
-    typeIn("Unit cost (up to 7 decimals)", "27.1234567"); typeIn("Where this cost comes from", "Quote Q-9"); typeIn("Quotation date", "2026-11-10");
+    typeIn("Unit cost (up to 7 decimals)", "27.1234567"); typeIn("Where this cost comes from", "Quote Q-9"); typeIn("Freight factor", "1"); typeIn("Quotation date", "2026-11-10");
     typeIn("EUR spot rate", "18.4195"); typeIn("Rate source", "bank");
     await waitFor(() => expect(saveBtn().disabled).toBe(false));
     fireEvent.click(saveBtn());

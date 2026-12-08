@@ -2,7 +2,7 @@
 // parses typed text exactly and merges one product's inputs onto the CURRENT stored pricing). Validation here only says what is missing in plain words; the server and the Phase 1 model
 // remain the authority and re-check everything.
 
-import { cost7, emptySubmission, formatCost7, fromMicro, LEGACY_RULE_VERSION, micro, type CostKind, type CurrencySource, type PricingSubmission } from "@/newquip/pricing/estimator";
+import { cost7, emptySubmission, formatCost7, fromMicro, selectRuleVersion, LEGACY_RULE_VERSION, micro, type CostKind, type CurrencySource, type PricingSubmission } from "@/newquip/pricing/estimator";
 
 export interface ForwardCoverEditor { rateText: string; coverDaysText: string; reference: string; validFrom: string; validUntil: string; reason: string }
 export interface SkuEditor {
@@ -41,13 +41,28 @@ export function parseCostText(text: string): CostParse {
   }
 }
 const toMicro = (s: string): number | null => { try { return s.trim() === "" ? null : micro(s.trim()); } catch { return null; } };
+export const FREIGHT_FACTOR_PROBLEM = "Enter the freight factor as a number above zero (1 means none).";
+/** A typed freight factor in millionths, or null when it is empty, not a plain number or not above zero. There is no default: 1 applies only when it is typed. */
+export function parseFreightFactorText(text: string): number | null { const f = toMicro(text); return f !== null && f > 0 ? f : null; }
+/** SKUs entered for the first time (not in the stored base) that carry no freight factor. Saved SKUs are left as stored. */
+export function newSkusWithoutFreight(base: PricingSubmission | null, draft: PricingSubmission): string[] {
+  return Object.keys(draft.skus).filter((k) => !base?.skus[k] && !draft.skus[k]?.freight).sort();
+}
+/** Which markup prices this quotation's supplier-costed lines, in Estimator-facing words. Describes the existing rule only: it changes nothing. */
+export function markupInForceText(stored: Pick<PricingSubmission, "ruleVersionId" | "projectMarkup"> | null): string {
+  const own = stored?.projectMarkup;
+  if (own) return `Markup in force: ${own.markupBps / 100}%, ${own.reason.startsWith("Markup from the Manager's commercial settings") ? own.reason.replace(/^Markup from/, "from") : "the project markup entered on this quotation"}.`;
+  const rules = selectRuleVersion(stored?.ruleVersionId ?? LEGACY_RULE_VERSION.id);
+  if (!rules.ok) return "Markup in force: the quotation's pricing rule version could not be read.";
+  return `Markup in force: ${rules.rules.markupBps / 100}%, the pricing rule default (not the Manager's commercial settings). Enter a project markup to use a different one.`;
+}
 const toCents = (s: string): number | null => { const n = Number(s.replace(/\s/g, "").replace(",", ".")); return s.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null; };
 const isDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const dec = (m: number | null | undefined): string => (m == null ? "" : String(fromMicro(m)));
 
 export function blankEditor(currency = ""): SkuEditor {
   // No currency is assumed: it comes from the supplier chosen. (An older stored entry brings its own.)
-  return { supplierId: null, supplierName: "", currency, currencySource: null, currencyOverrideReason: "", costKind: null, costDate: "", costText: "", source: "", freightFactorText: "1", addOnText: "", freightSource: "", fxMode: "spot", spotRateText: "", spotSource: "", forward: { rateText: "", coverDaysText: "90", reference: "", validFrom: "", validUntil: "", reason: "" }, override: { on: false, priceText: "", reason: "" } };
+  return { supplierId: null, supplierName: "", currency, currencySource: null, currencyOverrideReason: "", costKind: null, costDate: "", costText: "", source: "", freightFactorText: "", addOnText: "", freightSource: "", fxMode: "spot", spotRateText: "", spotSource: "", forward: { rateText: "", coverDaysText: "90", reference: "", validFrom: "", validUntil: "", reason: "" }, override: { on: false, priceText: "", reason: "" } };
 }
 /** The editor's starting values for one SKU, read from the stored submission (so reopening an editor shows exactly what was saved). */
 export function editorFrom(current: PricingSubmission | null, sku: string): SkuEditor {
@@ -56,7 +71,7 @@ export function editorFrom(current: PricingSubmission | null, sku: string): SkuE
   if (!s) return e;
   e.supplierId = s.supplierId ?? null; e.currencySource = s.currencySource ?? null; e.currencyOverrideReason = s.currencyOverrideReason ?? ""; e.costKind = s.costKind ?? null; e.costDate = s.costDate ?? "";
   e.supplierName = s.supplierName ?? ""; e.costText = formatCost7(s.nativeUnitCostE7); e.source = s.source;
-  e.freightFactorText = dec(s.freight?.factorMicro ?? 1_000_000); e.addOnText = s.freight?.addOnCents ? (s.freight.addOnCents / 100).toFixed(2) : ""; e.freightSource = s.freight?.source ?? "";
+  e.freightFactorText = dec(s.freight?.factorMicro); e.addOnText = s.freight?.addOnCents ? (s.freight.addOnCents / 100).toFixed(2) : ""; e.freightSource = s.freight?.source ?? "";
   const fc = current?.forwardCover[s.currency], spot = current?.fxQuotes[s.currency];
   if (fc) { e.fxMode = "forward"; e.forward = { rateText: dec(fc.rateMicro), coverDaysText: String(fc.coverDays), reference: fc.reference ?? "", validFrom: fc.validFrom ?? "", validUntil: fc.validUntil ?? "", reason: fc.reason }; }
   if (spot) { e.spotRateText = dec(spot.rateMicro); e.spotSource = spot.source; }
@@ -86,8 +101,7 @@ export function editorProblems(e: SkuEditor, fx: { others: string[]; hasForward:
   if (e.supplierId && !e.costKind) p.push("Say what kind of cost this is: a Cin7 historical cost, a new supplier quotation or your own estimate.");
   if (e.costKind === "supplier_quotation") { if (!isDate(e.costDate)) p.push("Enter the date of the supplier quotation (YYYY-MM-DD)."); else if (e.costDate > new Date().toISOString().slice(0, 10)) p.push("The quotation date cannot be in the future."); }
   if (e.source.trim().length < 3) p.push("Say where this cost comes from (a supplier quote or Cin7 price).");
-  const f = toMicro(e.freightFactorText);
-  if (f === null || f <= 0) p.push("Enter the freight factor as a number above zero (1 means none).");
+  if (parseFreightFactorText(e.freightFactorText) === null) p.push(FREIGHT_FACTOR_PROBLEM);
   if (e.addOnText.trim() !== "" && toCents(e.addOnText) === null) p.push("Enter the fixed add-on as a rand amount, or leave it empty.");
   if (isForeign(e.currency)) {
     if (e.fxMode === "spot") {
@@ -122,7 +136,7 @@ export function applyEditor(current: PricingSubmission | null, sku: string, e: S
     supplierId: e.supplierId, supplierName: e.supplierName.trim() || null, currency: e.currency, nativeUnitCostE7: cost.value, source: e.source.trim(),
     ...(e.currencySource ? { currencySource: e.currencySource } : {}), ...(e.currencySource === "override" ? { currencyOverrideReason: e.currencyOverrideReason.trim() } : {}),
     ...(e.costKind ? { costKind: e.costKind, costDate: e.costDate.trim() === "" ? null : e.costDate.trim() } : {}),
-    freight: { factorMicro: toMicro(e.freightFactorText)!, ...(e.addOnText.trim() !== "" && toCents(e.addOnText)! > 0 ? { addOnCents: toCents(e.addOnText)! } : {}), source: e.freightSource.trim() || e.source.trim() },
+    freight: { factorMicro: parseFreightFactorText(e.freightFactorText)!, ...(e.addOnText.trim() !== "" && toCents(e.addOnText)! > 0 ? { addOnCents: toCents(e.addOnText)! } : {}), source: e.freightSource.trim() || e.source.trim() },
   };
   if (isForeign(e.currency)) {
     if (e.fxMode === "spot") {
