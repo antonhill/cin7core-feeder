@@ -37,7 +37,7 @@ const toMicro = (s: string): number | null => { try { return s.trim() === "" ? n
 const toCents = (s: string): number | null => { const n = Number(s.replace(/\s/g, "").replace(",", ".")); return s.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null; };
 
 type Draft = PricingSubmission;
-const blankSku = (): Draft["skus"][string] => ({ supplierId: null, supplierName: "", currency: "ZAR", nativeUnitCostE7: 0, source: "" }); // no freight until the Estimator types one
+const blankSku = (): Draft["skus"][string] => ({ supplierId: null, supplierName: "", currency: "ZAR", nativeUnitCostE7: 0, source: "", freight: null }); // no freight until the Estimator types one
 
 /**
  * `editable` is the PAGE's own verdict on whether this viewer may edit Stage 2 (the Estimator, on a quotation that is not final). The panel is rendered OUTSIDE the Stage 2 disabled fieldset so
