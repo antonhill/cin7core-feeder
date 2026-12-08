@@ -15,6 +15,7 @@ import { assertNoInternalLeak, buildCustomerDocumentModel, type CustomerDocument
 import { cleanProfile, describeProfileProblems, missingProfileFields, profileProblems, type CompanyProfile } from "./company-profile";
 import { renderCustomerPdf } from "./customer-pdf";
 import { applyDemoTerms } from "./demo-terms";
+import { testValueIssueReason } from "./test-values-guard";
 import { pocDocumentMarked } from "./poc-presentation";
 import { commercialOf, nextProfileWithCommercial, nextProfileWithDetails, withoutCommercial, type CommercialVersion } from "./commercial-block";
 import type { CommercialSettings } from "@/newquip/pricing/commercial-settings";
@@ -154,6 +155,10 @@ export async function issueQuotationDocument(
   const accepted = await db.from("newquip_quote_responses").select("id").eq("org_id", orgId).eq("quote_id", quoteId).eq("response", "ACCEPTED").limit(1);
   if (accepted.error && !missing(accepted.error.message)) throw new Error(accepted.error.message);
   if ((accepted.data ?? []).length > 0) throw new Error("The customer has accepted this quotation; the accepted document is final and cannot be replaced.");
+  if (!opts.uatTest) {
+    const reason = testValueIssueReason(q.accepted_baseline, applyDemoTerms(prof.profile, orgId, q.quote_ref, marked));
+    if (reason) throw new Error(`The quotation was not issued: ${reason}.`);
+  }
   const existing = await listDocuments(db, orgId, quoteId);
   const built = buildCustomerDocumentModel({ baseline: q.accepted_baseline, quoteRef: q.quote_ref, revision: q.revision, snapshot: snap.snapshot, profile: opts.uatTest ? prof.profile : applyDemoTerms(prof.profile, orgId, q.quote_ref, marked), schedule, scheduleSource, issuedOn: deps.today() });
   const model: CustomerDocumentModel = opts.uatTest ? { ...built, testOnly: true } : built;

@@ -10,6 +10,8 @@ import type { GrowerItemKey } from "./types";
 export interface UatProvisionalRate { itemKey: GrowerItemKey; specification: string; /** ZAR cost ex VAT (landed basis). */ amount: number; /** Date the figure was true (YYYY-MM-DD). */ asOf: string }
 
 export const UAT_PROVISIONAL_ENV = "NEWQUIP_UAT_PROVISIONAL_BASIS";
+/** The line note an allowance-priced line carries into the sealed baseline. The issue guard matches it: do not reword. */
+export const UAT_PROVISIONAL_REASON = "UAT provisional costing assumption (not an approval).";
 export const UAT_PROVISIONAL_PLAIN = "Provisional: priced from an internal UAT allowance, not an approved NewQuip price, so it will change once NewQuip approves a basis for it.";
 
 /** Parse the environment value defensively: anything malformed, non-positive or non-ZAR-shaped is ignored (never throws, never guesses). */

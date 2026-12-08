@@ -19,7 +19,7 @@ import { issueQuotationDocument, readDocumentBytes, saveProfile, sha256, type Do
 
 // Test-only company details: placeholders for TESTS, never shipped as defaults.
 const PROFILE: CompanyProfile = {
-  brandName: "TestBrand", legalName: "Test Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "021 555 0100",
+  brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "021 555 0100",
   email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "TERMS-PAYMENT-MARKER (fictitious fixture text)", deliveryInstallationConditions: "TERMS-DELIVERY-MARKER (fictitious fixture text)", termsAndConditions: "TERMS-GENERAL-MARKER (fictitious fixture text)", acceptanceInstructions: "TERMS-ACCEPT-MARKER (fictitious fixture text)",
 };
 const approvals = { customerConfirmedAt: "t", customerConfirmedCents: 1, customerConfirmedBy: "rep.person@nq.example", handoffBy: "rep.person@nq.example", estimatorSignoffBy: "est.person@nq.example", estimatorSignoffAt: "t", managerApprovedBy: "mgr.person@nq.example", managerApprovedAt: "t" };
@@ -112,7 +112,7 @@ describe("PDF rendering", () => {
     const bytes = await renderCustomerPdf(model);
     expect(Buffer.from(bytes.subarray(0, 5)).toString()).toBe("%PDF-");
     const t = pdfText(bytes);
-    for (const must of ["Boerdery (Pty) Ltd", "NQ-Q-0009", "Piet", "29/10/2026", "28/11/2026", formatRand(model.totals.subtotalExVat), formatRand(model.totals.vat), formatRand(model.totals.totalIncVat), "TERMS-PAYMENT-MARKER (fictitious fixture text)", "TERMS-DELIVERY-MARKER (fictitious fixture text)", "TERMS-GENERAL-MARKER (fictitious fixture text)", "TERMS-ACCEPT-MARKER (fictitious fixture text)", "Test Company (Pty) Ltd", model.paymentSchedule[0].name])
+    for (const must of ["Boerdery (Pty) Ltd", "NQ-Q-0009", "Piet", "29/10/2026", "28/11/2026", formatRand(model.totals.subtotalExVat), formatRand(model.totals.vat), formatRand(model.totals.totalIncVat), "TERMS-PAYMENT-MARKER (fictitious fixture text)", "TERMS-DELIVERY-MARKER (fictitious fixture text)", "TERMS-GENERAL-MARKER (fictitious fixture text)", "TERMS-ACCEPT-MARKER (fictitious fixture text)", "Fixture Company (Pty) Ltd", model.paymentSchedule[0].name])
       expect(t, must).toContain(must);
     for (const t2 of internalTokens(baseline)) expect(t.toLowerCase().includes(t2.toLowerCase()), `PDF leaked: ${t2}`).toBe(false);
     expect(t).not.toMatch(/margin|supplier|exchange rate|landed/i);
@@ -402,5 +402,16 @@ describe("TEST-ONLY preview", () => {
     const { previewQuotationDocument } = await import("../document-store");
     const w = world(); w.addSnapshot(); w.db.rows("newquip_company_profiles").push({ id: "p1", org_id: "org-a", version: 1, profile: { ...PROFILE, email: "nope" }, created_by_email: "m@x" });
     await expect(previewQuotationDocument(w.db as never, "org-a", "q1", NEWQUIP_STANDARD_SCHEDULE, { today: () => "2026-10-30" })).rejects.toThrow(/Company email is not valid/);
+  });
+});
+
+describe("issue refuses test data outside the UAT test path", () => {
+  it("a test company email blocks a real issue and not the UAT test issue", async () => {
+    const w = world(); w.addSnapshot();
+    await saveProfile(w.db as never, "org-a", { ...PROFILE, email: "sales@example.com" }, "mgr@x.co");
+    await expect(issue(w)).rejects.toThrow(/not issued: the company email is a test address/);
+    expect(w.files.size).toBe(0);
+    const uat = await issueQuotationDocument(w.db as never, "org-a", "q1", who, NEWQUIP_STANDARD_SCHEDULE, w.deps, undefined, { uatTest: true });
+    expect(uat.document.content.testOnly).toBe(true);
   });
 });
