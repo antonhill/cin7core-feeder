@@ -4,6 +4,7 @@ import { createServiceRoleClient } from "@/supabase/server";
 import { requireModuleAccess, requireModuleWrite } from "@/lib/authorization";
 import { QUOTES_MODULE } from "@/app/module-nav";
 import { isNewquipPocOrg, NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
+import { SETTLING_MESSAGE, hasSettled } from "@/lib/projects/posting-staleness";
 import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/toolbox-quote-write";
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
@@ -22,6 +23,7 @@ import {
   releaseQuoteCreation,
   markQuoteCreationAmbiguous,
   discardQuoteClaim,
+  readQuoteClaim,
   QUOTE_CLAIM_TTL_SECONDS,
 } from "@/lib/quote-submit";
 import {
@@ -627,39 +629,53 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     const linkSubmitted = (saleId: string, quoteNumber: string | null) =>
       setStatus("submitted", { cin7_sale_id: saleId, cin7_quote_number: quoteNumber, external_id: externalId });
 
-    const sinceIso = new Date(Date.now() - QUOTE_CLAIM_TTL_SECONDS * 1000).toISOString();
-    let claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
+    const alreadyCreated = async (saleId: string, quoteNumber: string | null) => {
+      await linkSubmitted(saleId, quoteNumber);
+      return { ok: true as const, data: { cin7SaleId: saleId, cin7QuoteNumber: quoteNumber } };
+    };
+    const inProgress = { ok: false as const, error: "A submission for this quote is already in progress." };
+    const guardUnavailable = { ok: false as const, error: "Couldn't secure the submit guard — please try again in a moment." };
 
+    // Read before claiming: claiming silently takes over an expired claim, which may belong to an attempt that did reach Cin7.
+    const prior = await readQuoteClaim(db, orgId, instanceId, quoteId);
+    if (prior === "unavailable") return guardUnavailable;
+    if (prior?.status === "completed" && prior.cin7SaleId) return alreadyCreated(prior.cin7SaleId, prior.quoteNumber);
+    if (prior?.status === "pending" && Date.now() - Date.parse(prior.createdAt) < QUOTE_CLAIM_TTL_SECONDS * 1000) return inProgress;
+
+    if (prior || q.status === "failed") {
+      // An earlier attempt's outcome is not known — search by our ExternalID before creating anything.
+      // From the ORIGINAL attempt (less an hour for clock skew), however late this retry is.
+      const attemptedAt = Date.parse(prior?.createdAt ?? q.updated_at ?? "");
+      if (!Number.isFinite(attemptedAt)) return { ok: false, error: "Couldn't read the earlier attempt — please try again in a moment." };
+      const found = await findSaleByExternalId(creds, q.customer_name, externalId, new Date(attemptedAt - 60 * 60 * 1000).toISOString(), new Date(attemptedAt).toISOString().slice(0, 10));
+      if (found === "incomplete") {
+        return { ok: false, error: `Too many sales to check automatically, so nothing was re-sent. Check Cin7 for reference ${externalId} before doing anything else.` };
+      }
+      if (found) {
+        const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, found.saleId, found.quoteNumber);
+        if (!settled) await markQuoteCreationAmbiguous(db, orgId, instanceId, quoteId);
+        await linkSubmitted(found.saleId, found.quoteNumber);
+        return {
+          ok: true,
+          data: {
+            cin7SaleId: found.saleId,
+            cin7QuoteNumber: found.quoteNumber,
+            warning: "Recovered a sale created during an earlier network error — please verify its lines in Cin7.",
+          },
+        };
+      }
+      if (!hasSettled(attemptedAt)) return { ok: false, error: SETTLING_MESSAGE };
+      // No sale exists → discard the old claim so a fresh one can be taken.
+      if (prior && !(await discardQuoteClaim(db, orgId, instanceId, quoteId, prior))) {
+        return { ok: false, error: "Another retry is already handling this quote — reload it in a moment." };
+      }
+    }
+
+    const claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
     if (!claim.claimed) {
-      if (claim.existingStatus === "completed" && claim.cin7SaleId) {
-        await linkSubmitted(claim.cin7SaleId, claim.quoteNumber);
-        return { ok: true, data: { cin7SaleId: claim.cin7SaleId, cin7QuoteNumber: claim.quoteNumber } };
-      }
-      if (claim.existingStatus === "pending") return { ok: false, error: "A submission for this quote is already in progress." };
-      if (claim.existingStatus === "guard_unavailable") return { ok: false, error: "Couldn't secure the submit guard — please try again in a moment." };
-      if (claim.existingStatus === "ambiguous") {
-        // A prior attempt's outcome is unknown — reconcile by our ExternalID before anything else.
-        const found = await findSaleByExternalId(creds, q.customer_name, externalId, sinceIso);
-        if (found) {
-          const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, found.saleId, found.quoteNumber);
-          if (!settled) await markQuoteCreationAmbiguous(db, orgId, instanceId, quoteId);
-          await linkSubmitted(found.saleId, found.quoteNumber);
-          return {
-            ok: true,
-            data: {
-              cin7SaleId: found.saleId,
-              cin7QuoteNumber: found.quoteNumber,
-              warning: "Recovered a sale created during an earlier network error — please verify its lines in Cin7.",
-            },
-          };
-        }
-        // No sale exists → discard the ambiguous claim and re-claim to create fresh.
-        await discardQuoteClaim(db, orgId, instanceId, quoteId);
-        claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
-        if (!claim.claimed) return { ok: false, error: "Couldn't secure the submit guard — please try again." };
-      } else {
-        return { ok: false, error: "Couldn't submit this quote right now — please try again." };
-      }
+      if (claim.existingStatus === "completed" && claim.cin7SaleId) return alreadyCreated(claim.cin7SaleId, claim.quoteNumber);
+      if (claim.existingStatus === "guard_unavailable") return guardUnavailable;
+      return inProgress;
     }
 
     await setStatus("submitting");
@@ -681,7 +697,7 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
           await setStatus("failed");
           return {
             ok: false,
-            error: `Submit outcome unknown (network error). A sale may have been created — re-submit to reconcile, or check Cin7 for reference ${externalId}.`,
+            error: `Submit outcome unknown. A sale may have been created — re-submit to reconcile, or check Cin7 for reference ${externalId}.`,
           };
         }
         // stage 'lines', definite: the header exists but lines failed → link it (no duplicate on retry) + warn.

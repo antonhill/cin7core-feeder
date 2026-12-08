@@ -45,6 +45,32 @@ export async function claimQuoteCreation(db: Db, orgId: string, instanceId: stri
   };
 }
 
+export interface QuoteClaimRow {
+  status: string;
+  /** When that attempt started: the stored timestamp, verbatim. */
+  createdAt: string;
+  cin7SaleId: string | null;
+  quoteNumber: string | null;
+}
+
+/**
+ * The claim as it stands BEFORE claiming (claiming resets an expired claim's time, losing when the earlier attempt ran).
+ * null = no claim; "unavailable" = it could not be read, so nothing may be assumed.
+ */
+export async function readQuoteClaim(db: Db, orgId: string, instanceId: string, key: string): Promise<QuoteClaimRow | null | "unavailable"> {
+  const { data, error } = await db
+    .from("quote_creation_claims")
+    .select("status, created_at, cin7_sale_id, quote_number")
+    .eq("org_id", orgId)
+    .eq("instance_id", instanceId)
+    .eq("idempotency_key", key)
+    .maybeSingle();
+  if (error) return "unavailable";
+  if (!data) return null;
+  const row = data as { status: string; created_at: string; cin7_sale_id?: string | null; quote_number?: string | null };
+  return { status: row.status, createdAt: row.created_at, cin7SaleId: row.cin7_sale_id ?? null, quoteNumber: row.quote_number ?? null };
+}
+
 /**
  * Mark a claim completed with the created sale's identity (best-effort). Returns whether the write
  * persisted — a caller MUST fall back to {@link markQuoteCreationAmbiguous} on a `false` return, so a
@@ -85,18 +111,21 @@ export async function releaseQuoteCreation(db: Db, orgId: string, instanceId: st
 }
 
 /**
- * Delete a claim UNCONDITIONALLY — used only after an ambiguous claim has been reconciled and found
- * NOT to have created a sale (findSaleByExternalId returned null), so a fresh submit can proceed.
- * Safe precisely because reconciliation has just proven no Cin7 sale exists for this quote.
+ * Delete the unresolved claim just reconciled and found NOT to have created a sale. Conditional on it still having the same status AND being the same
+ * attempt, so a concurrent retry's newer claim is never removed. Returns false when nothing was deleted (the caller must not create).
  */
-export async function discardQuoteClaim(db: Db, orgId: string, instanceId: string, key: string): Promise<void> {
-  const { error } = await db
+export async function discardQuoteClaim(db: Db, orgId: string, instanceId: string, key: string, claim: Pick<QuoteClaimRow, "status" | "createdAt">): Promise<boolean> {
+  const { data, error } = await db
     .from("quote_creation_claims")
     .delete()
     .eq("org_id", orgId)
     .eq("instance_id", instanceId)
-    .eq("idempotency_key", key);
+    .eq("idempotency_key", key)
+    .eq("status", claim.status)
+    .eq("created_at", claim.createdAt)
+    .select("idempotency_key");
   if (error) console.error("discardQuoteClaim failed:", error.message);
+  return !error && (data?.length ?? 0) > 0;
 }
 
 /**

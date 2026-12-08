@@ -12,6 +12,7 @@ import {
 } from "./cin7-posting";
 import { proposeInvoice, validateSelection } from "./invoice-proposal";
 import { loadDeliveryEligibility } from "./delivery-allocation-store";
+import { SETTLING_MESSAGE, hasSettled } from "./posting-staleness";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 
@@ -298,7 +299,7 @@ export async function postClaimToCin7(
     message = same ? `Created in Cin7 as ${outcome.invoiceNumber}.` : `Created in Cin7 as ${outcome.invoiceNumber}, but ${MESSAGES.mismatch} ${differences.join("; ")}.`;
   } else if (outcome.kind === "rejected") {
     state = "FAILED_CONFIRMED_NO_WRITE";
-    patch = { posting_state: state, last_error_code: `HTTP_${outcome.httpStatus}`, last_error_message: trunc(outcome.message), completed_at: done };
+    patch = { posting_state: state, last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "NOT_SENT", last_error_message: trunc(outcome.message), completed_at: done };
     message = MESSAGES.safeFailure;
   } else {
     state = "FAILED_UNCERTAIN";
@@ -353,6 +354,7 @@ export async function reconcileClaimPosting(
   if (m.kind === "multiple") fail(`Cin7 holds ${m.count} invoices with this claim's memo; refusing to guess. Resolve it in Cin7.`);
   if (m.kind === "not_found") {
     if (posting.posting_state === "FAILED_UNCERTAIN") {
+      if (!hasSettled(Date.parse(posting.requested_at), now.getTime())) fail(SETTLING_MESSAGE);
       const p = await set({ posting_state: "FAILED_CONFIRMED_NO_WRITE", evidence: { method: "READ_BACK_NO_MATCH", checkedAt: at, detail: "No invoice with this memo exists on the linked Sale." }, last_error_code: "RECONCILED_NO_INVOICE", last_error_message: "Reconciliation found no invoice in Cin7. A controlled retry is now permitted." }, "FAILED_UNCERTAIN");
       return { posting: p, state: p.posting_state, message: "No invoice exists in Cin7 for this claim. A controlled retry is now permitted.", alreadyPosted: false };
     }

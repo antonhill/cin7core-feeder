@@ -20,7 +20,9 @@ export class Cin7ApiError extends Error {
      * a definite rejection (503, 400, a redirect, a non-JSON 200) means
      * Cin7 told us something, which isn't ambiguous.
      */
-    public ambiguous: boolean = false
+    public ambiguous: boolean = false,
+    /** True only when the request was refused before any fetch: nothing reached Cin7. */
+    public notSent: boolean = false
   ) {
     super(message);
     this.name = "Cin7ApiError";
@@ -125,7 +127,7 @@ export async function cin7Request<T>(
   // Read once: the method checked here is the method sent below.
   const method = options.method ?? "GET";
   if (method !== "GET" && cin7ReadOnly()) {
-    throw new Cin7ApiError(0, `Cin7 is read-only on this deployment: ${method || "(blank)"} ${path} was refused and nothing was sent to Cin7.`, false);
+    throw new Cin7ApiError(0, `Cin7 is read-only on this deployment: ${method || "(blank)"} ${path} was refused and nothing was sent to Cin7.`, false, false, true);
   }
   // Host is fixed by buildCin7Url (the canonical Cin7 origin) — creds.baseUrl is deliberately
   // NOT used, so an org-member-editable base_url can never redirect credentials elsewhere.
@@ -155,6 +157,9 @@ export async function cin7Request<T>(
   // (a different, narrower question — see nonIdempotentCreate above).
   const isWrite = (options.method ?? "GET") !== "GET";
 
+  // Set once any attempt reaches fetch; until then a failure is a pre-send refusal.
+  let sent = false;
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     // Security re-audit P0-4: fail fast rather than starting another attempt
     // (its own up-to-timeoutMs fetch plus up-to-30s backoff) once the whole
@@ -163,7 +168,9 @@ export async function cin7Request<T>(
       throw new Cin7ApiError(
         0,
         `${options.method ?? "GET"} ${path} exceeded its ${options.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS}ms operation deadline after ${attempt} attempt(s)`,
-        true
+        true,
+        false,
+        !sent
       );
     }
 
@@ -205,7 +212,9 @@ export async function cin7Request<T>(
       throw new Cin7ApiError(
         0,
         `Rate limit coordinator unavailable or contended; refusing to send ${options.method ?? "GET"} ${path} unpaced after ${attempt + 1} attempt(s)`,
-        true
+        true,
+        false,
+        !sent
       );
     }
     // "granted" — proceed directly.
@@ -216,6 +225,7 @@ export async function cin7Request<T>(
     const attemptTimeoutMs = Math.max(1, Math.min(timeoutMs, operationDeadline - Date.now()));
 
     let response: Response;
+    sent = true;
     try {
       response = await fetch(url.toString(), {
         method,

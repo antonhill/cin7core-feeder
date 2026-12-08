@@ -12,6 +12,7 @@ import {
 } from "./cin7-sale-creation";
 import type { WriteGates } from "./cin7-posting-store";
 import { effectiveScope, scopeFromSnapshot } from "./product-scope";
+import { SETTLING_MESSAGE, hasSettled } from "./posting-staleness";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 function fail(message: string): never {
@@ -195,7 +196,7 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
     return { creation: (u.data as CreationRow[])[0], state, message, alreadyCreated: false, linked: false };
   };
   if (outcome.kind === "rejected") {
-    return rec({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "INVALID_REQUEST", last_error_message: trunc(outcome.message), completed_at: done }, "FAILED_CONFIRMED_NO_WRITE", SALE_MESSAGES.safeFailure);
+    return rec({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "NOT_SENT", last_error_message: trunc(outcome.message), completed_at: done }, "FAILED_CONFIRMED_NO_WRITE", SALE_MESSAGES.safeFailure);
   }
   if (outcome.kind === "uncertain") {
     return rec({
@@ -240,6 +241,7 @@ export async function reconcileSaleCreation(
     const found = await port.findByExternalId(row.plan.customer, row.external_id, since);
     if (found.length > 1) fail(`Cin7 holds ${found.length} Sales with this project's ExternalID; refusing to guess. Resolve it in Cin7.`);
     if (found.length === 0) {
+      if (!hasSettled(Date.parse(row.requested_at), now.getTime())) fail(SETTLING_MESSAGE);
       const p = await set({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: "RECONCILED_NO_SALE", last_error_message: "Reconciliation found no Sale in Cin7. A controlled retry is now permitted.", evidence: { method: "READ_BACK_NO_MATCH", checkedAt: now.toISOString() } }, "FAILED_UNCERTAIN");
       return { creation: p, state: p.creation_state, message: "No Sale exists in Cin7 for this project. A controlled retry is now permitted.", alreadyCreated: false, linked: false };
     }

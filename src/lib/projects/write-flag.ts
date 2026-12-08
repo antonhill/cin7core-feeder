@@ -1,3 +1,5 @@
+import { cin7ReadOnly } from "@/cin7/read-only";
+
 // The single, pure decision for "are Cin7 writes enabled on THIS deployment", plus the Supabase-project check P0 and the writers share.
 // Used by every Cin7-writing Server Action.
 //
@@ -34,5 +36,6 @@ export function cin7WritesEnabled(env: Record<string, string | undefined>): bool
   const uatDeployment = env.VERCEL_ENV === "production" && env.CIN7_CREDENTIAL_STORE === "uat"; // both required; one flag set by mistake is not enough
   if (!preview && !uatDeployment) return false;     // every other Production, local and unknown environment never writes
   if (!supabaseWiring(env).ok) return false;
+  if (cin7ReadOnly(env)) return false;              // the gateway would refuse every write, so report writes as disabled
   return env.NEWQUIP_CIN7_WRITES_ENABLED === "true";
 }

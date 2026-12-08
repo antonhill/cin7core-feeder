@@ -191,7 +191,10 @@ describe("8. uncertain outcomes need reconciliation", () => {
     expect((await post()).state).toBe("FAILED_UNCERTAIN");
     expect(await err(post())).toMatch(/uncertain/);
     expect(port.created).toHaveLength(1);
+    expect(await err(rec())).toMatch(/too soon after the attempt/);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11 * 60_000 });
     expect((await rec()).state).toBe("FAILED_CONFIRMED_NO_WRITE");
+    vi.useRealTimers();
     port.createInvoice = Port.prototype.createInvoice.bind(port);
     expect((await post()).state).toBe("CREATED");
     expect(port.created).toHaveLength(2);

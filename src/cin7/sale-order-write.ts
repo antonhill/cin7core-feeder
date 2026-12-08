@@ -110,6 +110,7 @@ export async function createAdvancedSale(creds: Cin7Credentials, header: Advance
     saleNumber = sale.Order?.SaleOrderNumber ?? null;
   } catch (e) {
     if (e instanceof Cin7ApiError) {
+      if (e.notSent) return { kind: "rejected", httpStatus: 0, message: e.message };
       if (e.ambiguous) return { kind: "uncertain", reason: "The connection failed after the header request was sent.", saleId: null, saleNumber: null, stage: "HEADER_UNKNOWN" };
       if (e.status >= 400 && e.status < 500 && e.status !== 429) return { kind: "rejected", httpStatus: e.status, message: e.message };
       return { kind: "uncertain", reason: `Cin7 answered HTTP ${e.status} to the header request; a Sale may or may not exist.`, saleId: null, saleNumber: null, stage: "HEADER_UNKNOWN" };

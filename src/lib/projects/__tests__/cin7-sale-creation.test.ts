@@ -237,6 +237,12 @@ describe("reconciliation (read-only)", () => {
     expect(await create()).toMatchObject({ state: "RECONCILED" });
     expect(port.creates).toHaveLength(2);
   });
+  it("finds no Sale right after the attempt -> too soon to conclude; stays uncertain", async () => {
+    await uncertain();
+    const justAfter = new Date(Date.parse(row()!.requested_at as string) + 60_000);
+    expect(await err(reconcileSaleCreation(db as never, port, { isManager: true }, "mgr@x", { orgId: ORG, projectId, now: justAfter }))).toMatch(/too soon after the attempt/);
+    expect(row()).toMatchObject({ creation_state: "FAILED_UNCERTAIN" });
+  });
   it("finds exactly one matching Sale -> verifies, links, reconciles (no resend)", async () => {
     await uncertain();
     const plan = (row()!.plan as CreationPlan);
