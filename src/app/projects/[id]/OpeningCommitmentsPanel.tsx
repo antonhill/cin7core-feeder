@@ -9,7 +9,7 @@ import { setOpeningCommitmentsAction } from "../actions";
 // Opening commitments: value already committed / certified BEFORE this project entered the Toolbox claim workflow.
 // Local record only — no claim, no Cin7 invoice. Managers/admins set them; they freeze once any claim exists.
 
-const DEFAULT_REASON = "POC opening commercial commitments / prior certified amounts";
+const DEFAULT_REASON = "Opening commercial commitments / prior certified amounts";
 type Run = (fn: () => Promise<{ ok: boolean; error?: string }>, done?: string) => Promise<boolean>;
 
 export function OpeningCommitmentsPanel({ view, isAdmin, run, working }: { view: ProjectView; isAdmin: boolean; run: Run; working: boolean }) {
@@ -38,7 +38,7 @@ export function OpeningCommitmentsPanel({ view, isAdmin, run, working }: { view:
         )}
       </div>
       {expanded && <>
-      <p className="mt-2 text-sm text-slate-600">Value committed before Toolbox claims. Counts toward &quot;Billed / committed&quot;; creates no Cin7 invoices or claims.</p>
+      <p className="mt-2 text-sm text-slate-600">Value committed before claims were raised here. Counts toward &quot;Billed / committed&quot;; creates no Cin7 invoices or claims.</p>
       <div className="mt-4 overflow-x-auto">
         <table className="w-full max-w-xl text-sm">
           <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600"><th scope="col" className="py-2 text-left">Stage</th><th scope="col" className="py-2 text-right">Stage value</th><th scope="col" className="py-2 text-right">Opening committed (R)</th></tr></thead>

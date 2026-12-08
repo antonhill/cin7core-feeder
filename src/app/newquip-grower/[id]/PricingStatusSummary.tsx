@@ -8,7 +8,7 @@ import { incompleteEstimateText } from "@/newquip/grower/incomplete-estimate";
 const box = "rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-sm text-amber-950";
 const ok = "rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm text-emerald-950";
 
-export function PricingStatusSummary({ view, warning }: { view: BudgetPricingView | undefined; warning?: string | null }) {
+export function PricingStatusSummary({ view, warning, signedOff = false }: { view: BudgetPricingView | undefined; warning?: string | null; /** The Estimator's sign-off matches the current quotation. */ signedOff?: boolean }) {
   if (!view) return null;
   const { counts } = view;
   const unpriced = view.incomplete; // no total is available (an unpriced item, or any other open blocker)
@@ -19,13 +19,13 @@ export function PricingStatusSummary({ view, warning }: { view: BudgetPricingVie
       : `Priced subtotal ${fmtZar(view.subtotalExVat)} ex VAT. A total is not available while pricing is still under review.`
     : counts.provisional > 0
       ? `Provisional estimate ${fmtZar(view.estimatedTotalExVat as number)} ex VAT (${fmtZar(view.estimatedTotalIncVat as number)} inc VAT). ${counts.provisional} line${counts.provisional === 1 ? " is" : "s are"} provisional and most likely to change.`
-      : `Estimated total ${fmtZar(view.estimatedTotalExVat as number)} ex VAT. Every line is priced; the Estimator still verifies it.`;
+      : `Estimated total ${fmtZar(view.estimatedTotalExVat as number)} ex VAT. Every line is priced; ${signedOff ? "the Estimator has signed it off" : "the Estimator still verifies it"}.`;
   return (
     <div className={allPriced ? ok : box} data-testid="pricing-status" data-state={unpriced ? "incomplete" : counts.provisional > 0 ? "provisional" : "priced"}>
       <p className="py-1 font-semibold" data-testid="pricing-status-headline">{headline}</p>
       {warning && <p className="text-xs font-medium" data-testid="demo-quantity-notice">{warning}</p>}
       <details>
-        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 text-xs"><span>Priced {counts.priced} · Provisional {counts.provisional} · Unpriced {counts.unpriced}. These are estimates, not verified prices or a final quotation.</span><span className="font-medium underline">Show the detail</span></summary>
+        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 text-xs"><span>Priced {counts.priced} · Provisional {counts.provisional} · Unpriced {counts.unpriced}. {signedOff ? "These are estimates, not a final quotation." : "These are estimates, not verified prices or a final quotation."}</span><span className="font-medium underline">Show the detail</span></summary>
         <div className="mt-2 space-y-3" data-testid="pricing-status-detail">
           {counts.provisional > 0 && (
             <div>

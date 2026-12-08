@@ -136,7 +136,7 @@ describe("ProjectWorkspace integration of the executive overview", () => {
     for (const id of ["billed", "remaining", "outstanding"]) expect(screen.getByTestId(`kpi-${id}`)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Billing: original contract and variations" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Billing on this project's own claims (ex VAT)" })).toBeTruthy(); // the two scopes are told apart in their titles
-    expect(screen.getByText(/in the project summary above/)).toBeTruthy();
+    expect(screen.getByText(/Billing includes variations/)).toBeTruthy();
     expect(screen.getByTestId("kpi-cost")).toBeTruthy(); // admin: cost and margin still shown (gating unchanged)
   });
 

@@ -26,7 +26,7 @@ export function newquipQuoteSubmitGate(env: Record<string, string | undefined>, 
     return { ok: false, error: "Creating Cin7 quotations from the Toolbox is not enabled for this organization yet. Nothing was sent to Cin7." };
   }
   if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) {
-    return { ok: false, error: "This quotation is not linked to the NewQuip POC Cin7 instance, so it was not sent. Nothing was sent to Cin7." };
+    return { ok: false, error: "This quotation is not linked to the NewQuip Cin7 instance, so it was not sent. Nothing was sent to Cin7." };
   }
   return { ok: true };
 }

@@ -421,7 +421,7 @@ describe("Submit to Estimator (step 5) and the moved Rep panels", () => {
     expect(within(sub).getByTestId("confirmed-by-line").textContent).toContain("Customer price confirmed by Sean <s@x.co>");
     expect((within(sub).getByTestId("alt-confirmer") as HTMLDetailsElement).open).toBe(false);
     expect(within(sub).getByText("Price confirmed by someone other than the quotation contact (optional)")).toBeTruthy();
-    expect(within(sub).getByTestId("submit-effects").textContent).toMatch(/records the customer.s price confirmation above, notifies the Estimator and moves the quotation to Estimator review. Any unsaved edits are saved first/);
+    expect(within(sub).getByTestId("submit-effects").textContent).toMatch(/Saves any edits and sends to the Estimator/);
     expect(within(sub).getByRole("button", { name: "Submit to Estimator" })).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
   }, 30000);

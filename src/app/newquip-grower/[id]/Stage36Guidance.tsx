@@ -11,12 +11,8 @@ import type { HandoverItem } from "@/newquip/quote/stage6-handover";
 
 const MARK = (met: boolean) => <span aria-hidden className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${met ? "border-emerald-700 bg-emerald-700 text-white" : "border-amber-600 bg-amber-50 text-amber-900"}`}>{met ? "✓" : "!"}</span>;
 
-function Checklist({ testId, label, items }: { testId: string; label: string; items: Array<{ id: string; label: string; met: boolean; state?: "accepted-incomplete"; detail: string | null; fix?: React.ReactNode }> }) {
-  return (
-    <section aria-label={label} data-testid={testId} className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
-      <h3 className="text-sm font-semibold text-slate-900">{label}</h3>
-      <ul className="mt-2 space-y-2">
-        {items.map((x) => (
+function Checklist({ testId, label, items, collapseMet = false }: { collapseMet?: boolean; testId: string; label: string; items: Array<{ id: string; label: string; met: boolean; state?: "accepted-incomplete"; detail: string | null; fix?: React.ReactNode }> }) {
+  const row = (x: (typeof items)[number]) => (
           <li key={x.id} data-check={x.id} className="flex items-start gap-2 text-sm">
             {MARK(x.met && x.state !== "accepted-incomplete")}
             <span className="min-w-0">
@@ -25,14 +21,26 @@ function Checklist({ testId, label, items }: { testId: string; label: string; it
               {x.detail && <span className="block text-xs text-slate-700">{x.detail}{x.fix}</span>}
             </span>
           </li>
-        ))}
-      </ul>
+  );
+  const met = (x: (typeof items)[number]) => x.met && x.state !== "accepted-incomplete";
+  const open = collapseMet ? items.filter((x) => !met(x)) : items;
+  const done = collapseMet ? items.filter(met) : [];
+  return (
+    <section aria-label={label} data-testid={testId} className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <h3 className="text-sm font-semibold text-slate-900">{label}</h3>
+      {open.length > 0 && <ul className="mt-2 space-y-2">{open.map(row)}</ul>}
+      {done.length > 0 && (
+        <details className="mt-1">
+          <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium text-slate-800" data-testid="checklist-met-summary">{done.length} of {items.length} met</summary>
+          <ul className="space-y-2">{done.map(row)}</ul>
+        </details>
+      )}
     </section>
   );
 }
 
 export function ApprovalChecklist({ items, onGoStage }: { items: ApprovalCheckItem[]; onGoStage: (n: 1 | 2) => void }) {
-  return <Checklist testId="approval-checklist" label="Before you decide"
+  return <Checklist testId="approval-checklist" label="Before you decide" collapseMet
     items={items.map((x) => ({ ...x, fix: x.fixStage && !x.met ? <> <button type="button" className="-my-3 inline-flex min-h-11 items-center underline" onClick={() => onGoStage(x.fixStage!)}>{x.fixStage === 1 ? "Open Stage 1" : "Open Stage 2"}</button></> : null }))} />;
 }
 

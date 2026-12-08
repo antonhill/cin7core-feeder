@@ -90,7 +90,7 @@ export default function QuoteResponsePage() {
   const accept = action === "ACCEPTED";
   const opt = (a: Action, label: string) => data.actions.includes(a) && (
     <button type="button" key={a} onClick={() => setAction(a)} aria-pressed={action === a}
-      className={`h-11 flex-1 rounded-md border px-3 text-sm font-semibold ${action === a ? "border-[#1e3a5f] bg-[#1e3a5f] text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>{label}</button>
+      className={`min-h-11 shrink-0 rounded-md sm:flex-1 border px-3 text-sm font-semibold ${action === a ? "border-[#1e3a5f] bg-[#1e3a5f] text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>{label}</button>
   );
   return shell(
     <div className="space-y-6">

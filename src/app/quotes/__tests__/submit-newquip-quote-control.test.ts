@@ -81,7 +81,7 @@ describe("NewQuip Toolbox quotation switch (independent of the Grower Cin7 write
     env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
     vi.mocked(createServiceRoleClient).mockReturnValue(db(quote({ instance_id: OTHER_INSTANCE })));
     const r = await submitQuoteAction("q1");
-    expect(r.ok === false && r.error).toMatch(/not linked to the NewQuip POC Cin7 instance/);
+    expect(r.ok === false && r.error).toMatch(/not linked to the NewQuip Cin7 instance/);
     expect(loadCin7Credentials).not.toHaveBeenCalled(); expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("the module-access check still runs first (a user without Quotes access is refused)", async () => {

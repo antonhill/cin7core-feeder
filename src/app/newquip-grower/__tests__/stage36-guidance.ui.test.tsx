@@ -100,7 +100,8 @@ describe("UX-006c Stage 3: the 'before you decide' checklist", () => {
   it("lists the checkApproval conditions with a sign-off that is missing / not met, above the unchanged Approve and Return controls", async () => {
     await open({ stage: "3", roles: ["REP", "ESTIMATOR", "MANAGER"], row: review });
     await screen.findByTestId("approval-checklist", {}, { timeout: 8000 });
-    expect([...document.querySelectorAll("[data-check]")].map((e) => e.getAttribute("data-check")).slice(0, 5)).toEqual(["ready", "total", "confirmed", "signoff", "amount"]);
+    expect(Object.keys(checks())).toEqual(expect.arrayContaining(["ready", "total", "confirmed", "signoff", "amount"]));
+    expect(document.querySelector('[data-check="signoff"]')!.closest("details")).toBeNull(); // unmet is never collapsed
     expect(checks().signoff).toBe("Not met");
     expect(checks().confirmed).toBe("Met");
     const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;

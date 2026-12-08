@@ -70,7 +70,7 @@ export function InvoiceStatusSection({ view, postings, projectId, isManager }: {
       <ActionFeedback state={acts.stateOf("verify")} />
       {rows.length > 0 && <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[34rem] text-left">
-          <thead><tr className="text-xs text-slate-600"><th scope="col" className="py-1 pr-3 font-medium">Claim</th><th scope="col" className="py-1 pr-3 font-medium">Invoice</th><th scope="col" className="py-1 pr-3 font-medium">Recorded in Toolbox</th><th scope="col" className="py-1 font-medium">Cin7 now</th></tr></thead>
+          <thead><tr className="text-xs text-slate-600"><th scope="col" className="py-1 pr-3 font-medium">Claim</th><th scope="col" className="py-1 pr-3 font-medium">Invoice</th><th scope="col" className="py-1 pr-3 font-medium">Recorded here</th><th scope="col" className="py-1 font-medium">Cin7 now</th></tr></thead>
           <tbody>
             {rows.map((p) => {
               const v = byPosting.get(p.id);

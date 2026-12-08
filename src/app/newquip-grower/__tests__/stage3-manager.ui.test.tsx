@@ -149,7 +149,7 @@ describe("UX-006i2 Stage 3: the Manager's signed-off workspace", () => {
     const toRep = screen.getByRole("button", { name: "Return to rep (reject)" }) as HTMLButtonElement;
     const toEst = screen.getByRole("button", { name: "Manager: return to estimator" }) as HTMLButtonElement;
     expect(toRep.disabled).toBe(true); expect(toEst.disabled).toBe(true);
-    expect(screen.getByTestId("return-owners").textContent).toMatch(/Return to rep: the Rep corrects it \(new revision\).*Return to estimator: the Estimator.s sign-off is withdrawn/);
+    expect(screen.getByTestId("return-owners").textContent).toMatch(/To rep: new revision, resubmitted\. To estimator: sign-off withdrawn/);
     fireEvent.change(screen.getByLabelText(/Return to rep — reason/), { target: { value: "Margin too low" } });
     expect(toRep.disabled).toBe(false); expect(toEst.disabled).toBe(false);
   }, 60000);
@@ -210,7 +210,7 @@ describe("UX-006i2 Stage 3: the Manager's signed-off workspace", () => {
   it("approved: the workspace is read-only history - 'Manager approved - final', no decision buttons", async () => {
     await open({ stage: "3", roles: ["MANAGER"], commercials: true, state: "MANAGER_APPROVED_FINAL", row: { ...SIGNED.row } });
     expect(screen.getByText("Manager approved — final")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Approve|Return to/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Approve$|^Approve (with|&)|Return to/ })).toBeNull(); // decision buttons; the commercial readiness panel's own control loads separately
   }, 60000);
 });
 

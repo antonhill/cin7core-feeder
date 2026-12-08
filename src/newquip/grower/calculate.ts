@@ -95,7 +95,7 @@ export function validateGrowerInput(input: GrowerConfigurationInput): InputIssue
       issues.push({
         field,
         code: "unsupported_selection",
-        message: `${String(chosen)} has no rule in this POC — only ${supported} is supported.`,
+        message: `${String(chosen)} has no rule yet — only ${supported} is supported.`,
       });
     }
   }

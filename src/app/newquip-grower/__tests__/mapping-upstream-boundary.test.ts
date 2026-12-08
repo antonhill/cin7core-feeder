@@ -130,6 +130,6 @@ describe("saving a reusable mapping", () => {
   it("refuses unless the single expected NewQuip Cin7 instance is the active one (cannot verify SKUs elsewhere)", async () => {
     const r = await saveReusableMappingAction("penning_package", [{ sku: "TEST-PEN-ROLL", factor: 0.05 }], "per BOM sheet");
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/single expected NewQuip POC Cin7 instance/);
+    expect(r.error).toMatch(/single expected NewQuip Cin7 instance/);
   });
 });
