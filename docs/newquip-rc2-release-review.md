@@ -21,9 +21,11 @@ Design and plan only. Nothing here has been executed: no migration, deployment o
 | Verify a pending acceptance | Refused only if the customer responded after expiry |
 | Existing Project | None |
 | Re-send or retry an issued real document | Needs Manager readiness approval, and must not be expired |
+| Record an acceptance manually | Refused if the customer's response date is after expiry |
+| Budget Quotation preview and send, outside test mode | Needs Manager readiness approval |
 | Issue a new real version | Needs Manager readiness approval |
 
-There is no blanket block: only putting a document in front of a customer again is gated.
+There is no blanket block. Readiness gates producing or sending a customer document, not viewing or accepting one already sent.
 
 ### Transition plan (run at each cut-over)
 
@@ -33,9 +35,10 @@ There is no blanket block: only putting a document in front of a customer again 
    select d.quote_ref, d.version, d.content->'quote'->>'validUntil' as valid_until
    from newquip_quote_documents d
    where coalesce(d.content->>'testOnly', 'false') <> 'true'
-     and (d.content->'quote'->>'validUntil')::date >= current_date
-     and not exists (select 1 from newquip_quote_responses r where r.quote_id = d.quote_id and r.response = 'ACCEPTED');
+     and not exists (select 1 from newquip_quotes q where q.id = d.quote_id and q.project_id is not null);
    ```
+
+   It deliberately includes expired and rejected-acceptance cases, because a Manager's extension or a fresh send can revive them.
 
 2. If the list is empty, no action is needed.
 3. Otherwise a Manager opens each quotation and approves readiness, before the first re-send. Test or Missing items must be corrected first; that is intended.
@@ -72,6 +75,8 @@ There is no blanket block: only putting a document in front of a customer again 
 - Replace `unique (project_id)` (links, creations) and `unique (claim_id)` (postings) with unique indexes `where superseded_at is null`.
 - Keep `unique (org_id, cin7_sale_id)`, `unique (org_id, external_id)`, `unique (org_id, memo)` and `unique (org_id, idempotency_key)` as they are: a voided document can never be linked or matched again.
 - Immutability triggers allow the superseded columns to be set once, and only on a row that already carries a recorded void.
+- Add the same void evidence to `project_cin7_sale_links`: a Sale linked by hand or by recovery has no creation row, so today its void is recorded only in the activity log.
+- Change the database rules that look at all rows: the creation-intent guard (0105) must ignore superseded links, or no replacement Sale can be requested; the closure function (0106) must count live rows only; the posting insert guard (0104) must require a live link.
 
 **Idempotency.** Generation 1 keeps today's ExternalID and memo. Generation n ≥ 2 appends `:Rn`, so a search for the new document cannot find the voided one. The key is written before any Cin7 call, as now.
 
@@ -97,11 +102,13 @@ There is no blanket block: only putting a document in front of a customer again 
 
 **Disposable records** (all prefixed `ZZ-RC2`): one customer; one quotation taken through to a Project; one claim on the first stage. Before starting, record the stock figures for every SKU on the Sale, and confirm that no accounting export picks up draft documents.
 
+The in-app pre-flight checklist cannot be used here: it refuses to run on a production-type deployment or with writes on.
+
 **Steps and expected effects**
 
 | # | Step | Expected in Cin7 | Financial effect |
 |---|---|---|---|
-| 1 | Run the pre-flight checklist | Nothing | None |
+| 1 | By hand, read-only: confirm the customer, location, tax rule, revenue account and SKUs exist, and no Sale carries the ExternalID | Nothing | None |
 | 2 | Create the Sale | One Advanced Sale, order **AUTHORISED**, total equal to the Project contract, ExternalID `NEWQUIP-PROJECTS-SALE:<project ref>` | No ledger entry. Stock may be allocated or back-ordered |
 | 3 | Press create again; repeat from a second browser | Still one Sale | None |
 | 4 | Post the claim | One invoice, **DRAFT**, memo `NEWQUIP-PROJECTS:<project ref>:<claim>`, amount equal to the claim plus VAT | None while draft |

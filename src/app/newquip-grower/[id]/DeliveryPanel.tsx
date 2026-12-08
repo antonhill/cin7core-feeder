@@ -87,7 +87,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
 
   if (!docs || !d) return <Panel><PanelTitle>{section === "quotation" ? "Issue and send the quotation" : "Customer response"}</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={section === "quotation" ? "Loading the quotation PDF and send history…" : OP.loadCustomerResponse} />}</Panel>;
   if (!docs.available || !d.available) return <Panel><PanelTitle>Customer quotation</PanelTitle><Alert tone="info">Sending is not available yet.</Alert></Panel>;
-  const latest = docs.documents[0];
+  const latest = docs.documents.find((x) => x.id === d.latestDocumentId) ?? docs.documents[0]; // the one the status above is about
   const split = (s: string) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
   const altNeeded = d.policy.production ? [...split(to), ...split(cc)].filter((a) => !d.contactEmails.includes(a.toLowerCase())) : [];
   const sendWhy = busy ? "Another action is in progress. Please wait."

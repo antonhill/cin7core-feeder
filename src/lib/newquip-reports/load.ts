@@ -26,7 +26,7 @@ export async function loadOperationalData(db: Db, orgId: string): Promise<Report
   const [quotes, approvals, documents, sends, responses, reviews, evidence, projects] = await Promise.all([
     rows<ReportQuote>("quotations", (f, t) => db.from("newquip_quotes").select(QUOTE_COLS).eq("org_id", orgId).order("id").range(f, t)),
     rows<ReportApproval>("approvals", (f, t) => db.from("approval_requests").select("id, doc_id, revision, status, assigned_to_email, submitted_at, decided_at, decided_by_email").eq("org_id", orgId).eq("doc_type", "QUOTE").order("id").range(f, t)),
-    rows<ReportDocument>("documents", (f, t) => db.from("newquip_quote_documents").select("id, quote_id, revision, version, created_at, issued_by_email").eq("org_id", orgId).order("id").range(f, t), true),
+    rows<ReportDocument>("documents", (f, t) => db.from("newquip_quote_documents").select("id, quote_id, revision, version, created_at, issued_by_email, testOnly:content->testOnly").eq("org_id", orgId).order("id").range(f, t), true),
     rows<ReportSend>("sends", (f, t) => db.from("newquip_quote_sends").select("id, quote_id, document_id, status, sent_by_email, created_at, attempted_at").eq("org_id", orgId).order("id").range(f, t), true),
     rows<ReportResponse>("responses", (f, t) => db.from("newquip_quote_responses").select("id, quote_id, document_id, response, recorded_by_email, created_at, origin, contact_source").eq("org_id", orgId).order("id").range(f, t), true),
     rows<ReportReview>("reviews", (f, t) => db.from("newquip_response_reviews").select("id, quote_id, response_id, decision, reviewed_by_email, created_at").eq("org_id", orgId).order("id").range(f, t), true),

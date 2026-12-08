@@ -14,7 +14,7 @@ export interface ReportQuote {
   requires_customer_acceptance: boolean | null; created_by_email: string | null; created_at: string;
 }
 export interface ReportApproval { doc_id: string; revision: number; status: string; assigned_to_email: string | null; submitted_at: string; decided_at: string | null; decided_by_email: string | null }
-export interface ReportDocument { id: string; quote_id: string; revision: number; version: number; created_at: string; issued_by_email: string }
+export interface ReportDocument { id: string; quote_id: string; revision: number; version: number; created_at: string; issued_by_email: string; testOnly?: boolean | null }
 export interface ReportSend { id: string; quote_id: string; document_id: string; status: string; sent_by_email: string; created_at: string; attempted_at: string | null }
 export type ReportResponse = Pick<StoredResponse, "id" | "quote_id" | "document_id" | "response" | "recorded_by_email" | "created_at" | "origin" | "contact_source">;
 export type ReportReview = Pick<StoredReview, "id" | "quote_id" | "response_id" | "decision" | "reviewed_by_email" | "created_at">;
@@ -105,7 +105,7 @@ export function classify(q: ReportQuote, ix: Index, d: Pick<ReportData, "evidenc
   }
   // MANAGER_APPROVED_FINAL: the customer stage, using the same standing rules as the quotation page.
   if (q.project_id) return make("COMPLETE", { stage: "Project", status: "Converted to a Project", nextAction: "None", waitingOn: "None", waitingOnLabel: "None", since: null, sinceSource: "Not applicable", customerResponse: customerResponseOf(q, docs[0] ?? null, sends, responses, reviews, d.evidence) });
-  const doc = docs[0] ?? null;
+  const doc = docs.find((d) => d.testOnly !== true) ?? docs[0] ?? null; // a later UAT test PDF never supersedes the real one
   const resp = customerResponseOf(q, doc, sends, responses, reviews, d.evidence);
   const approvedAt = q.approved_at;
   if (!doc) {
