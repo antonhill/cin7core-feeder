@@ -201,7 +201,7 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
   it("a submitted project quotation with supplier pricing OFF opens the Estimator on ONE first task (start supplier costing) in the workspace layout: no four-step wizard, no stacked technical panels", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
     const panel = screen.getByTestId("activation-panel");
-    expect(panel.textContent).toMatch(/First task: start supplier costing/);
+    expect(panel.textContent).toMatch(/Start supplier costing/);
     expect(panel.textContent).toMatch(/recorded as a revision/);
     expect(screen.getByTestId("activation-preview").textContent).toMatch(/What changes when supplier pricing is on/); // the financial impact is shown BEFORE any cost is saved
     expect(screen.getAllByTestId("phase-header")).toHaveLength(1);
@@ -265,7 +265,7 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
     const idx = screen.getByTestId("estimator-section-index");
     expect(within(idx).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      expect.stringMatching(/^1Products and packages· /), expect.stringMatching(/^2Supplier costs and pricing exceptions· /), expect.stringMatching(/^3Final readiness review· /), expect.stringMatching(/^4Sign off or return to the Rep· /),
+      expect.stringMatching(/^Products(\d+ open|Open|Complete|Waiting)$/), expect.stringMatching(/^Costs(Open|Complete|Waiting)$/), expect.stringMatching(/^Readiness(Open|Complete|Waiting)$/), expect.stringMatching(/^Sign off(Open|Complete|Waiting)$/),
     ]);
     const so = screen.getByTestId("est-section-signoff") as HTMLDetailsElement;
     expect(so.open).toBe(false);

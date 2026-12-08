@@ -49,29 +49,29 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
   }
 
   return (
-    <section aria-labelledby="act-h" className="mt-4 rounded-xl border-2 border-blue-700 bg-white p-5" data-testid="activation-panel">
+    <section aria-labelledby="act-h" className="mt-4 rounded-xl border-2 border-blue-700 bg-white p-4" data-testid="activation-panel">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-[1_1_20rem]">
-          <h2 id="act-h" className="text-lg font-bold text-slate-900">{firstTask ? "First task: start supplier costing" : <>Estimator workspace <span className="font-normal text-slate-700">· supplier pricing is off</span></>}</h2>
+          <h2 id="act-h" className="text-lg font-bold text-slate-900">{firstTask ? "Start supplier costing" : <>Estimator workspace <span className="font-normal text-slate-700">· supplier pricing is off</span></>}</h2>
           <p className="mt-1 text-sm text-slate-800">{firstTask ? "Reference prices apply. Saving the first supplier cost switches supplier costing on (recorded as a revision)." : "Switching on is recorded as a revision."}</p>
         </div>
         {canEdit && !open && <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800" onClick={() => setOpen(true)} data-testid="activation-start">Switch on supplier pricing</button>}
       </div>
       {!canEdit && <p className="mt-2 text-sm text-slate-700">Only an Estimator can switch supplier pricing on.</p>}
       {open && canEdit && (
-        <div className="mt-4 flex flex-col gap-4">
-          <div className="rounded-lg border border-amber-600 bg-amber-50 p-4 text-[13.5px] text-amber-950" data-testid="activation-preview">
+        <div className="mt-3 flex flex-col gap-3">
+          <div className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-[13px] leading-snug text-amber-950" data-testid="activation-preview">
             <p className="font-bold">What changes when supplier pricing is on</p>
-            {pv.excluded.length === 0 ? <p className="mt-1">No line is priced from the reference source today, so no line leaves the total.</p> : (
+                        {pv.excluded.length === 0 ? <p className="mt-1">No line is priced from the reference source today, so no line leaves the total.</p> : (
               <>
                 <p className="mt-1">These lines have <strong>no price until a supplier cost is entered</strong>, so they leave the total:</p>
-                <ul className="mt-2 flex flex-col gap-1">{pv.excluded.map((e) => <li key={e.id} className="flex flex-wrap justify-between gap-x-3" data-testid={`activation-excluded-${e.id}`}><span>{e.label} <span className="text-amber-900">· {e.why}</span></span><span className="tabular-nums">now {money(e.previous)}</span></li>)}</ul>
-                <p className="mt-2 flex justify-between border-t border-amber-300 pt-1 font-semibold"><span>Excluded until costed</span><span className="tabular-nums" data-testid="activation-excluded-total">{money(pv.excludedTotal)}</span></p>
+                <ul className="mt-1 flex flex-col">{pv.excluded.map((e) => <li key={e.id} className="flex flex-wrap justify-between gap-x-3" data-testid={`activation-excluded-${e.id}`}><span>{e.label} <span className="text-amber-900">· {e.why}</span></span><span className="tabular-nums">now {money(e.previous)}</span></li>)}</ul>
+                <p className="mt-1 flex justify-between border-t border-amber-300 pt-1 font-semibold"><span>Excluded until costed</span><span className="tabular-nums" data-testid="activation-excluded-total">{money(pv.excludedTotal)}</span></p>
               </>
             )}
-            <p className="mt-2 flex justify-between font-semibold"><span>Total today</span><span className="tabular-nums">{money(pv.currentTotal)}</span></p>
-            <p className="flex justify-between font-semibold"><span>Estimated partial total once it is on, before any cost</span><span className="tabular-nums" data-testid="activation-total-after">{money(pv.totalAfter)}</span></p>
-            <p className="mt-2">Estimate only: a partial, indicative total, never a completed quotation value.{confirmedCents !== null ? <> The Rep confirmed {money(confirmedCents / 100)}. If the total moves, the Rep&apos;s confirmation is withdrawn.</> : null}</p>
+            <p className="flex justify-between font-semibold"><span>Total today</span><span className="tabular-nums">{money(pv.currentTotal)}</span></p>
+            <p className="flex justify-between font-semibold"><span>Estimated partial total once on</span><span className="tabular-nums" data-testid="activation-total-after">{money(pv.totalAfter)}</span></p>
+            <p className="mt-1">Estimate only: a partial, indicative total, never a completed quotation value.{confirmedCents !== null ? <> The Rep confirmed {money(confirmedCents / 100)}. If the total moves, the Rep&apos;s confirmation is withdrawn.</> : null}</p>
           </div>
           {pv.starters.length === 0 ? <Alert tone="warning"><span data-testid="activation-no-starter">No single-product line can take the first supplier cost here, so supplier costing cannot be started from this screen. {onUseLegacy ? "The older costing panel can still switch it on." : "Use the older costing panel below to switch supplier pricing on."}</span>{onUseLegacy && <span className="ml-2"><button type="button" className="min-h-11 font-semibold text-blue-800 underline" onClick={onUseLegacy} data-testid="use-legacy-costing">Open the older costing panel</button></span>}</Alert> : (
             <>

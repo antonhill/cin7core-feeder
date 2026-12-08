@@ -11,17 +11,17 @@ export function PhaseStepper({ stages, current, viewing, onSelect, previewable =
   const viewPhase = phaseOfStage(viewing);
   const curPhase = phaseOfStage(current);
   return (
-    <nav aria-label="Quotation phases" data-testid="phase-stepper">
-      <ol className="flex flex-wrap items-center gap-1.5 text-sm">
+    <nav aria-label="Quotation phases" data-testid="phase-stepper" className="max-w-full overflow-x-auto">
+      <ol className="flex flex-wrap items-center gap-1.5 text-sm md:flex-nowrap">
         {phases.map((p) => {
           const on = p.id === viewPhase;
           const st = stages.find((s) => s.id === p.stageId);
           const pr = st ? navPresentation(st, previewable.includes(p.stageId), viewer) : null;
           return (
-            <li key={p.id}>
+            <li key={p.id} className="shrink-0">
               <button type="button" aria-current={on ? "step" : undefined} data-phase={p.id} data-stage={p.stageId} onClick={() => { if (!on) onSelect(p.stageId); }}
-                className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-2.5 text-left ${on ? "border-indigo-600 bg-indigo-50 font-semibold text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>
-                <span className="text-xs text-slate-600">{p.id}</span><span>{p.label}</span>{p.id === curPhase && <span className="text-xs text-slate-600">· you are here</span>}{pr && !on ? <span className="text-xs text-slate-600">· {pr.chip}</span> : null}
+                className={`inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-left ${on ? "border-indigo-600 bg-indigo-50 font-semibold text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>
+                <span className="text-xs text-slate-600">{p.id}</span><span>{p.label}</span>{p.id === curPhase && <span className="text-xs text-slate-600">· here</span>}{pr && !on ? <span className="text-xs text-slate-600">· {pr.chip.startsWith("Rep preparation complete") ? "Complete" : pr.chip}</span> : null}
               </button>
             </li>
           );

@@ -817,14 +817,14 @@ export default function QuoteEditorPage() {
   }
 
   // Page order: title, status and total, then the next action, then the tasks. The pricing notice follows the next action; on the workspace it follows the workspace.
-  const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-4"><PricingStatusSummary view={view.budgetPricing} />{demoPresetQuantityKeys(draft).length > 0 && <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="demo-quantity-notice">{DEMO_PRESET_QUANTITY_NOTICE}</p>}</div> : null;
+  const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
 
   return (
     <main className={pageContainerClass("data")}>
       {/* One compact line instead of the large page header: the title stays (the page's h1), then the way back and the quotation reference. */}
-      <div className="-mt-2 flex flex-wrap items-center gap-x-3 border-b border-slate-200" data-testid="quote-header">
-        <h1 className="text-base font-semibold tracking-tight text-slate-900 max-sm:sr-only">{SOLUTION_BUILDER_MODULE.label}</h1>
-        <Link href="/newquip-grower" className="inline-flex min-h-11 items-center text-indigo-700 hover:underline">← Solution Builder quotes</Link>{!uxChrome && <span className="text-sm text-slate-700">· {q.quote_ref} <span className="text-slate-600">rev {q.revision}</span></span>}
+      <div className="-mt-2 flex flex-wrap items-center gap-x-3 text-sm" data-testid="quote-header">
+        <h1 className="sr-only">{SOLUTION_BUILDER_MODULE.label}</h1>
+        <Link href="/newquip-grower" className="inline-flex min-h-11 items-center text-indigo-700 hover:underline">← Quotes</Link>{!uxChrome && <span className="text-sm text-slate-700">· {q.quote_ref} <span className="text-slate-600">rev {q.revision}</span></span>}
       </div>
 
       {/* The price and margin summary stays in view while the form scrolls. It always shows the same figures as the Totals below (the live preview of unsaved edits). */}
@@ -858,9 +858,9 @@ export default function QuoteEditorPage() {
           status={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).text} tone={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).tone}
           figures={(() => { const cap = totalCaption({ final, awaitingLines, incomplete: !!budget?.incomplete, confirmed: q.customer_confirmed_cents != null && totalCents === q.customer_confirmed_cents }); return [
             // The BUDGET estimate is the primary price while the quotation is still being prepared; the older figure is labelled for what it is (the hand-off / verified-basis amount, which leaves provisional and unpriced lines out).
-            ...(view.budgetPricing && !final ? [{ label: view.budgetPricing.incomplete ? "Budget: priced subtotal (not a total)" : view.budgetPricing.totalBasis === "provisional" ? "Provisional budget estimate (ex VAT)" : "Budget estimate (ex VAT)", value: rand(view.budgetPricing.estimatedTotalExVat ?? view.budgetPricing.subtotalExVat), note: view.budgetPricing.incomplete ? `${view.budgetPricing.unpricedItems.length > 0 ? `${view.budgetPricing.unpricedItems.length} item${view.budgetPricing.unpricedItems.length === 1 ? "" : "s"} unpriced` : "Pricing under review"}${view.budgetPricing.counts.provisional > 0 ? `; ${view.budgetPricing.counts.provisional} provisional` : ""}. Not a total.` : view.budgetPricing.counts.provisional > 0 ? `${view.budgetPricing.counts.provisional} provisional line${view.budgetPricing.counts.provisional === 1 ? "" : "s"}, most likely to change.` : "Every line priced; the Estimator still verifies it.", tone: "warn" as const, testId: "phase-header-budget" }] : []),
-            { labelTestId: dirty || previewFailure ? undefined : "total-caption", label: view.budgetPricing && !final ? "Hand-off figure (verified basis)" : cap.label, value: budget ? rand(budget.totals.subtotalExTax) : "—", note: view.budgetPricing && !final ? handoffFigureNote(view.budgetPricing) : (cap.note ?? undefined), tone: final ? "ok" as const : "warn" as const, testId: "phase-header-total" },
-            { label: final ? "Rep-confirmed amount" : "Rep-confirmed (indicative)", value: q.customer_confirmed_cents == null ? "none yet" : randCents(q.customer_confirmed_cents), note: q.customer_confirmed_cents != null && !final ? "Not an approved price." : undefined, testId: "phase-header-confirmed" },
+            ...(view.budgetPricing && !final ? [{ label: view.budgetPricing.incomplete ? "Priced subtotal" : view.budgetPricing.totalBasis === "provisional" ? "Provisional budget estimate (ex VAT)" : "Budget estimate (ex VAT)", value: rand(view.budgetPricing.estimatedTotalExVat ?? view.budgetPricing.subtotalExVat), note: view.budgetPricing.incomplete ? `Not a total: ${view.budgetPricing.unpricedItems.length > 0 ? `${view.budgetPricing.unpricedItems.length} unpriced` : "under review"}${view.budgetPricing.counts.provisional > 0 ? `, ${view.budgetPricing.counts.provisional} provisional` : ""}.` : view.budgetPricing.counts.provisional > 0 ? `${view.budgetPricing.counts.provisional} provisional line${view.budgetPricing.counts.provisional === 1 ? "" : "s"}, most likely to change.` : "Every line priced; the Estimator still verifies it.", tone: "warn" as const, testId: "phase-header-budget" }] : []),
+            { labelTestId: dirty || previewFailure ? undefined : "total-caption", label: view.budgetPricing && !final ? "Hand-off figure" : cap.label, value: budget ? rand(budget.totals.subtotalExTax) : "—", note: view.budgetPricing && !final ? handoffFigureNote(view.budgetPricing) : (cap.note ?? undefined), tone: final ? "ok" as const : "warn" as const, testId: "phase-header-total" },
+            { label: final ? "Rep-confirmed amount" : "Rep-confirmed", value: q.customer_confirmed_cents == null ? "none yet" : randCents(q.customer_confirmed_cents), note: q.customer_confirmed_cents != null && !final ? "Not an approved price." : undefined, testId: "phase-header-confirmed" },
             ...(budget && !budget.incomplete ? [{ label: "Total (inc VAT)", value: rand(budget.totals.totalIncTax) }] : []),
           ]; })()}
           phases={<div data-testid="stage-nav"><PhaseStepper stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} /></div>}
@@ -956,13 +956,12 @@ export default function QuoteEditorPage() {
 
       {startUx && budget && (
         <div className="mt-4 space-y-4" data-testid="supplier-costing-start">
-          <nav aria-label="Estimator checklist sections" className="rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="estimator-section-index">
-            <p className="text-xs font-semibold tracking-wider text-slate-600">ALSO ON THIS SCREEN, BELOW THE FIRST TASK</p>
-            <ul className="mt-1 flex flex-wrap gap-2">
-              {(["mapping", "costs", "final", "signoff"] as const).map((sid, i) => (
+          <nav aria-label="Estimator checklist sections" data-testid="estimator-section-index">
+            <ul className="flex flex-wrap gap-2">
+              {(["mapping", "costs", "final", "signoff"] as const).map((sid) => (
                 <li key={sid}><button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50" data-testid={`jump-${sid}`}
                   onClick={() => { const el = document.querySelector<HTMLDetailsElement>(`[data-testid="est-section-${sid}"]`); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>
-                  <span className="font-bold">{i + 1}</span><span>{SECTION_TITLE[sid]}</span><span className="text-xs text-slate-700">· {sectionStatus(sid).status}</span></button></li>
+                  <span className="font-semibold">{{ mapping: "Products", costs: "Costs", final: "Readiness", signoff: "Sign off" }[sid]}</span><span className="text-xs text-slate-700">{sid === "mapping" && mappingOpen.length > 0 ? `${mappingOpen.length} open` : sectionStatus(sid).status === "Needs attention" ? "Open" : sectionStatus(sid).status}</span></button></li>
               ))}
             </ul>
           </nav>
@@ -1181,8 +1180,7 @@ export default function QuoteEditorPage() {
             <PanelTitle>{STAGE1_STEP_LABEL.submit}</PanelTitle>
             {repFinalStep && !wizard.submitted && (
               <div className="mt-3 space-y-3" data-testid="review-budget-submit">
-                <PricingStatusSummary view={view.budgetPricing} />
-                {demoPresetQuantityKeys(draft).length > 0 && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="demo-quantity-notice">{DEMO_PRESET_QUANTITY_NOTICE}</p>}
+                <PricingStatusSummary view={view.budgetPricing} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} />
                 <BudgetQuotationPanel quoteId={id} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} embedded onPriced={() => { void reloadQuote(); }} />
               </div>
             )}

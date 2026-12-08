@@ -8,6 +8,7 @@ import TourGuide from "./tour-guide";
 import { getCurrentUserInfo } from "@/actions/auth";
 import { clearImpersonatedOrgAction } from "@/actions/org-switch";
 import { checkoutAvailableFor } from "@/lib/billing";
+import { isNewquipPocOrg } from "@/newquip/access";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -66,7 +67,8 @@ export default async function RootLayout({
 
   // The UAT demonstration database is a trial organisation; the subscription notice is noise for the audience (gate is closed everywhere but the UAT Preview).
   const presenting = presenterGate(process.env as Record<string, string | undefined>).allowed;
-  const trialDaysLeft = !presenting && subscriptionStatus === "trialing" && trialEndsAt ? daysUntil(trialEndsAt) : null;
+  // Display only: the Toolbox billing wording is not shown to the NewQuip organisation. Entitlements are unaffected.
+  const trialDaysLeft = !presenting && !(orgId && isNewquipPocOrg(orgId)) && subscriptionStatus === "trialing" && trialEndsAt ? daysUntil(trialEndsAt) : null;
 
   return (
     <html
