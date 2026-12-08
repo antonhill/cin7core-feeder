@@ -8,6 +8,7 @@ import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { Status } from "@/components/ui/Status";
 import { formatSast } from "@/lib/approvals/time";
 import { changedOwners, copyUnit, cost7, emptySubmission, formatCost7, fromMicro, mergePricing, micro, providerTimestampOf, samePricingValue, LEGACY_RULE_VERSION, type PricingConflict, type PricingSubmission, type SkuRow } from "@/newquip/pricing/estimator";
+import { FREIGHT_FACTOR_PROBLEM, markupInForceText, newSkusWithoutFreight, parseFreightFactorText } from "@/newquip/quote/workspace-submission";
 import type { WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
 import { applyEstimatorPricingAction, disableEstimatorPricingAction, attestEstimatorRatesAction, getEstimatorPricingAction, recordManualPriceEvidenceAction, verifyEstimatorCostsAction } from "../pricing-actions";
 import { fmtCents } from "../fields";
@@ -36,7 +37,7 @@ const toMicro = (s: string): number | null => { try { return s.trim() === "" ? n
 const toCents = (s: string): number | null => { const n = Number(s.replace(/\s/g, "").replace(",", ".")); return s.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null; };
 
 type Draft = PricingSubmission;
-const blankSku = (): Draft["skus"][string] => ({ supplierId: null, supplierName: "", currency: "ZAR", nativeUnitCostE7: 0, source: "", freight: { factorMicro: 1_000_000, source: "" } });
+const blankSku = (): Draft["skus"][string] => ({ supplierId: null, supplierName: "", currency: "ZAR", nativeUnitCostE7: 0, source: "", freight: null }); // no freight until the Estimator types one
 
 /**
  * `editable` is the PAGE's own verdict on whether this viewer may edit Stage 2 (the Estimator, on a quotation that is not final). The panel is rendered OUTSIDE the Stage 2 disabled fieldset so
@@ -105,7 +106,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
         const nextBase = structuredClone(storedNow); for (const c of m.conflicts) copyUnit(nextBase, b0, c.key); // a conflicting unit keeps its OLD base until the user resolves it
         baseRef.current = nextBase; setBase(nextBase);
         draftRef.current = m.merged; setDraft(m.merged);
-        setCostProblems((p) => { const n = { ...p }; for (const k of Object.keys(n)) if (!samePricingValue(b0.skus[k], nextBase.skus[k])) delete n[k]; return n; });
+        setCostProblems((p) => { const n = { ...p }; for (const k of Object.keys(n)) { const sku = k.split("#")[0]; if (!samePricingValue(b0.skus[sku], nextBase.skus[sku])) delete n[k]; } return n; });
         if (fresh.current != null) baseOff.current = false;
         bRef.current = fresh; setB(fresh);
         return true;
@@ -126,7 +127,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
   // Derived, never stored: what differs from the base (the unsaved changes), and what both the user and someone else changed differently (the conflicts). Both can only be computed once loaded.
   const unsavedOwners = draft && base ? changedOwners(base, draft) : [];
   const conflicts: PricingConflict[] = draft && base && b ? mergePricing(base, b.current ?? emptySubmission(draft.ruleVersionId), draft, null).conflicts : [];
-  const unsavedCount = new Set([...unsavedOwners, ...Object.keys(costProblems).map((k) => `sku:${k}`)]).size;
+  const unsavedCount = new Set([...unsavedOwners, ...Object.keys(costProblems).map((k) => `sku:${k.split("#")[0]}`)]).size;
   useEffect(() => { // leaving the page with unsaved supplier pricing: the browser's own confirmation
     if (unsavedCount === 0) return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
@@ -159,6 +160,8 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
 
   async function save() {
     if (!draft || Object.keys(costProblems).length > 0) return; // belt and braces: the button is disabled too
+    const noFreight = newSkusWithoutFreight(base, draft);
+    if (noFreight.length) { setErrors([`${noFreight.join(", ")}: ${FREIGHT_FACTOR_PROBLEM}`]); return; }
     await guarded(async () => {
       const r = await applyEstimatorPricingAction(quoteId, draft, reason, baseOff.current ? null : base);
       if (!r.ok) {
@@ -264,6 +267,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
         <div><dt className="text-xs text-slate-700">Supplier costs independently verified</dt><dd className="tabular-nums font-semibold" data-testid="sum-verified">{v.costs.verified} of {v.costs.required}</dd></div>
         <div className="sm:col-span-2"><dt className="text-xs text-slate-700">Price completeness</dt><dd data-testid="sum-complete">{v.totals.priceComplete ? "Every line has a price" : "Some lines are NOT priced: there is no project total yet"}</dd></div>
       </dl>
+      <p className="text-xs text-slate-900" data-testid="markup-source">{markupInForceText(b.current)}</p>
       <p className="text-xs text-slate-700">Margin is a share of the selling price; markup is a share of the cost. They are different numbers. Lines the Estimator prices by design (M75, penning, manual prices) carry no cost and are outside both.</p>
 
       {v.attention.length > 0 && (
@@ -274,9 +278,9 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
         <table className="w-full min-w-[1100px] text-left text-sm" data-testid="pricing-table">
           <thead><tr className="text-xs text-slate-700">{["SKU / used by", "Qty", "Supplier", "Cur", "Supplier cost", "Source", "Cost verification", "Rate used", "Freight ×", "Landed / unit", "Unit price", "Line total", "Margin / markup"].map((h) => <th key={h} className="px-2 py-1 font-medium">{h}</th>)}</tr></thead>
           <tbody>
-            {rowsToShow.map((r) => <Row key={`${r.sku}:${clears[r.sku] ?? 0}:${epoch}:${JSON.stringify(base.skus[r.sku] ?? null)}:${JSON.stringify(base.skuPriceOverrides[r.sku] ?? null)}`} costError={costProblems[r.sku] ?? null} onCostError={flagCost} r={r} edit={editInputs} input={draft.skus[r.sku]} baseInput={base.skus[r.sku]} override={draft.skuPriceOverrides[r.sku]} baseOverride={base.skuPriceOverrides[r.sku]} set={set}
+            {rowsToShow.map((r) => <Row key={`${r.sku}:${clears[r.sku] ?? 0}:${epoch}:${JSON.stringify(base.skus[r.sku] ?? null)}:${JSON.stringify(base.skuPriceOverrides[r.sku] ?? null)}`} costError={costProblems[r.sku] ?? null} freightError={costProblems[`${r.sku}#freight`] ?? null} onCostError={flagCost} r={r} edit={editInputs} input={draft.skus[r.sku]} baseInput={base.skus[r.sku]} override={draft.skuPriceOverrides[r.sku]} baseOverride={base.skuPriceOverrides[r.sku]} set={set}
               canPick={verifiable.has(r.sku) && b.state !== "MANAGER_APPROVED_FINAL"} picked={picked.includes(r.sku)} onPick={(on) => setPicked((p) => (on ? [...new Set([...p, r.sku])] : p.filter((x) => x !== r.sku)))}
-              onClear={() => { flagCost(r.sku, null); set((d) => { delete d.skus[r.sku]; }); setClears((c) => ({ ...c, [r.sku]: (c[r.sku] ?? 0) + 1 })); setPicked((p) => p.filter((x) => x !== r.sku)); }} />)}
+              onClear={() => { flagCost(r.sku, null); flagCost(`${r.sku}#freight`, null); set((d) => { delete d.skus[r.sku]; }); setClears((c) => ({ ...c, [r.sku]: (c[r.sku] ?? 0) + 1 })); setPicked((p) => p.filter((x) => x !== r.sku)); }} />)}
           </tbody>
         </table>
       </div>
@@ -411,7 +415,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
         <div className="space-y-2 border-t border-slate-200 pt-3">
           <Input id="pricing-reason" label="Reason for this pricing revision" value={reason} onChange={(e) => setReason(e.target.value)} className="w-full sm:w-[28rem]" />
           {Object.keys(costProblems).length > 0 && (
-            <Alert tone="warning"><span data-testid="pricing-invalid-cost-block">Saving is blocked: {Object.keys(costProblems).length === 1 ? "1 supplier cost value has" : `${Object.keys(costProblems).length} supplier cost values have`} NOT been saved because {Object.keys(costProblems).length === 1 ? "it is" : "they are"} not valid ({Object.keys(costProblems).sort().join(", ")}). Correct {Object.keys(costProblems).length === 1 ? "it" : "them"} (or use &quot;Clear supplier cost&quot; to remove the cost), then save.</span></Alert>
+            <Alert tone="warning"><span data-testid="pricing-invalid-cost-block">Saving is blocked: {Object.keys(costProblems).length === 1 ? `1 supplier ${Object.keys(costProblems).some((k) => k.includes("#")) ? "cost or freight" : "cost"} value has` : `${Object.keys(costProblems).length} supplier ${Object.keys(costProblems).some((k) => k.includes("#")) ? "cost or freight" : "cost"} values have`} NOT been saved because {Object.keys(costProblems).length === 1 ? "it is" : "they are"} not valid ({Object.keys(costProblems).map((k) => k.replace("#", " ")).sort().join(", ")}). Correct {Object.keys(costProblems).length === 1 ? "it" : "them"} (or use &quot;Clear supplier cost&quot; to remove the cost), then save.</span></Alert>
           )}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => void save()} disabled={busy || unsaved || reason.trim().length < 3 || Object.keys(costProblems).length > 0 || conflicts.length > 0} loading={busy} data-testid="pricing-save">{v.enabled ? "Save pricing revision" : "Switch on supplier pricing"}</Button>
@@ -450,7 +454,7 @@ function AddSku({ onAdd }: { onAdd: (sku: string) => void }) {
   );
 }
 
-function Row({ r, edit, input, baseInput, override, baseOverride, set, canPick, picked, onPick, onClear, costError, onCostError }: { costError: string | null; onCostError: (sku: string, message: string | null) => void; r: SkuRow; edit: boolean; input: Draft["skus"][string] | undefined; baseInput: Draft["skus"][string] | undefined; baseOverride: Draft["skuPriceOverrides"][string] | undefined; override: Draft["skuPriceOverrides"][string] | undefined; set: (f: (d: Draft) => void) => void; canPick: boolean; picked: boolean; onPick: (on: boolean) => void; onClear: () => void }) {
+function Row({ r, edit, input, baseInput, override, baseOverride, set, canPick, picked, onPick, onClear, costError, freightError, onCostError }: { freightError: string | null; costError: string | null; onCostError: (sku: string, message: string | null) => void; r: SkuRow; edit: boolean; input: Draft["skus"][string] | undefined; baseInput: Draft["skus"][string] | undefined; baseOverride: Draft["skuPriceOverrides"][string] | undefined; override: Draft["skuPriceOverrides"][string] | undefined; set: (f: (d: Draft) => void) => void; canPick: boolean; picked: boolean; onPick: (on: boolean) => void; onClear: () => void }) {
   const tone = r.status === "priced" ? "success" : "danger";
   // A blur that changes nothing is not an edit: it must not create a blank entry (and so must not mark the row unsaved).
   const upd = (f: (s: Draft["skus"][string]) => void) => set((d) => { const had = d.skus[r.sku]; const s = had ?? blankSku(); f(s); if (!had && samePricingValue(s, blankSku())) return; d.skus[r.sku] = s; });
@@ -474,7 +478,7 @@ function Row({ r, edit, input, baseInput, override, baseOverride, set, canPick, 
           {r.priceBasis === "manual_price" && <div className="text-slate-900">Price is a MANUAL price; its supplier cost still has to be recorded and verified.</div>}
         </td>
         <td className="px-2 py-1 text-xs">{r.rate ? `${r.rate.kind === "forward_cover" ? `Forward cover (${r.rate.coverDays} d)` : r.rate.kind === "spot" ? "Spot" : "Rand"} ${fromMicro(r.rate.rateMicro)}` : "n/a"}</td>
-        <td className="px-2 py-1"><Input hideLabel label={`${r.sku} freight factor`} disabled={!edit} defaultValue={dec(input?.freight?.factorMicro)} {...un(diff("freight"), "w-16")} onBlur={(e) => { if (e.target.value === dec(input?.freight?.factorMicro)) return; upd((s) => { s.freight = { factorMicro: toMicro(e.target.value) ?? 1_000_000, addOnCents: s.freight?.addOnCents, source: s.freight?.source || "Estimator" }; }); }} /></td>
+        <td className="px-2 py-1"><Input hideLabel label={`${r.sku} freight factor`} disabled={!edit} defaultValue={dec(input?.freight?.factorMicro)} error={freightError ?? undefined} {...un(diff("freight"), "w-16")} onBlur={(e) => { if (e.target.value === dec(input?.freight?.factorMicro)) { onCostError(`${r.sku}#freight`, null); return; } const factor = parseFreightFactorText(e.target.value); onCostError(`${r.sku}#freight`, factor === null ? FREIGHT_FACTOR_PROBLEM : null); if (factor === null) return; upd((s) => { s.freight = { factorMicro: factor, addOnCents: s.freight?.addOnCents, source: s.freight?.source || "Estimator" }; }); }} /></td>
         <td className="px-2 py-1 tabular-nums">{rand(r.unitLandedCostCents)}</td>
         <td className="px-2 py-1 tabular-nums">{rand(r.unitPriceCents)}{r.priceOrigin === "item_override" && <div className="text-xs text-slate-700">override</div>}</td>
         <td className="px-2 py-1 tabular-nums">{rand(r.lineRevenueCents)}</td>

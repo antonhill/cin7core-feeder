@@ -174,12 +174,12 @@ describe("the supplier-cost editor", () => {
     await identity();
     type("Unit cost (up to 7 decimals)", "193.60");
     expect(screen.getByTestId("save-why").textContent).toMatch(/Needs: Say where this cost comes from/);
-    type("Where this cost comes from", "Supplier quote 12 Nov");
+    type("Where this cost comes from", "Supplier quote 12 Nov"); type("Freight factor", "1");
     expect(saveBtn().disabled).toBe(false);
   });
   it("more than 7 decimals is refused, never rounded", async () => {
     form();
-    type("Where this cost comes from", "Supplier quote");
+    type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     await identity();
     type("Unit cost (up to 7 decimals)", "6.54547551");
     expect(saveBtn().disabled).toBe(true);
@@ -191,7 +191,7 @@ describe("the supplier-cost editor", () => {
     form();
     await identity();
     type("Unit cost (up to 7 decimals)", "193.60");
-    type("Where this cost comes from", "Supplier quote");
+    type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     const calc = screen.getByTestId("live-calc").textContent!;
     expect(calc).toMatch(/Landed cost each.*R\s194|Landed cost each.*R\s193/);
     expect(calc).toMatch(/Selling price each.*R\s232/);
@@ -207,7 +207,7 @@ describe("the supplier-cost editor", () => {
     form();
     await identity("USD"); // the currency comes from the supplier's Cin7 record: it is not typed
     type("Unit cost (up to 7 decimals)", "6.5454755");
-    type("Where this cost comes from", "Cin7 supplier price");
+    type("Where this cost comes from", "Cin7 supplier price"); type("Freight factor", "1");
     expect(screen.getByTestId("derived-currency").textContent).toMatch(/Currency: USD, from Cin7 Supplier USD/);
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/USD spot rate/);
@@ -220,7 +220,7 @@ describe("the supplier-cost editor", () => {
     form(save);
     await identity();
     type("Unit cost (up to 7 decimals)", "193.60");
-    type("Where this cost comes from", "Supplier quote");
+    type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(saveBtn());
     await waitFor(() => expect(screen.getByTestId("save-errors").textContent).toMatch(/Someone else changed this cost/));
     expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("193.60");
@@ -311,6 +311,7 @@ function Host({ onSaveDraft, budget0 }: { onSaveDraft?: () => { ok: boolean; err
 const typeCost = (cost = "800", source = "Supplier quote 7") => {
   fireEvent.change(screen.getByLabelText("Unit cost (up to 7 decimals)"), { target: { value: cost } });
   fireEvent.change(screen.getByLabelText("Where this cost comes from"), { target: { value: source } });
+  fireEvent.change(screen.getByLabelText("Freight factor"), { target: { value: "1" } });
 };
 const costValue = () => (screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value;
 

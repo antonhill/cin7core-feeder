@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { emptySubmission, LEGACY_RULE_VERSION, type PricingSubmission } from "@/newquip/pricing/estimator";
-import { applyEditor, blankEditor, editorFrom, editorProblems, fxContext, parseCostText, previewLine, revisionReason } from "../workspace-submission";
+import { applyEditor, blankEditor, editorFrom, editorProblems, fxContext, markupInForceText, newSkusWithoutFreight, parseCostText, parseFreightFactorText, previewLine, revisionReason } from "../workspace-submission";
 
 const NOW = "2026-11-15T10:00:00.000Z";
 // A complete editor names a Cin7 supplier by id, takes its currency from that supplier's Cin7 record and says what kind of cost it is.
-const filled = (over: Partial<ReturnType<typeof blankEditor>> = {}) => ({ ...blankEditor("ZAR"), supplierId: "S-LOCAL", currencySource: "cin7_supplier" as const, costKind: "manual_estimate" as const, costText: "193.60", source: "Supplier quote 12 Nov", supplierName: "Local Supplier", ...over });
+const filled = (over: Partial<ReturnType<typeof blankEditor>> = {}) => ({ ...blankEditor("ZAR"), supplierId: "S-LOCAL", currencySource: "cin7_supplier" as const, costKind: "manual_estimate" as const, costText: "193.60", source: "Supplier quote 12 Nov", supplierName: "Local Supplier", freightFactorText: "1", ...over });
 
 describe("typed costs are exact and never rounded", () => {
   it("accepts up to 7 decimals and refuses more, zero and junk", () => {
@@ -41,7 +41,7 @@ describe("applying the editor changes only this product", () => {
   });
   it("returns null while the editor has problems", () => { expect(applyEditor(stored(), "NQ1161", filled({ costText: "" }), NOW)).toBeNull(); });
   it("an unchanged spot rate keeps its recorded date; a changed one is dated now", () => {
-    const e = filled({ currency: "USD", spotRateText: "16.5555", spotSource: "rate table" });
+    const e = filled({ currency: "USD", spotRateText: "16.5555", spotSource: "rate table", freightFactorText: "1" });
     const first = applyEditor(stored(), "NQ1161", e, "2026-11-14T08:00:00.000Z")!;
     const again = applyEditor(first, "NQ1161", e, NOW)!;
     expect(again.fxQuotes.USD.asOf).toBe("2026-11-14T08:00:00.000Z");
@@ -84,7 +84,7 @@ describe("rates are stored per currency: one product's form never deletes anothe
     s.forwardCover.USD = { rateMicro: 16_900_000, coverDays: 90, reason: "hedged", reference: "FEC-1", validFrom: "2026-11-01", validUntil: "2027-01-30" };
     return s;
   };
-  const spot = (): ReturnType<typeof blankEditor> => ({ ...blankEditor("USD"), supplierId: "CUR-USD", supplierName: "Cin7 Supplier USD", currencySource: "cin7_supplier", costKind: "manual_estimate", costText: "6.5", source: "quote", fxMode: "spot", spotRateText: "16.5", spotSource: "rate table" });
+  const spot = (): ReturnType<typeof blankEditor> => ({ ...blankEditor("USD"), supplierId: "CUR-USD", supplierName: "Cin7 Supplier USD", currencySource: "cin7_supplier", costKind: "manual_estimate", costText: "6.5", source: "quote", fxMode: "spot", spotRateText: "16.5", spotSource: "rate table", freightFactorText: "1" });
   it("switching one product to a spot rate while another still uses the contract is refused in words, and nothing is applied", () => {
     const cur = sharedForward();
     expect(fxContext(cur, "NQA", "USD")).toEqual({ others: ["NQB"], hasForward: true });
@@ -141,5 +141,33 @@ describe("the supplier identity is part of the editor", () => {
     const stored = applyEditor(null, "NQ1161", filled({ costKind: "supplier_quotation", costDate: "2026-11-10" }), NOW)!;
     const e = editorFrom(stored, "NQ1161");
     expect(e).toMatchObject({ supplierId: "S-LOCAL", supplierName: "Local Supplier", currencySource: "cin7_supplier", costKind: "supplier_quotation", costDate: "2026-11-10", currency: "ZAR" });
+  });
+});
+
+describe("freight factor is explicit", () => {
+  it("a new entry starts blank and cannot be saved until a factor is typed (1 is allowed)", () => {
+    expect(blankEditor("ZAR").freightFactorText).toBe("");
+    expect(editorFrom(null, "NEW").freightFactorText).toBe("");
+    expect(editorProblems({ ...blankEditor("ZAR"), freightFactorText: "" }).join(" ")).toContain("freight factor");
+    expect(editorProblems({ ...blankEditor("ZAR"), freightFactorText: "1" }).join(" ")).not.toContain("freight factor");
+  });
+  it("rejects invalid text instead of reading it as 1", () => {
+    for (const bad of ["", "1,2", "x", "0", "-1"]) expect(parseFreightFactorText(bad), bad).toBeNull();
+    expect(parseFreightFactorText("1")).toBe(1_000_000);
+    expect(parseFreightFactorText("1.2")).toBe(1_200_000);
+  });
+  it("requires freight only on SKUs that were not already saved", () => {
+    const sku = { currency: "ZAR", nativeUnitCostE7: 1, source: "fixture" };
+    const draft = { skus: { OLD: sku, NEW: sku } } as never;
+    expect(newSkusWithoutFreight({ skus: { OLD: sku } } as never, draft)).toEqual(["NEW"]);
+  });
+});
+
+describe("markup source in force", () => {
+  it("names the rule default, the Estimator's markup or the Manager's settings", () => {
+    expect(markupInForceText(null)).toMatch(/pricing rule default \(not the Manager's commercial settings\)/);
+    const at = (reason: string) => markupInForceText({ ruleVersionId: "unused", projectMarkup: { markupBps: 1234, reason } });
+    expect(at("Agreed for this job")).toBe("Markup in force: 12.34%, the project markup entered on this quotation.");
+    expect(at("Markup from the Manager's commercial settings v3")).toBe("Markup in force: 12.34%, from the Manager's commercial settings v3.");
   });
 });

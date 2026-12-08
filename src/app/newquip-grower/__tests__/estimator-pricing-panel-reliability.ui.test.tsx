@@ -284,6 +284,11 @@ describe("another estimator changed the stored pricing: rebase, conflicts, and a
     await mount(off);
     typeIn("PNQ082 supplier cost", "6.5454755");
     fireEvent.change(screen.getByLabelText("Reason for this pricing revision"), { target: { value: "Enable" } });
+    fireEvent.click(screen.getByTestId("pricing-save")); // a new entry with no freight factor is not sent
+    expect(actions.applyEstimatorPricingAction).not.toHaveBeenCalled();
+    typeIn("PNQ082 freight factor", "1,2"); // invalid text is refused, never read as 1
+    expect((screen.getByTestId("pricing-save") as HTMLButtonElement).disabled).toBe(true);
+    typeIn("PNQ082 freight factor", "1");
     vi.mocked(actions.applyEstimatorPricingAction).mockResolvedValue({ ok: true, data: { seq: 1, kind: "ENABLED", changedValues: 1, confirmation: null } });
     fireEvent.click(screen.getByTestId("pricing-save"));
     await waitFor(() => expect(actions.applyEstimatorPricingAction).toHaveBeenCalledTimes(1));

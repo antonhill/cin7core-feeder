@@ -376,3 +376,13 @@ describe("prepareBudget carries unread supplier retrieval into the document", ()
     expect(unreadNeeds(nqQ0002() as QuoteDraft)).toBe(0);                                 // no pricing at all: the lines are simply unpriced
   });
 });
+
+describe("test values never reach a real Budget quotation", () => {
+  beforeEach(() => { state.quote = quoteOf(readyDraft()); state.profile = { profile: { ...PROFILE_REAL, email: "sales@example.com" } }; });
+  it("refuses to prepare outside the restricted test path", async () => {
+    await expect(prepareBudget(fakeDb(), "org", "q", { VERCEL_ENV: "production" })).rejects.toThrow(/not produced: the company email is a test address/);
+  });
+  it("leaves the UAT Budget flow as it was", async () => {
+    expect((await prepareBudget(fakeDb(), "org", "q", UAT)).model.testOnly).toBe(true);
+  });
+});

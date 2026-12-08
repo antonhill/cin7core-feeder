@@ -8,7 +8,7 @@ import type { WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
 import { CHOICE_PRODUCT_NAMES, manualSelectionSkusFor, packageFor, type TemplateRevision } from "@/newquip/grower/commercial";
 import type { GrowerItemKey } from "@/newquip/grower/types";
 import { decodeManualReason, encodeManualReason, manualPriceComplete, money } from "@/newquip/quote/estimator-workspace";
-import { applyEditor, editorFrom, editorProblems, fxContext, isForeign, parseCostText, previewLine, type SkuEditor } from "@/newquip/quote/workspace-submission";
+import { applyEditor, editorFrom, editorProblems, fxContext, isForeign, markupInForceText, parseCostText, previewLine, type SkuEditor } from "@/newquip/quote/workspace-submission";
 import { ProductMappingPicker } from "./ProductMappingPicker";
 import { SupplierCostSection } from "./SupplierCostSection";
 
@@ -97,6 +97,7 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
         </Section>
         <Section title="Selling price">
           <p className="text-sm text-slate-800">The selling price is calculated by the pricing model from the landed cost and the project rule. {pv?.priceCents != null && <strong className="tabular-nums" data-testid="calc-price-inline">{money(pv.priceCents / 100)} each, ex VAT.</strong>}</p>
+          <p className="mt-1.5 text-[12.5px] text-slate-700" data-testid="markup-source">{markupInForceText(bundle.current)}</p>
           <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={ed.override.on} disabled={disabled} onChange={(e) => set((d) => { d.override.on = e.target.checked; })} /><span><strong>Quote a different selling price for this product</strong> <span className="text-slate-700">(an exception: needs a reason, shown as an override, audited)</span></span></label>
           {ed.override.on && (
             <div className="mt-2 flex flex-wrap gap-4"><div className="w-44"><Input label="Selling price each (R)" inputMode="decimal" className="tabular-nums" value={ed.override.priceText} disabled={disabled} onChange={(e) => set((d) => { d.override.priceText = e.target.value; })} /></div><div className="min-w-[14rem] flex-1"><Input label="Reason for the override" value={ed.override.reason} disabled={disabled} onChange={(e) => set((d) => { d.override.reason = e.target.value; })} /></div></div>
