@@ -38,6 +38,9 @@ import * as publicActions from "@portal/app/quote-response/actions";
 import { resetRateLimits } from "@/lib/newquip-portal/rate-limit";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { approveForTest } from "@/lib/newquip-quotes/__tests__/approve-for-test";
+/** A Manager saves the company details and approves what the quotation would print. */
+const saveApproved = async () => { await documents.saveCompanyProfileAction(PROFILE); await approveForTest(db, (db.rows("newquip_quotes")[0] as { org_id: string }).org_id, "11111111-2222-3333-4444-555555555555"); };
 
 const PROFILE = { brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
 const as = (roles: string[], opts: { email?: string; demo?: boolean; admin?: boolean } = {}) => {
@@ -67,7 +70,7 @@ const form = (fields: Record<string, string>, files: Array<{ name: string; bytes
 const uuidify = () => (db.rows("newquip_response_evidence") as Array<Record<string, string>>).forEach((r, i) => { if (!/^[0-9a-f-]{36}$/.test(r.id)) r.id = `aaaaaaaa-0000-4000-8000-${String(i + 1).padStart(12, "0")}`; });
 const call = async (r: Request) => { const res = await uploadPost(r); return { status: res.status, body: (await res.json()) as Record<string, any> }; }; // eslint-disable-line @typescript-eslint/no-explicit-any
 async function issued() {
-  as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE);
+  as(["REP", "MANAGER"], { admin: true }); await saveApproved();
   const r = await documents.issueQuoteDocumentAction("11111111-2222-3333-4444-555555555555");
   db.rows("approval_requests").push({ id: "req-1", org_id: "org-a", doc_type: "QUOTE", doc_id: "11111111-2222-3333-4444-555555555555", revision: 1, status: "APPROVED", prepared_by_email: "est@x", originator_email: "rep@x.co" });
   return r.data!.documentId;

@@ -5,9 +5,9 @@ import zlib from "node:zlib";
 import { emptyDraft, type QuoteDraft } from "@/newquip/grower/draft";
 import { readyDraft } from "@/newquip/grower/__tests__/golden";
 
-const state: { quote: unknown; profile: unknown; snapshot: unknown } = { quote: null, profile: null, snapshot: null };
+const state: { quote: unknown; profile: unknown; snapshot: unknown; approvals: unknown[] } = { quote: null, profile: null, snapshot: null, approvals: [] };
 vi.mock("../quote-store", () => ({ loadQuote: async () => state.quote }));
-vi.mock("../document-store", () => ({ latestProfile: async () => state.profile }));
+vi.mock("../document-store", () => ({ latestProfile: async () => state.profile, latestGovernance: async () => ({ approvals: state.approvals, extensions: [] }) }));
 vi.mock("../customer-store", () => ({ latestSnapshot: async () => state.snapshot }));
 vi.mock("../context", async () => { const { testPriceSource } = await import("@/newquip/grower/__tests__/test-snapshot"); return { evaluationContext: (w: boolean) => ({ priceSource: testPriceSource(), withholdCost: w }) }; });
 
@@ -15,6 +15,7 @@ import { BUDGET_DISCLAIMER, buildBudgetDocumentModel, presentsPartialAsTotal } f
 import { buildBudgetEmail, budgetSendRefusal, prepareBudget, previewBudgetPdf, sendBudgetQuotation, unreadNeeds, type BudgetSendDeps } from "../budget-quotation";
 import { budgetSkuNeeds } from "../sku-needs";
 import { renderBudgetPdf } from "../budget-pdf";
+import { readinessFor } from "../governance";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
 import { nqQ0002, S } from "@/newquip/grower/__tests__/nq-q-0002-fixture";
 import { buildAcceptedBaseline } from "@/newquip/quote/baseline";
@@ -54,7 +55,7 @@ const audit = (async (_db: unknown, i: { action: string; detail: Record<string, 
 const who = { orgId: "org", userId: "u1", email: "rep@sparkconsulting.co.za", isRep: true };
 const req = { to: "anton@sparkconsulting.co.za", idempotencyKey: "send-attempt-one", expectedDraftHash: "draft-hash-fixture-one", acknowledgeIncomplete: true };
 
-beforeEach(() => { uploads.length = 0; reads.length = 0; audits.length = 0; state.quote = quoteOf(unmappedDraft()); state.profile = { profile: PROFILE_PLACEHOLDER }; state.snapshot = null; });
+beforeEach(() => { uploads.length = 0; reads.length = 0; audits.length = 0; state.approvals = []; state.quote = quoteOf(unmappedDraft()); state.profile = { profile: PROFILE_PLACEHOLDER }; state.snapshot = null; });
 
 function pdfText(bytes: Uint8Array): string {
   const s = Buffer.from(bytes).toString("latin1"); const out: string[] = []; const re = /stream\r?\n([\s\S]*?)\r?\nendstream/g; let m: RegExpExecArray | null;
@@ -345,6 +346,9 @@ describe("provisional pricing in the budget quotation (UAT only)", () => {
     const dp = deps();
     const prod = { VERCEL_ENV: "production", NEWQUIP_PRODUCTION_EMAIL_ENABLED: "true", NEWQUIP_BUDGET_QUOTATION_WORDING_APPROVED: "true" };
     state.profile = { profile: PROFILE_REAL };
+    // Unapproved commercial values: nothing is produced or sent. Then a Manager approves exactly what is shown.
+    await expect(sendBudgetQuotation(fakeDb(), who, "q", { ...req, to: "farmer@realcustomer.co.za", expectedDraftHash: "draft-hash-fixture-one" }, prod, dp, audit)).rejects.toThrow(/not produced: not commercially approved/);
+    state.approvals = (await readinessFor(fakeDb(), "org", "q", prod)).items.filter((i) => i.status === "provisional").map((i) => ({ item: i.key, values: i.values, by: "m@x", at: "t" }));
     await expect(sendBudgetQuotation(fakeDb(), who, "q", { ...req, to: "farmer@realcustomer.co.za", expectedDraftHash: "draft-hash-fixture-one" }, prod, dp, audit)).rejects.toThrow(/provisional package prices/);
     expect(dp.sent).toHaveLength(0);
     await sendBudgetQuotation(fakeDb(), who, "q", { ...req, to: "farmer@realcustomer.co.za", expectedDraftHash: "draft-hash-fixture-one" }, { ...prod, NEWQUIP_PROVISIONAL_PACKAGES_APPROVED: "true" }, dp, audit);

@@ -33,10 +33,22 @@ export function sameExceptFx(a: CommercialSettings, b: CommercialSettings): bool
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** The profile exactly as the customer-facing code may see it: no `commercial` key, ever. */
+/** Manager governance records kept beside the commercial block: commercial-readiness approvals (commercial-readiness.ts) and quotation validity extensions (newquip-portal/validity.ts). */
+export const GOVERNANCE_KEYS = ["commercialApprovals", "validityExtensions"] as const;
+export type GovernanceKey = (typeof GOVERNANCE_KEYS)[number];
+
+/** The profile exactly as the customer-facing code may see it: no `commercial` key and no governance records, ever. */
 export function withoutCommercial<T extends object>(profile: T): T {
-  const { commercial: _c, ...rest } = profile as T & { commercial?: unknown }; void _c;
+  const rest = { ...profile } as Record<string, unknown>;
+  for (const k of ["commercial", ...GOVERNANCE_KEYS]) delete rest[k];
   return rest as T;
+}
+
+export const governanceList = (profile: unknown, key: GovernanceKey): unknown[] => (isObj(profile) && Array.isArray(profile[key]) ? (profile[key] as unknown[]) : []);
+/** The next profile jsonb with one governance record appended; everything else carried forward verbatim. */
+export function nextProfileWithRecord(storedProfile: unknown, key: GovernanceKey, record: object): Record<string, unknown> {
+  const base = isObj(storedProfile) ? storedProfile : {};
+  return { ...base, [key]: [...governanceList(base, key), record] };
 }
 
 /** The commercial block of a stored profile, or null when there is none or it does not validate (a damaged block is treated as not set, never trusted). */
@@ -51,7 +63,7 @@ export function commercialOf(profile: unknown, nowIso: string): CommercialVersio
 
 /** The next profile jsonb for a commercial change: every customer-facing field carried forward verbatim, the block replaced by the next revision. */
 export function nextProfileWithCommercial(storedProfile: unknown, prior: CommercialVersion | null, settings: CommercialSettings, enteredBy: string, nowIso: string): Record<string, unknown> {
-  const base = isObj(storedProfile) ? withoutCommercial(storedProfile) : {};
+  const base: Record<string, unknown> = isObj(storedProfile) ? { ...storedProfile } : {};
   const revision = (prior?.revision ?? 0) + 1;
   const epoch = prior && sameExceptFx(prior.settings, settings) ? prior.epoch : revision;
   const block: CommercialBlock = { schema: COMMERCIAL_SCHEMA, revision, epoch, enteredBy, enteredAt: nowIso, settings };
@@ -61,5 +73,6 @@ export function nextProfileWithCommercial(storedProfile: unknown, prior: Commerc
 /** The next profile jsonb for a company-details change: the validated customer fields, with the stored block (if any) carried forward byte for byte. */
 export function nextProfileWithDetails(cleanDetails: object, storedProfile: unknown): Record<string, unknown> {
   const block = isObj(storedProfile) && isObj(storedProfile.commercial) ? storedProfile.commercial : undefined;
-  return { ...cleanDetails, ...(block ? { commercial: block } : {}) };
+  const kept = Object.fromEntries(GOVERNANCE_KEYS.flatMap((k) => (isObj(storedProfile) && storedProfile[k] !== undefined ? [[k, storedProfile[k]]] : [])));
+  return { ...cleanDetails, ...(block ? { commercial: block } : {}), ...kept };
 }

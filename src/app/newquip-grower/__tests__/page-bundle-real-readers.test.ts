@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDb } from "@/lib/projects/__tests__/fake-db";
 import { seedGoldenCatalogue } from "@/newquip/grower/__tests__/golden-catalogue";
 import { NEWQUIP_STANDARD_SCHEDULE } from "@/newquip/quote/billing-schedule";
@@ -34,9 +34,14 @@ vi.mock("@/lib/email/resend", () => ({ sendEmail: vi.fn(async () => ({ ok: true,
 import * as actions from "../actions";
 import * as delivery from "../delivery-actions";
 import * as documents from "../document-actions";
+import { approveForTest } from "@/lib/newquip-quotes/__tests__/approve-for-test";
 
 const ORG = "org-newquip"; const rep = rolesFor("member"); const mgr = rolesFor("admin"); const ctx = { priceSource: testPriceSource(), withholdCost: true };
 const TODAY = "2026-10-29";
+// The clock stays inside the issued documents' validity; only Date is faked.
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-29T08:00:00Z") }); });
+afterAll(() => { vi.useRealTimers(); });
+
 const PREVIEW = { VERCEL_ENV: "preview", NEXT_PUBLIC_SITE_URL: "https://internal.newquip.example", NEWQUIP_PUBLIC_PORTAL_URL: "https://preview.newquip.example", NEWQUIP_INTERNAL_APP_URL: "https://internal.newquip.example" };
 const PROFILE = { brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." } as any;
 const SESSION = { orgId: ORG, userId: "u1", email: "u@nq" };
@@ -71,6 +76,7 @@ beforeAll(async () => {
   await sendToEstimator(db as never, ORG, rep, "rep@nq", id, ctx, { confirmedAmountCents: total, confirmedBy: "Farmer Joe" });
   await estimatorSignOff(db as never, ORG, rep, "est@nq", id, ctx);
   await managerApprove(db as never, ORG, mgr, "manager@nq", id, ctx);
+  await approveForTest(db, ORG, id);
   const { document: doc } = await issueQuotationDocument(db as never, ORG, id, { email: "mgr@nq" }, NEWQUIP_STANDARD_SCHEDULE, deps);
   // a send, capturing the emailed response links (the tokens that must never appear in a view)
   const captured: string[] = [];

@@ -41,7 +41,7 @@ export default function QuoteResponsePage() {
       if (live) setToken(t);
       const r = await loadQuoteResponsePageAction(t);
       if (!live) return;
-      if (r.ok) setData(r.data); else setProblem(r.error);
+      if (r.ok) { setData(r.data); if (r.data.expired) setAction((a) => (a === "ACCEPTED" ? "CHANGES_REQUESTED" : a)); } else setProblem(r.error);
       setLoading(false);
     })();
     return () => { live = false; };
@@ -121,6 +121,7 @@ export default function QuoteResponsePage() {
 
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-label="Your response">
         <h2 className="text-lg font-bold">Your response</h2>
+        {data.expired && <p role="note" className="text-sm font-semibold text-red-700" data-testid="expired-note">This quotation has expired and can no longer be accepted. Please contact the sender.</p>}
         <div className="flex flex-col gap-2 sm:flex-row" role="group" aria-label="Choose your response">
           {opt("ACCEPTED", "Accept quotation")}{opt("DECLINED", "Decline quotation")}{opt("CHANGES_REQUESTED", "Request changes")}
         </div>

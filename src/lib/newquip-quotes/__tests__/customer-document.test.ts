@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import zlib from "node:zlib";
 import { FakeDb } from "@/lib/projects/__tests__/fake-db";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
@@ -15,7 +15,18 @@ import { buildCustomerSnapshot, withChosenContact } from "../customer-snapshot";
 import { assertNoInternalLeak, buildCustomerDocumentModel, internalTokens, internalTokenSet, messageLeaksInternal, tokenAppears, type CustomerDocumentModel } from "../customer-document";
 import { cleanProfile, looksLikePlaceholder, missingProfileFields, type CompanyProfile } from "../company-profile";
 import { fmtPercent, formatRand, pdfSafe, renderCustomerPdf, roundingNote } from "../customer-pdf";
-import { issueQuotationDocument, readDocumentBytes, saveProfile, sha256, type DocumentDeps } from "../document-store";
+import { issueQuotationDocument, readDocumentBytes, saveProfile as storeProfile, sha256, type DocumentDeps } from "../document-store";
+import { approveForTest } from "./approve-for-test";
+// The clock stays inside the issued documents' validity; only Date is faked.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-30T08:00:00Z") }); });
+afterEach(() => { vi.useRealTimers(); });
+/** Saving company details, then a Manager approving what each quotation would print. */
+async function saveProfile(db: never, org: string, profile: Parameters<typeof storeProfile>[2], by: string) {
+  const saved = await storeProfile(db, org, profile, by);
+  for (const q of (db as unknown as FakeDb).rows("newquip_quotes")) await approveForTest(db, org, (q as { id: string }).id);
+  return saved;
+}
+
 
 // Test-only company details: placeholders for TESTS, never shipped as defaults.
 const PROFILE: CompanyProfile = {

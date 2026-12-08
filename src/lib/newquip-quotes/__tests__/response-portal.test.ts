@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDb } from "@/lib/projects/__tests__/fake-db";
 import { seedGoldenCatalogue } from "@/newquip/grower/__tests__/golden-catalogue";
 import { POC_SIX_STAGE_SCHEDULE, NEWQUIP_STANDARD_SCHEDULE } from "@/newquip/quote/billing-schedule";
@@ -10,6 +10,8 @@ import { rolesFor } from "@/newquip/quote/roles";
 import { buildCustomerSnapshot, withChosenContact } from "../customer-snapshot";
 import { appendSnapshot } from "../customer-store";
 import { issueQuotationDocument, saveProfile, type DocumentDeps } from "../document-store";
+import { approveForTest } from "./approve-for-test";
+import { extendValidity } from "../governance";
 import { renderCustomerPdf } from "../customer-pdf";
 import { sendQuotationToCustomer } from "../send-store";
 import { listLinks, newToken, parseToken, revokeActiveLinks, MAX_LINK_ATTEMPTS } from "../response-links";
@@ -29,6 +31,9 @@ vi.mock("@/lib/email/resend", () => ({ sendEmail: vi.fn(async () => ({ ok: true,
 const ORG = "org-newquip"; const rep = rolesFor("member"); const mgr = rolesFor("admin"); const ctx = { priceSource: testPriceSource(), withholdCost: true };
 const PROFILE = { brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
 const TODAY = "2026-10-29";
+// The clock stays inside the issued documents' validity; only Date is faked.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${TODAY}T08:00:00Z`) }); });
+afterEach(() => { vi.useRealTimers(); });
 const PREVIEW = { VERCEL_ENV: "preview", NEXT_PUBLIC_SITE_URL: "https://internal.newquip.example", NEWQUIP_PUBLIC_PORTAL_URL: "https://preview.newquip.example", NEWQUIP_INTERNAL_APP_URL: "https://internal.newquip.example" };
 
 async function world(opts: { gated: boolean; portal?: boolean }) {
@@ -47,6 +52,7 @@ async function world(opts: { gated: boolean; portal?: boolean }) {
   await sendToEstimator(db as never, ORG, rep, "rep@nq", id, ctx, { confirmedAmountCents: total, confirmedBy: "Farmer Joe" });
   await estimatorSignOff(db as never, ORG, rep, "est@nq", id, ctx);
   await managerApprove(db as never, ORG, mgr, "manager@nq", id, ctx);
+  await approveForTest(db, ORG, id);
   return { db, deps, id, files, total };
 }
 const issue = (w: Awaited<ReturnType<typeof world>>) => issueQuotationDocument(w.db as never, ORG, w.id, { email: "mgr@nq" }, NEWQUIP_STANDARD_SCHEDULE, w.deps);
@@ -611,5 +617,24 @@ describe("public portal: a credential/config failure is not an invalid link", ()
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await resolveLink(rejecting({ message: "boom", status: 500 }) as never, newToken().token, { VERCEL_ENV: "preview" })).toMatchObject({ reason: "UNAVAILABLE" });
     spy.mockRestore();
+  });
+});
+
+describe("an expired quotation cannot be accepted online", () => {
+  it("shows no Accept after validUntil (Johannesburg date), refuses a submit without burning the link, still takes a decline, and honours a Manager extension", async () => {
+    const { w, doc } = await ready(); const s = await sendWithLinks(w, doc.id);
+    const [link] = w.db.rows("newquip_response_links") as Array<Record<string, unknown>>; link.expires_at = "2027-01-01T00:00:00Z";
+    const late = new Date(`${doc.content.quote.validUntil}T22:00:00Z`); // 00:00 SAST the following day
+    const view = await loadPublicQuotation(w.db as never, s.token, PREVIEW, late);
+    expect(view.ok && view.data).toMatchObject({ expired: true, actions: ["DECLINED", "CHANGES_REQUESTED"] });
+    const r = await submit(w, accept(s.token), late);
+    expect(r.ok === false && r.error).toMatch(/can no longer be accepted/);
+    expect(link.attempts ?? 0).toBe(0);
+    expect(await listResponses(w.db as never, ORG, w.id)).toHaveLength(0);
+    vi.setSystemTime(late);
+    await extendValidity(w.db as never, ORG, w.id, { email: "m@nq" }, { until: "2026-12-15", reason: "Customer asked for more time" });
+    const after = await loadPublicQuotation(w.db as never, s.token, PREVIEW, late);
+    expect(after.ok && after.data.validUntil).toBe("2026-12-15");
+    expect((await submit(w, accept(s.token), late)).ok).toBe(true);
   });
 });
