@@ -4,6 +4,7 @@ import { createServiceRoleClient } from "@/supabase/server";
 import { requireModuleAccess, requireModuleWrite } from "@/lib/authorization";
 import { QUOTES_MODULE } from "@/app/module-nav";
 import { isNewquipPocOrg, NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
+import { SETTLING_MESSAGE, hasSettled } from "@/lib/projects/posting-staleness";
 import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/toolbox-quote-write";
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
@@ -22,7 +23,7 @@ import {
   releaseQuoteCreation,
   markQuoteCreationAmbiguous,
   discardQuoteClaim,
-  QUOTE_CLAIM_TTL_SECONDS,
+  quoteAttemptedAt,
 } from "@/lib/quote-submit";
 import {
   fetchAllLocations,
@@ -627,7 +628,6 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     const linkSubmitted = (saleId: string, quoteNumber: string | null) =>
       setStatus("submitted", { cin7_sale_id: saleId, cin7_quote_number: quoteNumber, external_id: externalId });
 
-    const sinceIso = new Date(Date.now() - QUOTE_CLAIM_TTL_SECONDS * 1000).toISOString();
     let claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
 
     if (!claim.claimed) {
@@ -639,7 +639,10 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
       if (claim.existingStatus === "guard_unavailable") return { ok: false, error: "Couldn't secure the submit guard — please try again in a moment." };
       if (claim.existingStatus === "ambiguous") {
         // A prior attempt's outcome is unknown — reconcile by our ExternalID before anything else.
-        const found = await findSaleByExternalId(creds, q.customer_name, externalId, sinceIso);
+        // Search from the ORIGINAL attempt (less an hour for clock skew), however late this retry is.
+        const attemptedAt = await quoteAttemptedAt(db, orgId, instanceId, quoteId);
+        if (attemptedAt === null) return { ok: false, error: "Couldn't read the earlier attempt — please try again in a moment." };
+        const found = await findSaleByExternalId(creds, q.customer_name, externalId, new Date(attemptedAt - 60 * 60 * 1000).toISOString());
         if (found) {
           const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, found.saleId, found.quoteNumber);
           if (!settled) await markQuoteCreationAmbiguous(db, orgId, instanceId, quoteId);
@@ -653,6 +656,7 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
             },
           };
         }
+        if (!hasSettled(attemptedAt)) return { ok: false, error: SETTLING_MESSAGE };
         // No sale exists → discard the ambiguous claim and re-claim to create fresh.
         await discardQuoteClaim(db, orgId, instanceId, quoteId);
         claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);

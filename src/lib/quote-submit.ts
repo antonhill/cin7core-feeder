@@ -45,6 +45,20 @@ export async function claimQuoteCreation(db: Db, orgId: string, instanceId: stri
   };
 }
 
+/** When the claim's create attempt started (epoch ms), or null if it cannot be read. */
+export async function quoteAttemptedAt(db: Db, orgId: string, instanceId: string, key: string): Promise<number | null> {
+  const { data, error } = await db
+    .from("quote_creation_claims")
+    .select("created_at")
+    .eq("org_id", orgId)
+    .eq("instance_id", instanceId)
+    .eq("idempotency_key", key)
+    .maybeSingle();
+  const at = Date.parse((data as { created_at?: string } | null)?.created_at ?? "");
+  if (error || !Number.isFinite(at)) return null;
+  return at;
+}
+
 /**
  * Mark a claim completed with the created sale's identity (best-effort). Returns whether the write
  * persisted — a caller MUST fall back to {@link markQuoteCreationAmbiguous} on a `false` return, so a

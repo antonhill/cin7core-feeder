@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/authorization", () => ({ requireModuleAccess: vi.fn(), requireModuleWrite: vi.fn(async () => ({ userId: "u", orgId: "org", email: "a@example.com" })) }));
+vi.mock("@/supabase/server", () => ({ createServiceRoleClient: vi.fn() }));
+vi.mock("@/cin7/sale-quote-write", async (orig) => ({ ...(await orig<object>()), createSaleQuote: vi.fn(), findSaleByExternalId: vi.fn() }));
+vi.mock("@/cin7/load-credentials", () => ({ loadCin7Credentials: vi.fn(async () => ({})) }));
+vi.mock("@/cin7/customers", () => ({ fetchCustomerDefaults: vi.fn(async () => ({ taxRule: "VAT", revenueAccount: "200" })) }));
+vi.mock("@/cin7/reference-lookups", async (orig) => ({ ...(await orig<object>()), fetchAllTaxRules: vi.fn(async () => []) }));
+
+import { submitQuoteAction } from "../actions";
+import { createServiceRoleClient } from "@/supabase/server";
+import { createSaleQuote, findSaleByExternalId } from "@/cin7/sale-quote-write";
+
+const NOW = new Date("2026-03-10T12:00:00Z");
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+let claimedAt: string;
+let deletes: number;
+function db() {
+  let claims = 0;
+  return {
+    rpc: async () => ({ data: [claims++ === 0 ? { claimed: false, existing_status: "ambiguous" } : { claimed: true, existing_status: "pending" }], error: null }),
+    from: (t: string) => {
+      const c: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order", "update"]) c[m] = () => c;
+      c.delete = () => { deletes++; return c; };
+      c.maybeSingle = async () => ({ data: t === "quotes" ? { status: "failed", customer_name: "Test Customer", location: "Main", instance_id: "i" } : { created_at: claimedAt }, error: null });
+      c.then = (res: (v: unknown) => void) => res({ data: t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity: 1, unit_price: 1, discount_pct: 0 }] : [], error: null });
+      return c;
+    },
+  } as unknown as ReturnType<typeof createServiceRoleClient>;
+}
+beforeEach(() => {
+  vi.clearAllMocks(); deletes = 0; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.mocked(createServiceRoleClient).mockReturnValue(db());
+  vi.mocked(findSaleByExternalId).mockResolvedValue(null);
+  vi.mocked(createSaleQuote).mockResolvedValue({ saleId: "s2", quoteNumber: null, totals: { totalBeforeTax: 0, tax: 0, total: 0 } });
+});
+afterEach(() => vi.useRealTimers());
+
+describe("recovery of an ambiguous quote submit", () => {
+  it("a late retry searches from the original attempt, not from now", async () => {
+    claimedAt = ago(3 * 24 * 3600_000);
+    await submitQuoteAction("q1");
+    const since = vi.mocked(findSaleByExternalId).mock.calls[0][3];
+    expect(Date.parse(since)).toBeLessThan(Date.parse(claimedAt));
+  });
+  it("right after the attempt, 'not found' neither discards the claim nor creates again", async () => {
+    claimedAt = ago(60_000);
+    const r = await submitQuoteAction("q1");
+    expect(r.ok === false && r.error).toMatch(/too soon after the attempt/);
+    expect(deletes).toBe(0);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+});
