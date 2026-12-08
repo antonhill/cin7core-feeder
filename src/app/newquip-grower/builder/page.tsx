@@ -167,7 +167,7 @@ export default function BuilderPage() {
             {result && (
               <div className="text-sm">
                 {!result.valid && <Alert tone="danger">{result.issues.join(" ")}</Alert>}
-                {result.valid && <table className="mt-2 w-full text-left text-xs"><thead><tr><th>Item</th><th>Basis</th><th className="text-right">Per room</th><th className="text-right">Project</th></tr></thead>
+                {result.valid && <table className="mt-2 w-full text-left text-xs"><thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" className="text-right">Per room</th><th scope="col" className="text-right">Project</th></tr></thead>
                   <tbody>{result.lines.map((l) => <tr key={l.itemKey}><td>{l.label}</td><td>{l.basis.replace(/_/g, " ")}</td><td className="text-right tabular-nums">{l.quantityPerRoom ?? "-"}</td><td className="text-right tabular-nums">{l.projectQuantity ?? "-"}</td></tr>)}</tbody></table>}
               </div>
             )}

@@ -27,7 +27,7 @@ const Cells = ({ m }: { m: MarginFigures }) => (
 );
 const Head = ({ first }: { first: string }) => (
   <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-slate-600">
-    <th className="py-2 pr-3">{first}</th><th className="py-2 pr-3 text-right">Selling</th><th className="py-2 pr-3 text-right">Est. cost</th><th className="py-2 pr-3 text-right">Gross profit</th><th className="py-2 pr-3 text-right">Margin</th><th className="py-2 text-right">Markup</th>
+    <th scope="col" className="py-2 pr-3">{first}</th><th scope="col" className="py-2 pr-3 text-right">Selling</th><th scope="col" className="py-2 pr-3 text-right">Est. cost</th><th scope="col" className="py-2 pr-3 text-right">Gross profit</th><th scope="col" className="py-2 pr-3 text-right">Margin</th><th scope="col" className="py-2 text-right">Markup</th>
   </tr></thead>
 );
 

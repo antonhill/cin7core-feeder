@@ -290,7 +290,7 @@ export function VariationBillingPanel({ view, isAdmin, run, working, renderDecis
       {isAdmin && cc.closureBlockers.length > 0 && (
         <Alert tone="info">This project cannot be completed or closed yet: {cc.closureBlockers.join("; ")}.</Alert>
       )}
-      <Alert tone="info">Negative variations (credits, omissions, cancellations) are not supported: Toolbox never creates a credit note or a negative Sale. Handle a reduction in scope manually in Cin7.</Alert>
+      <Alert live={false} tone="info">Negative variations (credits, omissions, cancellations) are not supported: Toolbox never creates a credit note or a negative Sale. Handle a reduction in scope manually in Cin7.</Alert>
         </>
       ); })()}
     </div>

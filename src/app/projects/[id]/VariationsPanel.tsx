@@ -128,7 +128,7 @@ export function VariationsPanel({ view, isAdmin, run, working }: { view: Project
       <details className="rounded-xl border border-slate-200 bg-white px-5 py-3">
         <summary className="cursor-pointer py-1.5 text-sm font-semibold text-slate-900">Cin7 planning view (placeholder references, nothing is sent)</summary>
         <div className="mt-3">
-        <Alert tone="info">POC only. The intended Cin7 documents are shown for understanding; nothing is created, updated or sent. Production may raise separate Cin7 invoices per commitment under the same Project.</Alert>
+        <Alert live={false} tone="info">POC only. The intended Cin7 documents are shown for understanding; nothing is created, updated or sent. Production may raise separate Cin7 invoices per commitment under the same Project.</Alert>
         <div className="mt-4 overflow-x-auto">
           <Table>
             <THead><TR><TH>Commitment</TH><TH>Cin7 sale (placeholder)</TH><TH>State</TH><TH align="right">Value (ex VAT)</TH></TR></THead>

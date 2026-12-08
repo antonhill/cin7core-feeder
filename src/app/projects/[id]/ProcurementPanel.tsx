@@ -74,7 +74,7 @@ export function ProcurementPanel({ view }: { view: ProjectView }) {
             </div>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-xs text-slate-600"><th className="py-1 pr-3">SKU</th><th className="pr-3 text-right">Required</th><th className="pr-3 text-right">Available</th><th className="pr-3 text-right">Ordered</th><th className="pr-3 text-right">Shortfall</th><th className="pr-3 text-right">Allowed / unit</th><th className="pr-3 text-right">Allowed total</th><th className="pr-3 text-right">Same supplier today</th><th className="pr-3 text-right">Diff / unit</th><th className="pr-3 text-right">Actual / unit</th><th>Basis</th></tr></thead>
+                <thead><tr className="text-left text-xs text-slate-600"><th scope="col" className="py-1 pr-3">SKU</th><th scope="col" className="pr-3 text-right">Required</th><th scope="col" className="pr-3 text-right">Available</th><th scope="col" className="pr-3 text-right">Ordered</th><th scope="col" className="pr-3 text-right">Shortfall</th><th scope="col" className="pr-3 text-right">Allowed / unit</th><th scope="col" className="pr-3 text-right">Allowed total</th><th scope="col" className="pr-3 text-right">Same supplier today</th><th scope="col" className="pr-3 text-right">Diff / unit</th><th scope="col" className="pr-3 text-right">Actual / unit</th><th scope="col">Basis</th></tr></thead>
                 <tbody>
                   {d.rows.map((r) => (
                     <tr key={r.sku} className="border-t border-slate-100 align-top">

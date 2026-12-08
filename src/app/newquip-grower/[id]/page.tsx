@@ -1668,7 +1668,7 @@ export default function QuoteEditorPage() {
               <h2 className="mt-1 text-xl font-bold text-slate-900">Grower house — {draft.siteName}</h2>
               <p className="text-sm text-slate-600">Prepared for {draft.customerName} · {cfg.rooms} room{cfg.rooms === 1 ? "" : "s"}</p>
               <table className="mt-5 w-full text-sm">
-                <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600"><th className="py-2 text-left">Scope</th><th className="py-2 text-right">Amount (ex VAT)</th></tr></thead>
+                <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600"><th scope="col" className="py-2 text-left">Scope</th><th scope="col" className="py-2 text-right">Amount (ex VAT)</th></tr></thead>
                 <tbody>
                   {summary.sections.map((s) => (
                     <tr key={s.title} className="border-b border-slate-100 align-top"><td className="py-3 pr-4"><div className="font-medium text-slate-900">{s.title}</div><div className="text-xs text-slate-600">{s.scope}</div></td><td className="py-3 text-right tabular-nums whitespace-nowrap">{fmtZar(s.amountExVat)}</td></tr>
