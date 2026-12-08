@@ -13,7 +13,7 @@ import {
   FAILURE_MESSAGE, MAX_LINK_ATTEMPTS, countsAsAcceptance, environmentOf, isValidEmail, parseToken, sameHash, sha, standingOf,
   type CustomerResponse, type LinkEnv, type LinkFailure, type StoredLink, type StoredResponse, type StoredReview,
 } from "./core";
-import { effectiveValidUntil, expiredOn, extensionsOf, sastDate } from "./validity";
+import { effectiveValidUntil, isCurrentDocument, expiredOn, extensionsOf, sastDate } from "./validity";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 const BUCKET = "newquip-quote-documents";
@@ -49,9 +49,10 @@ export async function resolveLink(db: Db, rawToken: string, env: LinkEnv, now = 
   const qr = await db.from("newquip_quotes").select("id, state, baseline_hash, revision, created_by_email, handoff_by_email").eq("org_id", link.org_id).eq("id", link.quote_id).maybeSingle();
   const q = qr.data as PortalQuote | null;
   if (!q || q.state !== "MANAGER_APPROVED_FINAL" || !q.baseline_hash) return { ok: false, reason: "SUPERSEDED", link };
-  const dr = await db.from("newquip_quote_documents").select("id, org_id, quote_id, quote_ref, revision, baseline_hash, content_hash, storage_path, content").eq("org_id", link.org_id).eq("quote_id", link.quote_id).order("version", { ascending: false }).limit(1);
-  const doc = ((dr.data ?? []) as PortalDoc[])[0];
-  if (!doc || doc.id !== link.document_id || doc.content_hash !== link.document_hash || doc.revision !== link.revision || q.revision !== link.revision || q.baseline_hash !== link.baseline_hash || doc.baseline_hash !== link.baseline_hash) {
+  const dr = await db.from("newquip_quote_documents").select("id, org_id, quote_id, quote_ref, revision, baseline_hash, content_hash, storage_path, content").eq("org_id", link.org_id).eq("quote_id", link.quote_id).order("version", { ascending: false });
+  const docs = (dr.data ?? []) as PortalDoc[];
+  const doc = docs.find((d) => d.id === link.document_id && isCurrentDocument(docs, d.id));
+  if (!doc || doc.content_hash !== link.document_hash || doc.revision !== link.revision || q.revision !== link.revision || q.baseline_hash !== link.baseline_hash || doc.baseline_hash !== link.baseline_hash) {
     return { ok: false, reason: "SUPERSEDED", link };
   }
   const [rs, rv, ev] = await Promise.all([

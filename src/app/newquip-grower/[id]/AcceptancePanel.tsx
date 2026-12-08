@@ -57,7 +57,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
 
   const reload = useCallback(async () => {
     const b = await getQuoteDeliveryAction(quoteId);
-    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state }); } else setErr(b.error ?? "Could not load the customer responses.");
+    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state, evidenceNeeded: b.data.evidenceNeeded }); } else setErr(b.error ?? "Could not load the customer responses.");
   }, [quoteId, onGate]);
   useEffect(() => {
     let live = true;

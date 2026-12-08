@@ -516,6 +516,13 @@ export async function saveQuoteAction(input: QuoteDraftInput): Promise<QuoteActi
       quoteId = created.id;
     }
 
+    // A submit may have taken the quote since the header update: its lines must then stay as they are. (Not atomic with the replacement below; that needs a database function.)
+    if (input.quoteId) {
+      const { data: still, error: stErr } = await db.from("quotes").select("status").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
+      if (stErr) throw new Error(stErr.message);
+      if (still?.status !== "draft") return { ok: false, error: "This quote is being submitted to Cin7, so its lines were not changed. Check it before editing again." };
+    }
+
     // Replace-all lines: a draft editor sends the full current line set each save.
     const { error: delErr } = await db.from("quote_lines").delete().eq("quote_id", quoteId);
     if (delErr) throw new Error(delErr.message);
@@ -536,6 +543,15 @@ export interface SubmitQuoteResult {
   cin7SaleId: string;
   cin7QuoteNumber: string | null;
   warning?: string;
+}
+
+/** Every stored value the Cin7 payload is built from (ids and timestamps excluded), for "did it change since it was read?". */
+function sentContent(q: Record<string, unknown>, lines: ReadonlyArray<Record<string, unknown>>): string {
+  const pick = (row: Record<string, unknown>, keys: string[]) => keys.map((k) => row[k] ?? null);
+  return JSON.stringify([
+    pick(q, ["instance_id", "customer_name", "location", "tax_inclusive", "price_tier", "sales_rep", "notes", "overall_margin_pct", "margin_scope", "estimated_gp", "margin_revenue_ex_tax"]),
+    lines.map((l) => pick(l, ["line_type", "product_sku", "product_name", "quantity", "unit_price", "discount_pct"])),
+  ]);
 }
 
 /**
@@ -693,9 +709,10 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     }
 
     await setStatus("submitting");
-    // A save can slip in between the read above and 'submitting': never send to a customer or instance the quote no longer has.
-    const { data: now, error: nowErr } = await db.from("quotes").select("customer_name, instance_id").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
-    if (nowErr || now?.customer_name !== q.customer_name || now?.instance_id !== q.instance_id) {
+    // A save can slip in between the reads above and 'submitting': everything that goes to Cin7 must still be what the quote holds.
+    const { data: now, error: nowErr } = await db.from("quotes").select("*").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
+    const { data: nowLines, error: nowLinesErr } = await db.from("quote_lines").select("*").eq("quote_id", quoteId).order("line_number");
+    if (nowErr || nowLinesErr || !now || sentContent(now, nowLines ?? []) !== sentContent(q, lineRows ?? [])) {
       await releaseQuoteCreation(db, orgId, instanceId, quoteId);
       await setStatus("draft");
       return { ok: false, error: "The quote changed while submitting. Nothing was sent; submit again." };

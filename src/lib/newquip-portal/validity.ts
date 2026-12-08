@@ -17,3 +17,8 @@ export function effectiveValidUntil(doc: Dated, extensions: readonly ValidityExt
   return extensions.filter((x) => x.documentId === doc.id).reduce((a, x) => (x.until > a ? x.until : a), printed);
 }
 export const expiredOn = (validUntil: string | null, date: string): boolean => validUntil !== null && date > validUntil;
+
+/** The document a quotation stands on: the latest REAL one. A UAT test PDF issued later never supersedes it. With no real document, the latest. */
+export const currentDocumentOf = <T extends { content: { testOnly?: boolean } }>(newestFirst: readonly T[]): T | null => newestFirst.find((d) => d.content.testOnly !== true) ?? newestFirst[0] ?? null;
+/** May this issued document still be acted on? The latest one (a test document's own flow), or the current real one. */
+export const isCurrentDocument = <T extends { id: string; content: { testOnly?: boolean } }>(newestFirst: readonly T[], id: string): boolean => newestFirst[0]?.id === id || currentDocumentOf(newestFirst)?.id === id;

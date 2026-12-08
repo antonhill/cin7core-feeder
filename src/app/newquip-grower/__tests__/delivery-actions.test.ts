@@ -201,3 +201,12 @@ describe("commercial approval and validity extension actions", () => {
     expect(vi.mocked(logActivity).mock.calls.some((c) => c[1].action === "newquip.quote_validity_extended")).toBe(true);
   });
 });
+
+describe("the delivery view stands on the latest real document", () => {
+  it("ignores a later UAT test document", async () => {
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); const real = (await documents.issueQuoteDocumentAction("q1")).data!.documentId;
+    const row = db.rows("newquip_quote_documents")[0] as Record<string, unknown> & { content: object };
+    db.rows("newquip_quote_documents").push({ ...row, id: "test-doc", version: 2, content: { ...row.content, testOnly: true } });
+    expect((await delivery.getQuoteDeliveryAction("q1")).data!).toMatchObject({ latestDocumentId: real, evidenceNeeded: false });
+  });
+});

@@ -9,7 +9,7 @@ import "server-only";
 import { basisOfBaseline, customerDocumentRefusal } from "./commercial-readiness";
 import { applyDemoTerms, DEMO_TERMS } from "./demo-terms";
 import { pocDocumentMarked } from "./poc-presentation";
-import { effectiveValidUntil, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
+import { effectiveValidUntil, isCurrentDocument, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { sendEmail as resendSend, type SendEmailInput, type SendEmailResult } from "@/lib/email/resend";
 import { applyEmailPolicy, isRestricted, PREVIEW_BODY_BANNER, PREVIEW_SUBJECT_PREFIX, PRODUCTION_EMAIL_OFF, productionEmailBlocked, type EmailEnv } from "@/lib/approvals/email-policy";
@@ -151,7 +151,7 @@ export async function sendQuotationToCustomer(
   const docs = await listDocuments(db, orgId, quoteId);
   const doc = docs.find((d) => d.id === req.documentId);
   if (!doc) throw new Error("That document does not belong to this quotation.");
-  if (docs[0].id !== doc.id) throw new Error("A newer version of this quotation has been issued; send the latest one.");
+  if (!isCurrentDocument(docs, doc.id)) throw new Error("A newer version of this quotation has been issued; send the latest one.");
   if (doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("The quotation changed after this document was issued; issue it again before sending.");
   if (testDocumentBlockedHere(doc.content, env as Record<string, string | undefined>)) throw new Error("This is a UAT TEST document; it can be sent only from the UAT deployment.");
   const validUntil = await assertMayGoOut(db, orgId, q, doc, env);
@@ -250,7 +250,7 @@ export async function retryFailedSend(db: Db, orgId: string, sendId: string, dep
   const q = await loadQuote(db, orgId, row.quote_id);
   const docs = await listDocuments(db, orgId, row.quote_id);
   const doc = docs.find((d) => d.id === row.document_id);
-  if (!q || !doc || docs[0].id !== doc.id || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || q.state !== "MANAGER_APPROVED_FINAL") throw new Error("The quotation changed after this send; issue and send the current document instead.");
+  if (!q || !doc || !isCurrentDocument(docs, doc.id) || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || q.state !== "MANAGER_APPROVED_FINAL") throw new Error("The quotation changed after this send; issue and send the current document instead.");
   if (testDocumentBlockedHere(doc.content, env as Record<string, string | undefined>)) throw new Error("This is a UAT TEST document; it can be sent only from the UAT deployment.");
   const validUntil = await assertMayGoOut(db, orgId, q, doc, env);
   await assertRetryAllowedHere(db, orgId, row, env);   // before the claim: a refusal changes nothing

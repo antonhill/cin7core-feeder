@@ -91,7 +91,7 @@ import { navPresentation } from "@/newquip/quote/stage-nav-model";
 import { phaseOfStage, phaseViews } from "@/newquip/quote/phases";
 import { ReadOnlyPhase1 } from "./ReadOnlyPhase1";
 import { ManagerDecision, SupportingDetail } from "./ManagerDecision";
-import { HandoverOverview } from "./HandoverOverview";
+import { acceptanceTile, HandoverOverview } from "./HandoverOverview";
 import { EstimatorSection } from "./EstimatorSection";
 import { rand, randCents } from "./phase-ux-format";
 import { OPTIONAL_NAMES } from "./Stage23Panels";
@@ -334,7 +334,7 @@ export default function QuoteEditorPage() {
       if (!live) return;
       if (!r.ok) { setGateError(r.error ?? "The quotation's delivery status could not be loaded."); return; }
       setGateError(null);
-      if (r.data?.available) applyGate({ requires: r.data.requiresAcceptance, accepted: r.data.accepted, status: r.data.status, hasDocument: r.data.latestDocumentId != null, linkState: r.data.links.state });
+      if (r.data?.available) applyGate({ requires: r.data.requiresAcceptance, accepted: r.data.accepted, status: r.data.status, hasDocument: r.data.latestDocumentId != null, linkState: r.data.links.state, evidenceNeeded: r.data.evidenceNeeded });
       else noteGateSig("unavailable");
       setGateReady(true); // read (an unavailable feature before migration 0115 is a legitimate, settled answer)
     };
@@ -1627,7 +1627,7 @@ export default function QuoteEditorPage() {
         <HandoverOverview tiles={[
           { id: "approved", title: "Approved quotation", status: final ? "Approved" : "Not approved yet", detail: final && q.accepted_baseline ? `${q.quote_ref} rev ${q.revision} · ${randCents(q.accepted_baseline.contractCents)} ex VAT` : "Approval is the Manager's decision (Phase 3).", tone: final ? "ok" : "wait" },
           { id: "document", title: "Customer document", status: !final ? "Not available yet" : stage4.find((x) => x.id === "send")?.status === "complete" ? "Sent to the customer" : gate.hasDocument ? "PDF issued, not sent" : "Not issued", detail: !final ? "Issued after approval." : gate.hasDocument ? "Issued from the approved quotation." : "A Rep issues and sends it.", tone: !final ? "wait" : stage4.find((x) => x.id === "send")?.status === "complete" ? "ok" : "open" },
-          { id: "acceptance", title: "Customer acceptance", status: !final ? "Not available yet" : !gate.requires ? "Not required" : gate.accepted ? "Accepted" : gate.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "Verification pending" : "Awaiting the customer", detail: !final ? "Recorded against the issued quotation." : !gate.requires ? "Approved before acceptance was introduced." : gate.accepted ? "Verified acceptance recorded." : gate.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "The customer accepted. A Rep or Manager must verify it." : "Verify the customer's response when it arrives.", tone: !final ? "wait" : !gate.requires || gate.accepted ? "ok" : "open" },
+          acceptanceTile({ final, requires: gate.requires, accepted: gate.accepted, status: gate.status, evidenceNeeded: gate.evidenceNeeded }),
           { id: "handover", title: "Project handover", status: q.project_id ? "Project created" : final && (!gate.requires || gate.accepted) && handoverReadiness.filter((x) => x.id !== "manager").every((x) => x.met) ? "Ready to hand over" : "Not ready", detail: (q.project_id ? "Billing and fulfilment continue in the Project." : final && (!gate.requires || gate.accepted) ? "A Manager creates the Project." : "Needs approval and, where required, acceptance.") + " Nothing is sent to Cin7 from here.", tone: q.project_id ? "ok" : final && (!gate.requires || gate.accepted) ? "open" : "wait" },
         ]} />
       )}

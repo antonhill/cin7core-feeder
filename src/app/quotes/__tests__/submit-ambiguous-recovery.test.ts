@@ -24,22 +24,25 @@ let deleted: unknown[];
 let filters: unknown[][];
 /** Rows the draft update matched; the instance the quote moves to once the claim is taken. */
 let updated: unknown[]; let switchTo: string | null; let storedInstance: string;
+/** Changes made by a save once the claim is taken, or by a submit once the draft update has run. */
+let location: string; let quantity: number; let onClaim: (() => void) | null; let statusAfterUpdate: string | null;
 function db() {
   return {
-    rpc: async () => { if (switchTo) storedInstance = switchTo; return { data: [{ claimed: true, existing_status: "pending" }], error: null }; },
+    rpc: async () => { if (switchTo) storedInstance = switchTo; onClaim?.(); return { data: [{ claimed: true, existing_status: "pending" }], error: null }; },
     from: (t: string) => {
       const c: Record<string, unknown> = {};
-      for (const m of ["select", "order", "update", "in", "limit"]) c[m] = () => c;
+      for (const m of ["select", "order", "in", "limit"]) c[m] = () => c;
+      c.update = () => { if (statusAfterUpdate) quoteStatus = statusAfterUpdate; return c; };
       c.eq = (...a: unknown[]) => { filters.push(a); return c; };
       c.delete = () => { deletes++; filters = []; return c; };
-      c.maybeSingle = async () => ({ data: t === "quotes" ? { id: "q1", status: quoteStatus, customer_name: storedCustomer, location: "Main", instance_id: storedInstance, updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
-      c.then = (res: (v: unknown) => void) => res({ data: t === "quote_creation_claims" ? deleted : t === "quotes" ? updated : t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity: 1, unit_price: 1, discount_pct: 0 }] : [], error: null });
+      c.maybeSingle = async () => ({ data: t === "quotes" ? { id: "q1", status: quoteStatus, customer_name: storedCustomer, location, instance_id: storedInstance, updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
+      c.then = (res: (v: unknown) => void) => res({ data: t === "quote_creation_claims" ? deleted : t === "quotes" ? updated : t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity, unit_price: 1, discount_pct: 0 }] : [], error: null });
       return c;
     },
   } as unknown as ReturnType<typeof createServiceRoleClient>;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; quoteStatus = "failed"; storedCustomer = "Test Customer"; updated = [{ id: "q1" }]; switchTo = null; storedInstance = "i"; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; quoteStatus = "failed"; storedCustomer = "Test Customer"; updated = [{ id: "q1" }]; switchTo = null; storedInstance = "i"; location = "Main"; quantity = 1; onClaim = null; statusAfterUpdate = null; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(createServiceRoleClient).mockReturnValue(db());
   vi.mocked(findSaleByExternalId).mockResolvedValue(null);
   vi.mocked(createSaleQuote).mockResolvedValue({ saleId: "s2", quoteNumber: null, totals: { totalBeforeTax: 0, tax: 0, total: 0 } });
@@ -171,6 +174,21 @@ describe("a save racing a submit", () => {
     quoteStatus = "draft"; claimedAt = ago(3600_000); updated = [];
     const r = await saveQuoteAction({ quoteId: "q1", instanceId: "i", customerName: "Test Customer", lines: [] });
     expect(r.ok === false && r.error).toMatch(/no longer be edited/);
+    expect(deletes).toBe(0);
+  });
+});
+
+describe("nothing is sent that a concurrent save changed", () => {
+  it.each([["location", () => { location = "Other"; }], ["line", () => { quantity = 2; }]])("a changed %s after the claim sends nothing", async (_n, change) => {
+    quoteStatus = "draft"; claimStatus = null; claimedAt = ago(3600_000); onClaim = change;
+    const r = await submitQuoteAction("q1");
+    expect(r.ok === false && r.error).toMatch(/changed while submitting/);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("a save does not replace lines once the quote has left draft after its header update", async () => {
+    quoteStatus = "draft"; claimedAt = ago(3600_000); statusAfterUpdate = "submitting";
+    const r = await saveQuoteAction({ quoteId: "q1", instanceId: "i", customerName: "Test Customer", lines: [] });
+    expect(r.ok === false && r.error).toMatch(/lines were not changed/);
     expect(deletes).toBe(0);
   });
 });
