@@ -234,3 +234,20 @@ describe("duplicate prevention, resend and retry", () => {
     expect(res2.error.message).toMatch(/settled send/);
   });
 });
+
+describe("a document issued earlier with test values cannot go out", () => {
+  const taint = (w: Awaited<ReturnType<typeof world>>) => { (w.db.rows("newquip_quote_documents")[0] as unknown as { content: { company: { email: string } } }).content.company.email = "sales@example.com"; };
+  it("send and re-send are refused and nothing is emailed", async () => {
+    const w = await world(); const send = ok();
+    const first = await go(w, send);
+    taint(w);
+    await expect(go(w, send, { idempotencyKey: "key-0002-bbbb", resendOfId: first.send.id, resendReason: "customer lost it" })).rejects.toThrow(/not sent: the company email is a test address/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it("a retry of a failed send is refused", async () => {
+    const w = await world(); const r = await go(w, bad()); const good = ok();
+    taint(w);
+    await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PREVIEW, good)).rejects.toThrow(/test address/);
+    expect(good).not.toHaveBeenCalled();
+  });
+});

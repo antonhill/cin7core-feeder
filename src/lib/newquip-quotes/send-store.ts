@@ -6,6 +6,8 @@ import "server-only";
 //    SUPPRESSED, never redirected - and the subject is marked [PREVIEW];
 //  - one logical send per (document, idempotency key); a repeat click returns the same send. A second send of a document that was already accepted needs an audited re-send;
 //  - the provider result is recorded as ACCEPTED (provider accepted it - NOT proof of inbox delivery or customer receipt) or FAILED; only FAILED can be retried, once at a time.
+import { testValueIssueReason } from "./test-values-guard";
+import type { AcceptedBaseline } from "@/newquip/quote/baseline";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { sendEmail as resendSend, type SendEmailInput, type SendEmailResult } from "@/lib/email/resend";
 import { applyEmailPolicy, isRestricted, PREVIEW_BODY_BANNER, PREVIEW_SUBJECT_PREFIX, PRODUCTION_EMAIL_OFF, productionEmailBlocked, type EmailEnv } from "@/lib/approvals/email-policy";
@@ -149,6 +151,7 @@ export async function sendQuotationToCustomer(
   if (docs[0].id !== doc.id) throw new Error("A newer version of this quotation has been issued; send the latest one.");
   if (doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("The quotation changed after this document was issued; issue it again before sending.");
   if (testDocumentBlockedHere(doc.content, env as Record<string, string | undefined>)) throw new Error("This is a UAT TEST document; it can be sent only from the UAT deployment.");
+  assertNoTestValues(q.accepted_baseline, doc);
   if (message && messageLeaksInternal(message, q.accepted_baseline)) throw new Error("Your message appears to contain internal information (costs, margins, SKUs or internal notes). Remove it before sending.");
 
   if (productionEmailBlocked(env)) throw new Error(PRODUCTION_EMAIL_OFF);   // refused up front: nothing is recorded, issued or sent
@@ -216,6 +219,14 @@ async function assertRetryAllowedHere(db: Db, orgId: string, row: StoredSend, en
   if (approvedAlternatives.length && (row.alternative_reason ?? "").trim().length < 5) throw new Error("The alternative recipients on this send have no recorded reason. Send the quotation again with a reason.");
 }
 
+/** A REAL document issued before the issue guard (or before its values were marked) must not go out either. The profile checked is the one printed on the document. */
+function assertNoTestValues(baseline: AcceptedBaseline, doc: StoredDocument): void {
+  if (doc.content.testOnly === true) return; // the UAT test document is watermarked and bound to the UAT deployment
+  const c = doc.content;
+  const reason = testValueIssueReason(baseline, { ...c.company, validityDays: c.quote.validityDays, paymentTerms: c.paymentTerms, deliveryInstallationConditions: c.deliveryInstallationConditions, termsAndConditions: c.termsAndConditions, acceptanceInstructions: c.acceptanceInstructions });
+  if (reason) throw new Error(`The quotation was not sent: ${reason}.`);
+}
+
 /** Controlled retry of a FAILED send: the row is claimed FAILED -> QUEUED by compare-and-set, so concurrent retries emit at most one email. */
 export async function retryFailedSend(db: Db, orgId: string, sendId: string, deps: Pick<DocumentDeps, "storage">, env: EmailEnv, send: SendFn = defaultSend): Promise<StoredSend> {
   const found = await db.from("newquip_quote_sends").select("*").eq("org_id", orgId).eq("id", sendId).maybeSingle();
@@ -228,6 +239,7 @@ export async function retryFailedSend(db: Db, orgId: string, sendId: string, dep
   const doc = docs.find((d) => d.id === row.document_id);
   if (!q || !doc || docs[0].id !== doc.id || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || q.state !== "MANAGER_APPROVED_FINAL") throw new Error("The quotation changed after this send; issue and send the current document instead.");
   if (testDocumentBlockedHere(doc.content, env as Record<string, string | undefined>)) throw new Error("This is a UAT TEST document; it can be sent only from the UAT deployment.");
+  assertNoTestValues(q.accepted_baseline!, doc);
   await assertRetryAllowedHere(db, orgId, row, env);   // before the claim: a refusal changes nothing
   const claim = await db.from("newquip_quote_sends").update({ status: "QUEUED", last_error: null }).eq("org_id", orgId).eq("id", sendId).eq("status", "FAILED").select("*");
   if (claim.error) throw new Error(claim.error.message);

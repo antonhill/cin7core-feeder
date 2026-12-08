@@ -217,6 +217,15 @@ describe("an invalid supplier cost blocks Save, says it was NOT saved, and never
     expect(actions.applyEstimatorPricingAction).not.toHaveBeenCalled();
     expect((screen.getAllByLabelText(/ERT053 supplier cost/)[0] as HTMLInputElement).value).toBe("1.12345678");
   });
+  it("Clear supplier cost also drops that SKU's invalid freight factor", async () => {
+    await ready();
+    const freight = screen.getAllByLabelText(/PNQ082 freight factor/)[0] as HTMLInputElement;
+    fireEvent.change(freight, { target: { value: "1,2" } }); fireEvent.blur(freight, { target: { value: "1,2" } });
+    await screen.findByTestId("pricing-invalid-cost-block");
+    const row = screen.getAllByTestId("pricing-row").find((x) => x.getAttribute("data-sku") === "PNQ082")!;
+    fireEvent.click(within(row.nextElementSibling as HTMLElement).getByTestId("clear-cost"));
+    await waitFor(() => expect(screen.queryByTestId("pricing-invalid-cost-block")).toBeNull());
+  });
   it("Clear supplier cost drops that SKU's invalid state", async () => {
     await ready();
     typeCost("PNQ082", "6,5");

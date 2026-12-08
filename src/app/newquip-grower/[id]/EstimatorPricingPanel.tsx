@@ -106,7 +106,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
         const nextBase = structuredClone(storedNow); for (const c of m.conflicts) copyUnit(nextBase, b0, c.key); // a conflicting unit keeps its OLD base until the user resolves it
         baseRef.current = nextBase; setBase(nextBase);
         draftRef.current = m.merged; setDraft(m.merged);
-        setCostProblems((p) => { const n = { ...p }; for (const k of Object.keys(n)) if (!samePricingValue(b0.skus[k], nextBase.skus[k])) delete n[k]; return n; });
+        setCostProblems((p) => { const n = { ...p }; for (const k of Object.keys(n)) { const sku = k.split("#")[0]; if (!samePricingValue(b0.skus[sku], nextBase.skus[sku])) delete n[k]; } return n; });
         if (fresh.current != null) baseOff.current = false;
         bRef.current = fresh; setB(fresh);
         return true;
@@ -280,7 +280,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
           <tbody>
             {rowsToShow.map((r) => <Row key={`${r.sku}:${clears[r.sku] ?? 0}:${epoch}:${JSON.stringify(base.skus[r.sku] ?? null)}:${JSON.stringify(base.skuPriceOverrides[r.sku] ?? null)}`} costError={costProblems[r.sku] ?? null} freightError={costProblems[`${r.sku}#freight`] ?? null} onCostError={flagCost} r={r} edit={editInputs} input={draft.skus[r.sku]} baseInput={base.skus[r.sku]} override={draft.skuPriceOverrides[r.sku]} baseOverride={base.skuPriceOverrides[r.sku]} set={set}
               canPick={verifiable.has(r.sku) && b.state !== "MANAGER_APPROVED_FINAL"} picked={picked.includes(r.sku)} onPick={(on) => setPicked((p) => (on ? [...new Set([...p, r.sku])] : p.filter((x) => x !== r.sku)))}
-              onClear={() => { flagCost(r.sku, null); set((d) => { delete d.skus[r.sku]; }); setClears((c) => ({ ...c, [r.sku]: (c[r.sku] ?? 0) + 1 })); setPicked((p) => p.filter((x) => x !== r.sku)); }} />)}
+              onClear={() => { flagCost(r.sku, null); flagCost(`${r.sku}#freight`, null); set((d) => { delete d.skus[r.sku]; }); setClears((c) => ({ ...c, [r.sku]: (c[r.sku] ?? 0) + 1 })); setPicked((p) => p.filter((x) => x !== r.sku)); }} />)}
           </tbody>
         </table>
       </div>
