@@ -35,7 +35,7 @@ export function supabaseStorage(db: Db): DocumentStorage {
     async remove(path) { await bucket().remove([path]); },
   };
 }
-export const defaultDeps = (db: Db): DocumentDeps => ({ render: renderCustomerPdf, storage: supabaseStorage(db), today: () => new Date().toISOString().slice(0, 10) });
+export const defaultDeps = (db: Db): DocumentDeps => ({ render: renderCustomerPdf, storage: supabaseStorage(db), today: () => sastDate() });
 
 const missing = (m: string | undefined) => /does not exist|schema cache|could not find the table/i.test(m ?? "");
 export const sha256 = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -179,10 +179,10 @@ export async function issueQuotationDocument(
   const governance = await latestGovernance(db, orgId);
   if (!opts.uatTest) {
     // A new version would re-date the same sealed prices, so once the printed validity has passed the only way forward is the Manager's extension of the issued document.
-    const stale = !!last && last.content.testOnly !== true && last.revision === q.revision && last.baseline_hash === q.baseline_hash && expiredOn(last.content.quote.validUntil, sastDate());
-    if (stale) {
-      if (!expiredOn(effectiveValidUntil(last, governance.extensions), sastDate())) return { document: last, created: false };
-      throw new Error(`The quotation expired on ${effectiveValidUntil(last, governance.extensions)} and cannot be re-issued with a new date. A Manager can extend its validity.`);
+    const real = existing.find((d) => d.content.testOnly !== true); // a later UAT test document never hides an expired real one
+    if (real && real.revision === q.revision && real.baseline_hash === q.baseline_hash && expiredOn(real.content.quote.validUntil, sastDate())) {
+      if (!expiredOn(effectiveValidUntil(real, governance.extensions), sastDate())) return { document: real, created: false };
+      throw new Error(`The quotation expired on ${effectiveValidUntil(real, governance.extensions)} and cannot be re-issued with a new date. A Manager can extend its validity.`);
     }
     const printed = applyDemoTerms(prof.profile, orgId, q.quote_ref, marked);
     const reason = customerDocumentRefusal({ quoteId, basis: basisOfBaseline(q.accepted_baseline), profile: printed, approvals: governance.approvals, demonstration: printed !== prof.profile });

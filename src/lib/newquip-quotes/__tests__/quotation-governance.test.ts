@@ -8,7 +8,7 @@ import { GOLDEN_LIBRARY } from "@/newquip/grower/__tests__/golden-catalogue";
 import { buildAcceptedBaseline } from "@/newquip/quote/baseline";
 import { NEWQUIP_STANDARD_SCHEDULE } from "@/newquip/quote/billing-schedule";
 import { buildCustomerSnapshot, withChosenContact } from "../customer-snapshot";
-import { issueQuotationDocument, latestGovernance, latestProfile, saveProfile, type DocumentDeps } from "../document-store";
+import { defaultDeps, issueQuotationDocument, latestGovernance, latestProfile, saveProfile, type DocumentDeps } from "../document-store";
 import { approveReadiness, extendValidity, readinessFor } from "../governance";
 import { renderCustomerPdf } from "../customer-pdf";
 import { sendQuotationToCustomer } from "../send-store";
@@ -119,5 +119,30 @@ describe("quotation validity", () => {
       const p = reviewResponse(w.db as never, ORG, "q1", who, { responseId: "r1", decision: "VERIFIED", note: "" });
       if (ok) await expect(p).resolves.toBeTruthy(); else await expect(p).rejects.toThrow(/after the quotation expired/);
     }
+  });
+});
+
+describe("review findings", () => {
+  async function issued() { const w = await world(); await approveForTest(w.db, ORG, "q1"); const { document } = await issue(w); return { ...w, document }; }
+  const extend = (w: W) => extendValidity(w.db as never, ORG, "q1", who, { until: "2026-11-20", reason: "Customer asked for more time" });
+  it("a rejected acceptance does not block an extension; a pending one does", async () => {
+    const w = await issued();
+    w.db.rows("newquip_quote_responses").push({ id: "r1", org_id: ORG, quote_id: "q1", document_id: w.document.id, response: "ACCEPTED", origin: "CUSTOMER_LINK", created_at: "2026-10-02T08:00:00Z" });
+    at("2026-11-05T08:00:00Z");
+    await expect(extend(w)).rejects.toThrow(/accepted/);
+    w.db.rows("newquip_response_reviews").push({ id: "v1", org_id: ORG, quote_id: "q1", response_id: "r1", decision: "REJECTED" });
+    await expect(extend(w)).resolves.toMatchObject({ until: "2026-11-20" });
+  });
+  it("a UAT test document issued after an expired real one does not unlock a fresh real document", async () => {
+    const w = await issued(); at("2026-11-05T08:00:00Z");
+    await issue(w, { uatTest: true });
+    await expect(issue(w)).rejects.toThrow(/expired on 2026-10-31/);
+  });
+  it("the issue date is the Johannesburg date", async () => {
+    const w = await world(); await approveForTest(w.db, ORG, "q1");
+    at("2026-10-01T22:30:00Z");
+    const deps = { ...w.deps, today: defaultDeps(w.db as never).today };
+    const { document } = await issueQuotationDocument(w.db as never, ORG, "q1", who, NEWQUIP_STANDARD_SCHEDULE, deps);
+    expect(document.content.quote.issuedOn).toBe("2026-10-02");
   });
 });

@@ -9,6 +9,7 @@ import { evaluationContext } from "./context";
 import { appendGovernance, latestGovernance, latestProfile, listDocuments, printedProfile, type StoredDocument } from "./document-store";
 import { applyDemoTerms } from "./demo-terms";
 import { pocDocumentMarked } from "./poc-presentation";
+import { listResponses, listReviews, standingOf } from "./acceptance";
 import { basisOfBaseline, classifyReadiness, type ApprovalRecord, type ReadinessBasis, type ReadinessItem, type ReadinessKey } from "./commercial-readiness";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
@@ -66,8 +67,8 @@ export async function extendValidity(db: Db, orgId: string, quoteId: string, who
   if (q.state !== "MANAGER_APPROVED_FINAL") throw new Error("Only an approved, issued quotation has a validity date to extend.");
   const doc = (await listDocuments(db, orgId, quoteId))[0];
   if (!doc || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("Issue the quotation first: there is no current document to extend.");
-  const accepted = await db.from("newquip_quote_responses").select("*").eq("org_id", orgId).eq("quote_id", quoteId).eq("response", "ACCEPTED").limit(1);
-  if (!accepted.error && (accepted.data ?? []).length) throw new Error("The customer has already accepted (or an acceptance is awaiting verification); there is nothing to extend.");
+  const [responses, reviews] = await Promise.all([listResponses(db, orgId, quoteId), listReviews(db, orgId, quoteId)]);
+  if (responses.some((r) => r.response === "ACCEPTED" && standingOf(r, reviews) !== "REJECTED")) throw new Error("The customer has already accepted (or an acceptance is awaiting verification); there is nothing to extend.");
   const previousUntil = effectiveValidUntil(doc, (await latestGovernance(db, orgId)).extensions);
   if (!previousUntil) throw new Error("This document has no validity date.");
   const until = (input.until ?? "").trim(); const reason = (input.reason ?? "").trim(); const today = sastDate();

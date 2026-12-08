@@ -502,8 +502,10 @@ export async function saveQuoteAction(input: QuoteDraftInput): Promise<QuoteActi
         if (cErr) throw new Error(cErr.message);
         if (claims?.length) return { ok: false, error: "An earlier Cin7 attempt is unresolved. Submit without changing the customer or instance first." };
       }
-      const { error: upErr } = await db.from("quotes").update(header).eq("org_id", orgId).eq("id", quoteId).eq("status", "draft");
+      const { data: saved, error: upErr } = await db.from("quotes").update(header).eq("org_id", orgId).eq("id", quoteId).eq("status", "draft").select("id");
       if (upErr) throw new Error(upErr.message);
+      // A submit took the quote between the read and this write: its lines must not be replaced.
+      if (!saved?.length) return { ok: false, error: "This quote is being submitted to Cin7 and can no longer be edited. Nothing was saved." };
     } else {
       const { data: created, error: insErr } = await db
         .from("quotes")
@@ -691,9 +693,9 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     }
 
     await setStatus("submitting");
-    // A save can slip in between the read above and 'submitting': never send a customer the quote no longer has.
-    const { data: now, error: nowErr } = await db.from("quotes").select("customer_name").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
-    if (nowErr || now?.customer_name !== q.customer_name) {
+    // A save can slip in between the read above and 'submitting': never send to a customer or instance the quote no longer has.
+    const { data: now, error: nowErr } = await db.from("quotes").select("customer_name, instance_id").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
+    if (nowErr || now?.customer_name !== q.customer_name || now?.instance_id !== q.instance_id) {
       await releaseQuoteCreation(db, orgId, instanceId, quoteId);
       await setStatus("draft");
       return { ok: false, error: "The quote changed while submitting. Nothing was sent; submit again." };

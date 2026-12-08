@@ -195,6 +195,7 @@ describe("commercial approval and validity extension actions", () => {
     expect(before).toMatchObject({ expired: false, canExtend: true });
     const until = new Date(Date.parse(before.until) + 5 * 86_400_000).toISOString().slice(0, 10);
     as(["REP", "ESTIMATOR"]); expect((await governance.extendQuoteValidityAction("q1", { until, reason: "More time needed" })).error).toMatch(/Only a Manager/);
+    as(["MANAGER"], { admin: true, demo: true }); expect((await governance.extendQuoteValidityAction("q1", { until, reason: "More time needed" })).error).toMatch(/Only a Manager/);
     as(["REP", "MANAGER"], { admin: true }); expect((await governance.extendQuoteValidityAction("q1", { until, reason: "More time needed" })).data).toEqual({ until });
     expect((await delivery.getQuoteDeliveryAction("q1")).data!.validity).toMatchObject({ until, extensions: [expect.objectContaining({ until, reason: "More time needed" })] });
     expect(vi.mocked(logActivity).mock.calls.some((c) => c[1].action === "newquip.quote_validity_extended")).toBe(true);

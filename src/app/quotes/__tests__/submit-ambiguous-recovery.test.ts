@@ -22,22 +22,24 @@ let claimStatus: string | null;
 let deletes: number;
 let deleted: unknown[];
 let filters: unknown[][];
+/** Rows the draft update matched; the instance the quote moves to once the claim is taken. */
+let updated: unknown[]; let switchTo: string | null; let storedInstance: string;
 function db() {
   return {
-    rpc: async () => ({ data: [{ claimed: true, existing_status: "pending" }], error: null }),
+    rpc: async () => { if (switchTo) storedInstance = switchTo; return { data: [{ claimed: true, existing_status: "pending" }], error: null }; },
     from: (t: string) => {
       const c: Record<string, unknown> = {};
       for (const m of ["select", "order", "update", "in", "limit"]) c[m] = () => c;
       c.eq = (...a: unknown[]) => { filters.push(a); return c; };
       c.delete = () => { deletes++; filters = []; return c; };
-      c.maybeSingle = async () => ({ data: t === "quotes" ? { id: "q1", status: quoteStatus, customer_name: storedCustomer, location: "Main", instance_id: "i", updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
-      c.then = (res: (v: unknown) => void) => res({ data: t === "quote_creation_claims" ? deleted : t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity: 1, unit_price: 1, discount_pct: 0 }] : [], error: null });
+      c.maybeSingle = async () => ({ data: t === "quotes" ? { id: "q1", status: quoteStatus, customer_name: storedCustomer, location: "Main", instance_id: storedInstance, updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
+      c.then = (res: (v: unknown) => void) => res({ data: t === "quote_creation_claims" ? deleted : t === "quotes" ? updated : t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity: 1, unit_price: 1, discount_pct: 0 }] : [], error: null });
       return c;
     },
   } as unknown as ReturnType<typeof createServiceRoleClient>;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; quoteStatus = "failed"; storedCustomer = "Test Customer"; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; quoteStatus = "failed"; storedCustomer = "Test Customer"; updated = [{ id: "q1" }]; switchTo = null; storedInstance = "i"; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(createServiceRoleClient).mockReturnValue(db());
   vi.mocked(findSaleByExternalId).mockResolvedValue(null);
   vi.mocked(createSaleQuote).mockResolvedValue({ saleId: "s2", quoteNumber: null, totals: { totalBeforeTax: 0, tax: 0, total: 0 } });
@@ -155,5 +157,20 @@ describe("customer changed since the earlier attempt", () => {
     deleted = [{ status: "ambiguous" }];
     const r = await saveQuoteAction({ quoteId: "q1", lines: [], ...change });
     expect(r.ok === false && r.error).toMatch(/unresolved/);
+  });
+});
+
+describe("a save racing a submit", () => {
+  it("an instance switch between the read and 'submitting' sends nothing", async () => {
+    quoteStatus = "draft"; claimStatus = null; claimedAt = ago(3600_000); switchTo = "j";
+    const r = await submitQuoteAction("q1");
+    expect(r.ok === false && r.error).toMatch(/changed while submitting/);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("a draft save that matches no row fails before the lines are touched", async () => {
+    quoteStatus = "draft"; claimedAt = ago(3600_000); updated = [];
+    const r = await saveQuoteAction({ quoteId: "q1", instanceId: "i", customerName: "Test Customer", lines: [] });
+    expect(r.ok === false && r.error).toMatch(/no longer be edited/);
+    expect(deletes).toBe(0);
   });
 });
