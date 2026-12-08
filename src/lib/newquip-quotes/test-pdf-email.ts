@@ -6,7 +6,7 @@
 // Nothing here issues or sends a quotation, or creates an acceptance, Project, Sales Order, Claim or Cin7 record.
 import type { SendEmailInput } from "@/lib/email/resend";
 import { buildNotification } from "@/lib/approvals/messages";
-import { isAllowlisted } from "@/lib/approvals/email-policy";
+import { applyEmailPolicy, isAllowlisted } from "@/lib/approvals/email-policy";
 import type { ApprovalRequestRow } from "@/lib/approvals/types";
 
 export type TestEmailEnv = Readonly<Record<string, string | undefined>>;
@@ -41,4 +41,12 @@ export function buildTestPdfEmail(i: { to: string; request: ApprovalRequestRow; 
   ].join("\n");
   const html = `<p><strong>${UAT_BANNER}</strong></p><pre style="font-family:inherit;white-space:pre-wrap">${esc(n.body)}</pre><p>Attached: the TEST-ONLY PDF for ${esc(i.request.doc_ref)} (revision ${esc(i.request.revision)}), watermarked &ldquo;TEST ONLY &ndash; NOT FOR CUSTOMER ISSUE&rdquo;, using placeholder company details.</p><p>The quotation has not been issued or sent to a customer. Decisions are made only after signing in at the links above.</p>`;
   return { to: [i.to.trim()], subject: testPdfSubject(i.request.doc_ref), text, html, attachments: [{ filename: `TEST-ONLY-${i.request.doc_ref}-r${i.request.revision}.pdf`, content: Buffer.from(i.bytes) }] };
+}
+
+/** The shared outbound policy applied to this email like every other NewQuip send: one recipient, refused (never redirected) when the policy suppresses it. */
+export function underEmailPolicy(env: TestEmailEnv, mail: SendEmailInput): SendEmailInput {
+  if (mail.to.length !== 1 || mail.cc?.length) throw new Error("The test PDF goes to exactly one recipient; nothing was sent.");
+  const decision = applyEmailPolicy(env, { to: mail.to[0], subject: mail.subject, text: mail.text });
+  if (decision.action === "SUPPRESS") throw new Error(decision.reason);
+  return { ...mail, subject: decision.subject, text: decision.text };
 }
