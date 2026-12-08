@@ -54,7 +54,7 @@ describe("commercial readiness classification", () => {
     expect(statusOf(i).freight).toBe("test");
   });
   it("refusal names the items and what a Manager must do; null when all approved; demonstration wording needs no approval", () => {
-    expect(customerDocumentRefusal(input())).toMatch(/Freight.*Delivery.*Company details.*Manager.*Commercial readiness.*Approve/s);
+    expect(customerDocumentRefusal(input())).toMatch(/Freight.*Delivery.*Company details.*Manager.*Commercial readiness.*Approve/);
     expect(customerDocumentRefusal(input({ approvals: approveAll(input()) }))).toBeNull();
     expect(customerDocumentRefusal(input({ demonstration: true }))).toBeNull();
     expect(customerDocumentRefusal(input({ demonstration: true, basis: basis({ freight: { factorMicro: 1, source: "TEST-ONLY" } }) }))).toMatch(/freight/);

@@ -29,6 +29,8 @@ vi.mock("@/lib/newquip-quotes/document-store", async (orig) => {
 });
 import * as documents from "../document-actions";
 import * as delivery from "../delivery-actions";
+import * as governance from "../governance-actions";
+import { logActivity } from "@/lib/activity-log";
 import * as customer from "../customer-actions";
 import { GET as download } from "@/app/api/newquip-quote-documents/[id]/route";
 import { approveForTest } from "@/lib/newquip-quotes/__tests__/approve-for-test";
@@ -166,5 +168,35 @@ describe("the selected Cin7 contact is the recipient", () => {
     // no contact change once approved
     expect((await customer.chooseQuoteContactAction("q1", { source: "CIN7_CONTACT", contactIndex: 0 })).error).toMatch(/immutable/);
     expect((await delivery.getQuoteDeliveryAction("q1")).data!.defaultTo).toBe("anton@sparkconsulting.co.za");
+  });
+});
+
+describe("commercial approval and validity extension actions", () => {
+  const shown = async () => (await governance.getCommercialReadinessAction("q1")).data!.rows.filter((r) => r.status === "provisional").map((r) => ({ key: r.key, values: r.values }));
+  it("an Estimator sees the panel; only a Manager signed in as themselves approves; the approval is recorded and audited", async () => {
+    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE);
+    expect((await documents.getQuoteDocumentsAction("q1")).data!).toMatchObject({ canIssue: false, blockers: [expect.stringMatching(/not commercially approved/)] });
+    const items = await shown();
+    as(["REP"]); expect((await governance.getCommercialReadinessAction("q1")).error).toMatch(/Estimator or Manager/);
+    as(["ESTIMATOR"]);
+    expect((await governance.getCommercialReadinessAction("q1")).data!.canApprove).toBe(false);
+    expect((await governance.approveCommercialReadinessAction("q1", items)).error).toMatch(/Only a Manager/);
+    as(["MANAGER"], { admin: true, demo: true }); expect((await governance.approveCommercialReadinessAction("q1", items)).error).toMatch(/Only a Manager/);
+    as(["REP", "MANAGER"], { admin: true, email: "mgr@x.co" });
+    const r = await governance.approveCommercialReadinessAction("q1", items);
+    expect(r.data!.rows.find((x) => x.key === "company")).toMatchObject({ status: "approved", approvedBy: "mgr@x.co" });
+    expect(vi.mocked(logActivity).mock.calls.some((c) => c[1].action === "newquip.commercial_values_approved" && c[1].orgId === "org-a")).toBe(true);
+    expect((await documents.getQuoteDocumentsAction("q1")).data!.canIssue).toBe(true);
+    expect((await governance.approveCommercialReadinessAction("another-orgs-quote", items)).error).toMatch(/not found/i);
+  });
+  it("extension: Manager only, shown on the delivery view and audited", async () => {
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); await documents.issueQuoteDocumentAction("q1");
+    const before = (await delivery.getQuoteDeliveryAction("q1")).data!.validity!;
+    expect(before).toMatchObject({ expired: false, canExtend: true });
+    const until = new Date(Date.parse(before.until) + 5 * 86_400_000).toISOString().slice(0, 10);
+    as(["REP", "ESTIMATOR"]); expect((await governance.extendQuoteValidityAction("q1", { until, reason: "More time needed" })).error).toMatch(/Only a Manager/);
+    as(["REP", "MANAGER"], { admin: true }); expect((await governance.extendQuoteValidityAction("q1", { until, reason: "More time needed" })).data).toEqual({ until });
+    expect((await delivery.getQuoteDeliveryAction("q1")).data!.validity).toMatchObject({ until, extensions: [expect.objectContaining({ until, reason: "More time needed" })] });
+    expect(vi.mocked(logActivity).mock.calls.some((c) => c[1].action === "newquip.quote_validity_extended")).toBe(true);
   });
 });

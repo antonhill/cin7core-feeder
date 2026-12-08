@@ -5,7 +5,10 @@ import { testPdfEmailEnabled } from "@/lib/newquip-quotes/test-pdf-email";
 // authorises, writes, or reaches Cin7.
 import type { Actor, Db } from "./actor";
 import { loadQuote } from "@/lib/newquip-quotes/quote-store";
-import { documentsAvailable, latestProfile, listDocuments } from "@/lib/newquip-quotes/document-store";
+import { documentsAvailable, latestGovernance, latestProfile, listDocuments } from "@/lib/newquip-quotes/document-store";
+import { readinessFor } from "@/lib/newquip-quotes/governance";
+import { readinessRefusal } from "@/lib/newquip-quotes/commercial-readiness";
+import { effectiveValidUntil, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import { latestSnapshot } from "@/lib/newquip-quotes/customer-store";
 import { snapshotIssues } from "@/lib/newquip-quotes/customer-snapshot";
 import { describeProfileProblems, profileProblems } from "@/lib/newquip-quotes/company-profile";
@@ -38,7 +41,12 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
   const liveLink = mineLinks.find((l) => !l.revoked_at && new Date(l.expires_at).getTime() > Date.now());
   const linkState = liveLink ? "ACTIVE" as const : mineLinks.length === 0 ? "NONE" as const : mineLinks.every((l) => l.revoked_at) ? "REVOKED" as const : "EXPIRED" as const;
   const current = !!latest && latest.revision === q.revision && latest.baseline_hash === q.baseline_hash && q.state === "MANAGER_APPROVED_FINAL";
+  const extensions = latest ? (await latestGovernance(db, a.orgId)).extensions : [];
+  const until = latest ? effectiveValidUntil(latest, extensions) : null;
+  const expired = expiredOn(until, sastDate());
+  const validity = latest && until ? { until, expired, canExtend: current && a.roles.has("manager") && status !== "CUSTOMER_ACCEPTED", extensions: extensions.filter((x) => x.documentId === latest.id).map((x) => ({ until: x.until, reason: x.reason, by: x.by, at: x.at })) } : null;
   return {
+    validity,
     available: true, status, statusLabel: COMMERCIAL_STATUS_LABEL[status], requiresAcceptance: requiresAcceptance(q), accepted: status === "CUSTOMER_ACCEPTED",
     latestDocumentId: latest?.id ?? null, defaultTo: latest?.content.customer.contactEmail ?? null,
     sends: sends.map((s) => ({ id: s.id, documentId: s.document_id, status: s.status, to: s.to_emails, cc: s.cc_emails, suppressed: s.suppressed_emails, alternatives: s.alternative_recipients ?? [], alternativeReason: s.alternative_reason, subject: s.subject, sentBy: s.sent_by_email, at: s.attempted_at ?? s.created_at, providerMessageId: s.provider_message_id, error: s.last_error, resendOf: s.resend_of, resendReason: s.resend_reason })),
@@ -54,7 +62,7 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
     portal, deliveryContact: latest ? { name: latest.content.customer.contactName, email: latest.content.customer.contactEmail } : null,
     responseContacts: (docSnap?.snapshot.contacts ?? []).map((c, index) => ({ index, name: fieldValue(c.name) ?? "", email: fieldValue(c.email) })).filter((c) => c.name),
     canReview: current && canRecordRole(a), links: { state: linkState, expiresOn: liveLink?.expires_at.slice(0, 10) ?? null },
-    canSend: current && a.roles.has("rep") && status !== "CUSTOMER_ACCEPTED", canRecord: current && canRecordRole(a),
+    canSend: current && a.roles.has("rep") && status !== "CUSTOMER_ACCEPTED" && !expired, canRecord: current && canRecordRole(a),
     contactEmails: [...new Set([...(snap?.snapshot.contacts ?? []).map((c) => (c.email.state === "present" ? c.email.value : "")), snap?.snapshot.chosenContact?.email ?? ""].filter(Boolean))],
     policy,
   };
@@ -76,6 +84,16 @@ export async function documentsViewOf(db: Db, a: Actor, quoteId: string): Promis
     const prof = (await latestProfile(db, a.orgId))?.profile;
     const problems = profileProblems(prof);
     if (problems.length) { profileBlocked = true; blockers.push(`The company details cannot be used on a customer document: ${describeProfileProblems(problems).join("; ")}.`); }
+    if (!problems.length) {
+      const view = await readinessFor(db, a.orgId, quoteId, process.env);
+      const refusal = view.demonstration ? null : readinessRefusal(view.items);
+      if (refusal) blockers.push(`The quotation is ${refusal}`);
+    }
+    const latestDoc = docs[0];
+    if (latestDoc && latestDoc.content.testOnly !== true && latestDoc.revision === q.revision && latestDoc.baseline_hash === q.baseline_hash) {
+      const until = effectiveValidUntil(latestDoc, (await latestGovernance(db, a.orgId)).extensions);
+      if (expiredOn(until, sastDate())) blockers.push(`The quotation expired on ${until}. A Manager can extend its validity.`);
+    }
     // The TEST-ONLY preview needs only a complete, buildable profile (placeholder wording is tolerated); it never issues, stores or sends anything.
     previewAvailable = profileBlocked && s != null && snapshotIssues(s.snapshot).length === 0 && profileProblems(prof, { lenient: true }).length === 0;
   }

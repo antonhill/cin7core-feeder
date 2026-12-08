@@ -45,7 +45,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe("commercial approval on the document paths", () => {
   it("an unapproved real document is refused with what a Manager must do; a testOnly document is not", async () => {
     const w = await world();
-    await expect(issue(w)).rejects.toThrow(/not commercially approved.*Company details.*Manager/s);
+    await expect(issue(w)).rejects.toThrow(/not commercially approved.*Company details.*Manager/);
     expect((await issue(w, { uatTest: true })).document.content.testOnly).toBe(true);
   });
   it("approval is recorded with who, when and what; changing a value blocks again", async () => {
@@ -80,7 +80,7 @@ describe("quotation validity", () => {
     at("2026-10-31T21:59:00Z"); expect((await send(w, w.document.id)).send.status).toBe("ACCEPTED");
     at("2026-10-31T22:00:00Z");
     const fn = vi.fn(async () => ({ ok: true, messageId: "x" }));
-    await expect(send(w, w.document.id, fn)).rejects.toThrow(/expired on 2026-10-31.*Manager/s);
+    await expect(send(w, w.document.id, fn)).rejects.toThrow(/expired on 2026-10-31.*Manager/);
     expect(fn).not.toHaveBeenCalled();
   });
   it("an acceptance dated after expiry is refused; one dated before expiry may still be recorded", async () => {

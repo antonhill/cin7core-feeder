@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { formatSast } from "@/lib/approvals/time";
 import { refreshApprovedBillingAddressAction } from "../customer-actions";
+import { extendQuoteValidityAction } from "../governance-actions";
 import { getQuoteDocumentsAction, issueQuoteDocumentAction, sendTestPdfToRepAction, sendTestQuotationToCustomerAction, type QuoteDocumentsView } from "../document-actions";
 import { seedFresh, type BundleSeed } from "./bundle-seed";
 import { getQuoteDeliveryAction, retryQuoteSendAction, sendQuoteToCustomerAction, type DeliveryView } from "../delivery-actions";
@@ -46,6 +47,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
   const [busy, setBusy] = useState<string | null>(null); // UX-007: the operation in flight, by its label (null when idle)
   const inFlight = useRef(false);
   const [choice, setChoice] = useState<ScheduleChoice | undefined>(undefined);
+  const [extension, setExtension] = useState({ until: "", reason: "" });
   const [to, setTo] = useState(init?.d.defaultTo ?? ""); const [cc, setCc] = useState(""); const [message, setMessage] = useState(""); const [reviewed, setReviewed] = useState(false);
   const [key, setKey] = useState(newKey); const [altReason, setAltReason] = useState(""); const [resendOf, setResendOf] = useState<string | null>(null); const [resendReason, setResendReason] = useState("");
 
@@ -151,6 +153,19 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
 
       <Sec steps={steps} id="send" number={2} title="Send to customer">
       <h3 className="mt-5 text-sm font-semibold text-slate-800">Send to the customer</h3>
+      {d.validity && (
+        <div className="mt-2 space-y-1 text-sm" data-testid="quote-validity">
+          <p>Valid until {d.validity.until} {d.validity.expired && <Status tone="danger">Expired</Status>}</p>
+          {d.validity.extensions.map((x) => <p key={x.at} className="text-xs text-slate-600">Extended to {x.until} by {x.by}, {formatSast(x.at)}: {x.reason}</p>)}
+          {d.validity.canExtend && (
+            <div className="flex flex-wrap items-end gap-2">
+              <input type="date" aria-label="New valid-until date" className={inputCls} value={extension.until} onChange={(e) => setExtension({ ...extension, until: e.target.value })} />
+              <input aria-label="Reason for the extension" placeholder="Reason" className={`${inputCls} w-72`} value={extension.reason} onChange={(e) => setExtension({ ...extension, reason: e.target.value })} />
+              <Button type="button" variant="secondary" disabled={busy !== null || !extension.until || extension.reason.trim().length < 5} onClick={() => void run(() => extendQuoteValidityAction(quoteId, extension), "Validity extended.", "Extending validity…")}>Extend validity</Button>
+            </div>
+          )}
+        </div>
+      )}
       {d.policy.restricted && <Alert tone="info">Preview environment: only {d.policy.allowlist.join(", ")} will be emailed. Any other address is recorded as not sent, never redirected. Subjects are marked [PREVIEW].</Alert>}
       {!d.policy.emailConfigured && <Alert tone="warning">Email is not configured in this environment.</Alert>}
       {d.policy.productionEmailOff && <Alert tone="warning">Production email is switched off: nothing can be sent to customers from here yet.</Alert>}
@@ -176,7 +191,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
           }, "Sent: the email provider accepted it (this is not proof of inbox delivery). See the history below.", OP.sendCustomerEmail, "We could not confirm whether the email was sent. Check the send history below before sending again: it may already have gone.")}>{resendOf ? "Send again" : "Send quotation to customer"}</Button>
           <DisabledReason id="send-customer-why">{sendWhy}</DisabledReason>
         </div>
-      ) : <p className="mt-2 text-sm text-slate-600">{d.status === "CUSTOMER_ACCEPTED" ? "The customer has accepted; nothing further to send." : "Issue the quotation PDF first. Only a Rep can send it."}</p>}
+      ) : <p className="mt-2 text-sm text-slate-600">{d.status === "CUSTOMER_ACCEPTED" ? "The customer has accepted; nothing further to send." : d.validity?.expired ? "Expired: it cannot be sent until a Manager extends it." : "Issue the quotation PDF first. Only a Rep can send it."}</p>}
       {d.sends.length > 0 && (
         <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm" data-testid="send-history">
           {d.sends.map((s) => (
