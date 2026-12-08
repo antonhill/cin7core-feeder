@@ -13,7 +13,7 @@ export function deriveAcceptanceBanner(stage5: StageView, commercial: string | n
     case "COMPLETE": return { headline: "Accepted", tone: "success", body: stage5.summary, next: null };
     case "RETURNED": return { headline: `Returned: ${commercial === "CUSTOMER_DECLINED" ? "declined" : commercial === "CHANGES_REQUESTED" ? "changes requested" : "acceptance rejected"}`, tone: "danger", body: stage5.summary, next: stage5.next };
     case "AWAITING_ACTION": return commercial === "ACCEPTANCE_PENDING_VERIFICATION"
-      ? { headline: "Pending verification", tone: "warning", body: stage5.summary, next: stage5.next }
+      ? { headline: stage5.next?.includes("attach the evidence") ? "Evidence needed" : "Pending verification", tone: "warning", body: stage5.summary, next: stage5.next }
       : { headline: "Awaiting customer response", tone: "info", body: stage5.summary, next: stage5.next };
     default: return { headline: "Awaiting the quotation to be sent", tone: "info", body: stage5.summary, next: "Issue and send the quotation in Stage 4." };
   }

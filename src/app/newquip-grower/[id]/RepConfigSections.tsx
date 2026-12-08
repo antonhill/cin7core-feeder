@@ -49,14 +49,14 @@ export function LineDecisionsTable({ draft, ev, edit, roles, editable, mode, qua
   const rep = mode === "rep";
   return (
     <div className="mt-4 max-w-full overflow-x-auto">
-      <table className={`w-full text-left text-sm ${rep ? "min-w-[760px]" : "min-w-[1080px]"}`} aria-label={rep ? "Quantities per room" : "Line decisions"}>
-        <thead>
+      <table className={`w-full text-left text-sm max-sm:block ${rep ? "sm:min-w-[760px]" : "sm:min-w-[1080px]"}`} aria-label={rep ? "Quantities per room" : "Line decisions"}>
+        <thead className="max-sm:sr-only">
           <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600">
-            <th className="py-2 pr-3">Item</th><th className="py-2 pr-3">Basis</th><th className="py-2 pr-3">Quantity per room</th><th className="py-2 pr-3 text-right">Project qty</th>
-            <th className="py-2 pr-3">Product</th>{!rep && <th className="py-2 pr-3 text-right">Line total (ex VAT)</th>}<th className="py-2">Status</th>
+            <th scope="col" className="py-2 pr-3">Item</th><th scope="col" className="py-2 pr-3">Basis</th><th scope="col" className="py-2 pr-3">Quantity per room</th><th scope="col" className="py-2 pr-3 text-right">Project qty</th>
+            <th scope="col" className="py-2 pr-3">Product</th>{!rep && <th scope="col" className="py-2 pr-3 text-right">Line total (ex VAT)</th>}<th scope="col" className="py-2">Status</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-sm:block">
           {ev.calc.lines.map((l) => {
             const rule = ruleFor(rules, l.itemKey);
             const b = bridgeByKey.get(l.itemKey);
@@ -66,13 +66,13 @@ export function LineDecisionsTable({ draft, ev, edit, roles, editable, mode, qua
             const mapControl = mappingControlFor(l.itemKey, l.basis, roles, editable);
             const estimatorOwned = !!b && !b.sku && ESTIMATOR_LINE_STATUSES.has(b.status);
             return (
-              <tr key={l.itemKey} className={`border-b border-slate-100 align-top ${l.exclusionReason ? "bg-amber-50" : optionalOff ? "bg-slate-50" : ""}`}>
-                <td className="py-3 pr-3"><div className="font-medium text-slate-900">{l.label}</div><div className="font-mono text-xs text-slate-600">{l.ruleId}</div>
+              <tr key={l.itemKey} className={`border-b border-slate-100 align-top max-sm:block max-sm:py-2 ${l.exclusionReason ? "bg-amber-50" : optionalOff ? "bg-slate-50" : ""}`}>
+                <td className="py-3 pr-3 max-sm:block max-sm:py-1"><div className="font-medium text-slate-900">{l.label}</div><div className="font-mono text-xs text-slate-600">{l.ruleId}</div>
                   {l.exclusionReason && <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-amber-900"><Status tone="warning">Excluded</Status>{l.exclusionReason}</div>}
                   {optionalOff && <div className="mt-1"><Status tone="neutral">Not selected</Status></div>}</td>
-                <td className="py-3 pr-3"><Status tone={l.overrideState === "manual_override" ? "warning" : KIND_TONE[kind]}>{l.overrideState === "manual_override" ? "OVERRIDE" : rep ? repKindLabel(kind, optionalOff) : VALUE_KIND_LABEL[kind]}</Status>
+                <td data-label="Basis" className="py-3 pr-3 max-sm:block max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-slate-600 max-sm:before:content-[attr(data-label)] max-sm:py-1"><Status tone={l.overrideState === "manual_override" ? "warning" : KIND_TONE[kind]}>{l.overrideState === "manual_override" ? "OVERRIDE" : rep ? repKindLabel(kind, optionalOff) : VALUE_KIND_LABEL[kind]}</Status>
                   <div className="mt-1 text-xs text-slate-600">{rep ? repTreatment(rule.treatment) : rule.treatment.replace(/_/g, " ")}</div></td>
-                <td className="py-3 pr-3 min-w-[230px]">
+                <td data-label="Quantity per room" className="py-3 pr-3 sm:min-w-[230px] max-sm:block max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-slate-600 max-sm:before:content-[attr(data-label)] max-sm:py-1">
                   {rule.estimatorEntry && l.basis !== "not_selected" && (
                     quantitiesEditable ? <NumField label="" ariaLabel={`Quantity per room for ${l.label}`} value={cfg.estimatorQuantities?.[k] ?? null} onChange={(v) => edit((d) => { d.config.estimatorQuantities = { ...d.config.estimatorQuantities }; if (v == null) delete d.config.estimatorQuantities[k]; else d.config.estimatorQuantities[k] = v; })}
                       hint={l.itemKey === "feeder" ? `Capacity ${CCM_FEEDER_CAPACITY_PIGS} pigs/feeder · ${cfg.pigsPerRoom} pigs/room. You confirm the number.` : l.itemKey === "cup_drinker" ? `Suggested ${l.suggestedQuantityPerRoom ?? "—"} (${cfg.pigsPerRoom} ÷ ${PIGS_PER_DRINKER}, unrounded). You confirm the number.` : l.itemKey === "flex_auger" ? "Number of M75 systems per room (client preference)" : "Enter the quantity"} />
@@ -91,8 +91,8 @@ export function LineDecisionsTable({ draft, ev, edit, roles, editable, mode, qua
                   )}
                   {l.basis === "not_selected" && !l.exclusionReason && <span className="text-xs text-slate-700">Optional equipment is not included. Choose “Included” above to add it.</span>}
                 </td>
-                <td className="py-3 pr-3 text-right tabular-nums">{l.projectQuantity ?? "—"}</td>
-                <td className="py-3 pr-3 text-xs text-slate-700">{rep ? (
+                <td data-label="Project qty" className="py-3 pr-3 text-right tabular-nums max-sm:block max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-slate-600 max-sm:before:content-[attr(data-label)] max-sm:py-1 max-sm:text-left">{l.projectQuantity ?? "—"}</td>
+                <td data-label="Product" className="py-3 pr-3 text-xs text-slate-700 max-sm:block max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-slate-600 max-sm:before:content-[attr(data-label)] max-sm:py-1">{rep ? (
                   b?.sku ? (b.mappingSource === "catalogue_default" ? <span data-testid={`catalogue-default-${l.itemKey}`}>{b.sku} <span className="text-slate-600">· standard product, selected automatically</span></span> : b.sku) : estimatorOwned ? <span className="text-amber-800" data-testid={`owner-row-${l.itemKey}`}>Estimator product choice needed: {l.label}</span> : b?.pricedBy === "penning_rate" ? "Pig-size / running-metre basis" : b?.pricedBy === "estimator_input" ? "Priced from your system price" : b?.pricedBy === "estimator_resolution" ? "Estimator-resolved" : "—"
                 ) : mapControl === "chooser" ? (
                   <div className="min-w-[280px]" data-testid={`mapping-chooser-${l.itemKey}`}>
@@ -106,8 +106,8 @@ export function LineDecisionsTable({ draft, ev, edit, roles, editable, mode, qua
                       onChange={(sku) => edit((d) => { if (sku) d.estimator.confirmedMappings[l.itemKey] = sku; else delete d.estimator.confirmedMappings[l.itemKey]; })} />
                   </div>
                 ) : mapControl === "waiting_for_estimator" && !b?.sku ? <span className="text-amber-800">Awaiting an Estimator to choose the Cin7 product.</span> : b?.sku ?? (b?.pricedBy === "penning_rate" ? "Pig-size / running-metre basis" : b?.pricedBy === "estimator_input" ? "Estimator-priced system" : b?.pricedBy === "estimator_resolution" ? "Estimator-resolved" : "—")}</td>
-                {!rep && <td className="whitespace-nowrap py-3 pr-3 text-right tabular-nums">{b?.revenueExTax != null ? fmtZar(b.revenueExTax) : "—"}</td>}
-                <td className="py-3 text-xs">{b ? (b.status === "priced" ? <span className="text-emerald-800"><span aria-hidden>✓ </span>Priced</span> : b.status === "not_selected" ? "" : <span className="text-amber-800">{rep ? neutralReason(b.reason).replace(/^Estimator input required — /, "Quantity needed: ") : neutralReason(b.reason)}</span>) : ""}</td>
+                {!rep && <td data-label="Line total (ex VAT)" className="whitespace-nowrap py-3 pr-3 text-right tabular-nums max-sm:block max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-slate-600 max-sm:before:content-[attr(data-label)] max-sm:py-1 max-sm:text-left">{b?.revenueExTax != null ? fmtZar(b.revenueExTax) : "—"}</td>}
+                <td className="py-3 text-xs max-sm:block max-sm:py-1">{b ? (b.status === "priced" ? <span className="text-emerald-800"><span aria-hidden>✓ </span>Priced</span> : b.status === "not_selected" ? "" : <span className="text-amber-800">{rep ? neutralReason(b.reason).replace(/^Estimator input required — /, "Quantity needed: ") : neutralReason(b.reason)}</span>) : ""}</td>
               </tr>
             );
           })}
@@ -141,7 +141,7 @@ export function ExclusionsSection({ draft, ev, edit }: { draft: QuoteDraft; ev: 
   const rules = ruleTableFor(draft);
   return (
     <>
-      <p className="mt-2 text-xs text-slate-600">Everything in the template is required by default. Exclude a section only at the customer&apos;s request, with a reason that stays visible and is frozen in the baseline.</p>
+      <p className="mt-2 text-xs text-slate-600">Exclude only at the customer&apos;s request. The reason is frozen in the baseline.</p>
       <ul className="mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {ev.calc.lines.filter((l) => !ruleFor(rules, l.itemKey).optionalKey).map((l) => {
           const k = l.itemKey as GrowerItemKey;

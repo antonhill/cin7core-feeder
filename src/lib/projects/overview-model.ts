@@ -106,7 +106,7 @@ export interface PhysicalOverview {
   totals: { orderedUnits: number | null; shippedUnits: number | null; remainingUnits: number | null; skuCount: number; unknownRowCount: number; shortSkuCount: number } | null;
   /** One entry per SKU across ALL scopes: needs are summed and compared once with the single account-wide stock figure. */
   shortages: Array<{ sections: string[]; sku: string; name: string; remaining: number; availableAccountWide: number; shortfall: number }>;
-  /** Deliveries recorded in the Toolbox delivery register; null = could not be read. */
+  /** Deliveries recorded in the delivery register; null = could not be read. */
   deliveries: DeliverySummaryInput | null;
   notes: string[];
 }
@@ -145,10 +145,10 @@ export interface ProjectOverview {
   exceptions: ExceptionItem[];
 }
 
-export const XERO_NOTE = "Xero bank and payment reconciliation is not connected or verified in this view. A Cin7 invoice that is reconciled here means the Toolbox read the invoice back from Cin7 and it matches the approved claim; it does not mean the customer has paid.";
-export const CIN7_NOTE = "Cin7 invoice reconciliation: the Toolbox compares each Cin7 invoice with the approved claim it was raised for. The invoice status shown (draft, authorised) is the status last recorded when the Toolbox posted or reconciled the invoice; it is not a live read of Cin7, and an invoice can be authorised in Cin7 afterwards.";
-export const STOCK_NOTE = "Stock shown is Cin7 stock across the whole account. It is not reserved for this project.";
-export const PICK_PACK_NOTE = "Shipped quantities come from fulfilments Cin7 reports as shipped. Picked and packed quantities that are not yet shipped are not part of this read.";
+export const XERO_NOTE = "Xero bank and payment reconciliation is not connected or verified. Reconciled does not mean paid.";
+export const CIN7_NOTE = "Cin7 invoice status is as last recorded; it is not a live read of Cin7.";
+export const STOCK_NOTE = "Cin7 stock is account-wide. It is not reserved for this project.";
+export const PICK_PACK_NOTE = "Shipped only: picked and packed quantities are not included.";
 
 const LIVE_INVOICE = new Set(["DRAFT_CREATED", "AUTHORISED", "CREATED_OTHER"]);
 const sumOrNull = (xs: ReadonlyArray<number | null>): number | null => (xs.some((x) => x === null) ? null : xs.reduce<number>((n, x) => n + (x as number), 0));
@@ -389,7 +389,7 @@ export interface JourneyInput {
   verification?: { verifiedByClaimId: Record<string, VerifiedRef | undefined>; /** Claims whose workspace's last Verify failed to read Cin7. */ failedClaimIds: ReadonlyArray<string> };
 }
 
-export const JOURNEY_FOOTNOTE = "There is no project completion or closure state in the Toolbox, so the journey shows progress only and never marks the project as finished.";
+export const JOURNEY_FOOTNOTE = "Progress only: there is no project completion or closure state.";
 
 const OPEN_CLAIM = ["DRAFT", "READY_FOR_APPROVAL"];
 const INVOICED_KINDS = ["DRAFT_CREATED", "AUTHORISED", "CREATED_OTHER"];
@@ -465,7 +465,7 @@ function variationStation(code: string, title: string, status: string, amountCen
   const link = { tab: "variations" as const, label: "Open Variations" };
   if (status === "DRAFT") return station({ id, label, status: "not_started", detail: `${who}: draft, ${formatCents(amountCents)} ex VAT, not yet approved. No billing is possible until it is approved.`, link });
   if (status === "REJECTED") return station({ id, label, status: "not_started", statusLabel: "Rejected", detail: "Rejected: closed. It adds nothing to the contract and has no billing.", link });
-  if (status !== "APPROVED") return { ...unknownStation(id, label, `${who}: the variation status "${status}" is not one the Toolbox recognises.`, link), statusLabel: "Status not recognised" };
+  if (status !== "APPROVED") return { ...unknownStation(id, label, `${who}: the variation status "${status}" is not recognised.`, link), statusLabel: "Status not recognised" };
   // Approved but no billing project: the value is approved and cannot be invoiced yet, which is a state to ACT on, but it is not a fault. It reads "Not started - billing not set up"
   // and does not inflate the "needs attention" headline (decision recorded in the PR: not-started, not attention).
   if (!scopeOf) return station({ id, label, status: "not_started", statusLabel: "Billing not set up", detail: `${who}: approved (${formatCents(amountCents)} ex VAT) but no billing project exists yet, so it cannot be invoiced.`, link: { tab: "variations", label: `Start ${code} billing` } });

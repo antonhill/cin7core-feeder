@@ -61,6 +61,7 @@ export function claimCin7Status(p: ClaimPostingRow | null | undefined, now: numb
       return { kind: "FAILED", label: "Failed - nothing created in Cin7", tone: "danger", invoiceNumber: null, reconciled: false, detail: p.last_error_message ?? null, ...ev };
     case "CREATED":
     case "RECONCILED": {
+      if (p.last_error_code === "INVOICE_VOIDED") return { kind: "CREATED_OTHER", label: "Invoice voided in Cin7", tone: "danger", invoiceNumber, reconciled, detail: p.last_error_message ?? null, ...ev };
       const state = reconciled ? "reconciled" : "created, not yet reconciled";
       if (cin7 === "DRAFT") return { kind: "DRAFT_CREATED", label: "Draft recorded", tone: "info", invoiceNumber, reconciled, detail: state, ...ev };
       if (cin7 === "AUTHORISED" || cin7 === "AUTHORIZED") return { kind: "AUTHORISED", label: "Authorised recorded (not verified)", tone: "info", invoiceNumber, reconciled, detail: state, ...ev };

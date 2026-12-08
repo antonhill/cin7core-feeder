@@ -82,7 +82,7 @@ export async function saveReusableMappingAction(packageKey: string, lines: Array
     const inst = await db.from("cin7_instances").select("id").eq("org_id", a.orgId).eq("active", true);
     if (inst.error) throw new Error(inst.error.message);
     const ids = ((inst.data ?? []) as Array<{ id: string }>).map((i) => i.id);
-    if (ids.length !== 1 || ids[0] !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("SKUs can only be verified against the single expected NewQuip POC Cin7 instance; it is not.");
+    if (ids.length !== 1 || ids[0] !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("SKUs can only be verified against the single expected NewQuip Cin7 instance; it is not.");
     const saved = await saveMappingVersion(db, buildSaleCreationPort(db, a.orgId, ids[0]), { isManager: a.manager }, a.email, { orgId: a.orgId, packageKey, lines: lines.map((l) => ({ sku: l.sku, factor: l.factor, unit: l.unit, confirmQuantity: l.confirmQuantity })), reason }); // roles are never accepted: only sellable products
     await logActivity(db, { orgId: a.orgId, actor: { userId: a.userId, email: a.email }, action: "newquip.package_mapping_saved", summary: `Saved reusable mapping ${saved.package_key} v${saved.version} (no Cin7 write)`, detail: { packageKey: saved.package_key, version: saved.version, lines: saved.lines, reason } });
     return { ok: true, data: saved };

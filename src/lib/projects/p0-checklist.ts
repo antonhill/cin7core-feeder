@@ -61,10 +61,10 @@ export async function runP0(deps: P0Deps, input: P0Input): Promise<P0Report> {
 
   // ── Cin7 instance: exactly the expected one, found as the org's only active instance ──
   let instanceOk = false;
-  if (deps.instances.length === 0) add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip POC instance", "FAIL", "This organisation has no active Cin7 instance."));
-  else if (deps.instances.length > 1) add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip POC instance", "FAIL", `This organisation has ${deps.instances.length} active Cin7 instances (${deps.instances.map((i) => i.name).join(", ")}); P0 will not choose one. Deactivate the others or run P0 only where exactly one is active.`));
-  else if (deps.instances[0].id !== deps.expectedInstanceId) add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip POC instance", "FAIL", `The only active instance is "${deps.instances[0].name}" (${deps.instances[0].id}), not the expected NewQuip POC instance (${deps.expectedInstanceId}).`));
-  else { instanceOk = true; add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip POC instance", "PASS", `"${deps.instances[0].name}" (${deps.instances[0].id}).`)); }
+  if (deps.instances.length === 0) add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip instance", "FAIL", "This organisation has no active Cin7 instance."));
+  else if (deps.instances.length > 1) add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip instance", "FAIL", `This organisation has ${deps.instances.length} active Cin7 instances (${deps.instances.map((i) => i.name).join(", ")}); P0 will not choose one. Deactivate the others or run P0 only where exactly one is active.`));
+  else if (deps.instances[0].id !== deps.expectedInstanceId) add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip instance", "FAIL", `The only active instance is "${deps.instances[0].name}" (${deps.instances[0].id}), not the expected NewQuip POC instance (${deps.expectedInstanceId}).`));
+  else { instanceOk = true; add(c("CIN7_INSTANCE", "Cin7 instance is the NewQuip instance", "PASS", `"${deps.instances[0].name}" (${deps.instances[0].id}).`)); }
 
   const blocked = !instanceOk || !wiring.ok || deployment === "production";
   const skip = (id: string, label: string) => add(c(id, label, "NOT_RUN", "Not run: the environment or Cin7 instance check above failed. Nothing was read from Cin7."));
@@ -84,7 +84,7 @@ export async function runP0(deps: P0Deps, input: P0Input): Promise<P0Report> {
   } else {
     const port = deps.portFor(deps.instances[0].id);
     const exists = await port.customerExists(name);
-    add(c("CUSTOMER_EXISTS", "Customer exists in Cin7 (exact name)", exists ? "PASS" : "FAIL", exists ? `"${name}" exists.` : `No customer named exactly "${name}" exists. Toolbox never creates customers and never picks a similar one: create it in Cin7 or correct the name.`));
+    add(c("CUSTOMER_EXISTS", "Customer exists in Cin7 (exact name)", exists ? "PASS" : "FAIL", exists ? `"${name}" exists.` : `No customer named exactly "${name}" exists. This app never creates customers and never picks a similar one: create it in Cin7 or correct the name.`));
     if (!exists) {
       for (const [id, label] of [["CUSTOMER_DEFAULTS", "Customer defaults match the tax rule, account and location"]] as const) add(c(id, label, "NOT_RUN", "Not run: the customer does not exist."));
     } else {

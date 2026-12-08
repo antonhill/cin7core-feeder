@@ -27,7 +27,7 @@ export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, roo
           <h3 id="p1-products" className="border-b border-slate-200 px-5 py-3 text-base font-bold text-slate-900">Included products <span className="font-medium text-slate-600">· {lines.length} line{lines.length === 1 ? "" : "s"}</span></h3>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[34rem] text-sm" data-testid="phase1-lines">
-              <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-600"><th className="px-5 py-2 font-semibold">Product</th><th className="px-2 py-2 text-right font-semibold">Quantity</th><th className="px-2 py-2 text-right font-semibold">Unit (ex VAT)</th><th className="px-5 py-2 text-right font-semibold">Amount (ex VAT)</th></tr></thead>
+              <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-600"><th scope="col" className="px-5 py-2 font-semibold">Product</th><th scope="col" className="px-2 py-2 text-right font-semibold">Quantity</th><th scope="col" className="px-2 py-2 text-right font-semibold">Unit (ex VAT)</th><th scope="col" className="px-5 py-2 text-right font-semibold">Amount (ex VAT)</th></tr></thead>
               <tbody>
                 {lines.map((l) => (
                   <tr key={l.key} className="border-t border-slate-100 align-top">

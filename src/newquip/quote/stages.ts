@@ -27,6 +27,8 @@ export interface StageInput {
   linkState?: "NONE" | "ACTIVE" | "EXPIRED" | "REVOKED";
   requiresAcceptance: boolean;
   projectLinked: boolean;
+  /** The pending acceptance was recorded by staff without its evidence file: there is nothing to verify yet. Wording only. */
+  evidenceNeeded?: boolean;
   /** The commercial status (documents / sends / responses) has NOT been read yet. Stages 4-5 (and 6 until a Project link proves it) then show "Loading" instead of a guess derived from empty defaults. */
   loading?: boolean;
 }
@@ -77,6 +79,7 @@ export function computeStages(i: StageInput): StageView[] {
   const s5 = !final ? v(5, "NOT_AVAILABLE", "Available once the quotation has been issued.")
     : grandfathered ? v(5, "NOT_REQUIRED", "Approved before customer acceptance was introduced.")
     : c === "CUSTOMER_ACCEPTED" ? v(5, "COMPLETE", "The customer's acceptance of the issued quotation is verified.")
+    : c === "ACCEPTANCE_PENDING_VERIFICATION" && i.evidenceNeeded ? v(5, "AWAITING_ACTION", "An acceptance is recorded without its evidence.", "Rep or Manager: attach the evidence of the acceptance.")
     : c === "ACCEPTANCE_PENDING_VERIFICATION" ? v(5, "AWAITING_ACTION", "The customer accepted: verification pending.", "Rep or Manager: check who responded and verify or reject the acceptance.")
     : c === "ACCEPTANCE_REJECTED" ? v(5, "RETURNED", "The customer's emailed acceptance was rejected during verification.", "Contact the customer; record their response manually with evidence, or send the quotation again for a fresh link.")
     : c === "CUSTOMER_DECLINED" ? v(5, "RETURNED", "The customer declined the issued quotation.", "Prepare a revised quotation (it goes through Estimator and Manager again).")
@@ -88,6 +91,7 @@ export function computeStages(i: StageInput): StageView[] {
   // 6 Project Handover
   const s6 = !final ? v(6, "NOT_AVAILABLE", "Available once the quotation is accepted.")
     : i.projectLinked ? v(6, "COMPLETE", "Project created from the accepted quotation.")
+    : i.requiresAcceptance && c === "ACCEPTANCE_PENDING_VERIFICATION" && i.evidenceNeeded ? v(6, "NOT_AVAILABLE", "Waiting for the evidence of the acceptance (Stage 5).")
     : i.requiresAcceptance && c === "ACCEPTANCE_PENDING_VERIFICATION" ? v(6, "NOT_AVAILABLE", "Waiting for the customer's emailed acceptance to be verified (Stage 5).")
     : i.requiresAcceptance && c !== "CUSTOMER_ACCEPTED" ? v(6, "NOT_AVAILABLE", "Needs the customer's verified acceptance of the issued quotation (Stage 5).")
     : v(6, "AWAITING_ACTION", "Eligible: create the Project from the accepted baseline.", "Create the Project.");

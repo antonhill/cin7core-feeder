@@ -6,6 +6,10 @@ import "server-only";
 //    SUPPRESSED, never redirected - and the subject is marked [PREVIEW];
 //  - one logical send per (document, idempotency key); a repeat click returns the same send. A second send of a document that was already accepted needs an audited re-send;
 //  - the provider result is recorded as ACCEPTED (provider accepted it - NOT proof of inbox delivery or customer receipt) or FAILED; only FAILED can be retried, once at a time.
+import { basisOfBaseline, customerDocumentRefusal } from "./commercial-readiness";
+import { applyDemoTerms, DEMO_TERMS } from "./demo-terms";
+import { pocDocumentMarked } from "./poc-presentation";
+import { effectiveValidUntil, isCurrentDocument, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { sendEmail as resendSend, type SendEmailInput, type SendEmailResult } from "@/lib/email/resend";
 import { applyEmailPolicy, isRestricted, PREVIEW_BODY_BANNER, PREVIEW_SUBJECT_PREFIX, PRODUCTION_EMAIL_OFF, productionEmailBlocked, type EmailEnv } from "@/lib/approvals/email-policy";
@@ -13,7 +17,8 @@ import { loadQuote, verifySealedQuotePin } from "./quote-store";
 import { messageLeaksInternal } from "./customer-document";
 import { isValidEmail } from "./customer-snapshot";
 import { latestSnapshot } from "./customer-store";
-import { listDocuments, readDocumentBytes, type DocumentDeps, type StoredDocument } from "./document-store";
+import { latestGovernance, listDocuments, printedProfile, readDocumentBytes, type DocumentDeps, type StoredDocument } from "./document-store";
+import type { QuoteRecord } from "./quote-store";
 import { portalAvailable, testDocumentBlockedHere } from "./acceptance";
 import { issueResponseLink, type LinkEnv } from "./response-links";
 
@@ -57,13 +62,13 @@ const TEST_PREFIX = (doc: StoredDocument): string => (doc.content.testOnly === t
 
 export interface ResponseLinks { accept: string; decline: string; changes: string; expiresOn: string }
 
-function bodyOf(doc: StoredDocument, message: string, companyName: string, links?: ResponseLinks | null): string {
+function bodyOf(doc: StoredDocument, message: string, companyName: string, links?: ResponseLinks | null, validUntil: string = doc.content.quote.validUntil): string {
   return [
     ...(doc.content.testOnly === true ? [TEST_NOTICE, ""] : []),
     message || `Please find attached our quotation ${doc.quote_ref}.`,
     "",
     `Quotation: ${doc.quote_ref} (revision ${doc.revision})`,
-    `Valid until: ${doc.content.quote.validUntil}`,
+    `Valid until: ${validUntil}`,
     "",
     "This email carries your quotation as a PDF attachment. Please follow the acceptance instructions inside it.",
     ...(links ? [
@@ -81,7 +86,7 @@ function bodyOf(doc: StoredDocument, message: string, companyName: string, links
 
 const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** Branded HTML alternative of the quotation email (the plain text from bodyOf stays the fallback). Only customer-facing facts: no internal data. Everything is escaped. */
-export function htmlOf(doc: StoredDocument, message: string, links: ResponseLinks | null, previewBanner: boolean): string {
+export function htmlOf(doc: StoredDocument, message: string, links: ResponseLinks | null, previewBanner: boolean, validUntil: string = doc.content.quote.validUntil): string {
   const brand = esc(doc.content.company.brandName); const legal = esc(doc.content.company.legalName);
   const btn = (href: string, label: string, bg: string) => `<tr><td style="padding:6px 0"><a href="${esc(href)}" style="display:block;background:${bg};color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;text-align:center;padding:14px 20px;border-radius:6px">${label}</a></td></tr>`;
   return `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
@@ -93,7 +98,7 @@ ${doc.content.testOnly === true ? `<tr><td style="background:#b91c1c;color:#ffff
 <tr><td style="padding:22px 20px;font-size:15px;line-height:1.5">
 <p style="margin:0 0 14px">${esc(message || `Please find attached our quotation ${doc.quote_ref}.`).replace(/\n/g, "<br>")}</p>
 <p style="margin:0 0 4px"><strong>Quotation ${esc(doc.quote_ref)}</strong> (revision ${doc.revision})</p>
-<p style="margin:0 0 16px;color:#475569">Valid until ${esc(doc.content.quote.validUntil)}. The quotation is attached as a PDF.</p>
+<p style="margin:0 0 16px;color:#475569">Valid until ${esc(validUntil)}. The quotation is attached as a PDF.</p>
 ${links ? `<p style="margin:0 0 8px;font-weight:700">Respond online</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${btn(links.accept, "Accept quotation", "#047857")}${btn(links.decline, "Decline quotation", "#b91c1c")}${btn(links.changes, "Request changes", "#1e3a5f")}</table>
 <p style="margin:14px 0 0;font-size:12px;color:#64748b">These secure links are personal to you and valid until ${esc(links.expiresOn)}. Opening a link records nothing; your response is recorded only when you confirm it on the page. Please do not forward this email.</p>` : ""}
@@ -146,9 +151,10 @@ export async function sendQuotationToCustomer(
   const docs = await listDocuments(db, orgId, quoteId);
   const doc = docs.find((d) => d.id === req.documentId);
   if (!doc) throw new Error("That document does not belong to this quotation.");
-  if (docs[0].id !== doc.id) throw new Error("A newer version of this quotation has been issued; send the latest one.");
+  if (!isCurrentDocument(docs, doc.id)) throw new Error("A newer version of this quotation has been issued; send the latest one.");
   if (doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("The quotation changed after this document was issued; issue it again before sending.");
   if (testDocumentBlockedHere(doc.content, env as Record<string, string | undefined>)) throw new Error("This is a UAT TEST document; it can be sent only from the UAT deployment.");
+  const validUntil = await assertMayGoOut(db, orgId, q, doc, env);
   if (message && messageLeaksInternal(message, q.accepted_baseline)) throw new Error("Your message appears to contain internal information (costs, margins, SKUs or internal notes). Remove it before sending.");
 
   if (productionEmailBlocked(env)) throw new Error(PRODUCTION_EMAIL_OFF);   // refused up front: nothing is recorded, issued or sent
@@ -174,7 +180,7 @@ export async function sendQuotationToCustomer(
 
   const { bytes } = await readDocumentBytes(db, orgId, doc.id, deps);
   const subjectBase = `${TEST_PREFIX(doc)}Quotation ${doc.quote_ref} (revision ${doc.revision}) from ${doc.content.company.brandName}`;
-  const body = bodyOf(doc, message, doc.content.company.legalName);
+  const body = bodyOf(doc, message, doc.content.company.legalName, null, validUntil);
   // Policy per recipient: outside Production only the allowlisted mailboxes are emailed; everyone else is suppressed (recorded, never redirected).
   const decide = (addr: string) => applyEmailPolicy(env, { to: addr, subject: subjectBase, text: body });
   const sendTo = to.filter((a) => decide(a).action === "SEND"); const sendCc = cc.filter((a) => decide(a).action === "SEND");
@@ -193,9 +199,9 @@ export async function sendQuotationToCustomer(
   const row = ins.data as StoredSend;
   if (row.status === "SUPPRESSED") return { send: row, reused: false }; // nobody on the list may receive it from this environment: nothing leaves
   const links = await responseLinksFor(db, orgId, doc, row, [...sendTo, ...sendCc], who.email, env);
-  const withLinks = links ? applyEmailPolicy(env, { to: sendTo[0], subject: subjectBase, text: bodyOf(doc, message, doc.content.company.legalName, links) }) : null;
+  const withLinks = links ? applyEmailPolicy(env, { to: sendTo[0], subject: subjectBase, text: bodyOf(doc, message, doc.content.company.legalName, links, validUntil) }) : null;
   const finalText = withLinks && withLinks.action === "SEND" ? withLinks.text : text;
-  return { send: await deliver(db, row, doc, bytes, sendTo, sendCc, suppressed, subject, finalText, send, links ? htmlOf(doc, message, links, finalText.startsWith(PREVIEW_BODY_BANNER)) : undefined), reused: false };
+  return { send: await deliver(db, row, doc, bytes, sendTo, sendCc, suppressed, subject, finalText, send, links ? htmlOf(doc, message, links, finalText.startsWith(PREVIEW_BODY_BANNER), validUntil) : undefined), reused: false };
 }
 
 /**
@@ -216,6 +222,24 @@ async function assertRetryAllowedHere(db: Db, orgId: string, row: StoredSend, en
   if (approvedAlternatives.length && (row.alternative_reason ?? "").trim().length < 5) throw new Error("The alternative recipients on this send have no recorded reason. Send the quotation again with a reason.");
 }
 
+/**
+ * Every send, re-send and retry: an expired document never goes out (a Manager's extension is the only exception), and a REAL document must pass the one commercial-readiness
+ * validation on what it prints, including documents issued before that rule. Returns the validity date that applies.
+ */
+async function assertMayGoOut(db: Db, orgId: string, q: QuoteRecord, doc: StoredDocument, env: EmailEnv): Promise<string> {
+  const governance = await latestGovernance(db, orgId);
+  const validUntil = effectiveValidUntil(doc, governance.extensions);
+  if (expiredOn(validUntil, sastDate())) throw new Error(`The quotation was not sent: it expired on ${validUntil}. A Manager can extend its validity.`);
+  if (doc.content.testOnly !== true) { // the UAT test document is watermarked and bound to the UAT deployment
+    const profile = printedProfile(doc);
+    // Demonstration wording: only on a quotation that gets it (demo-terms.ts), and only when the document actually prints it.
+    const demonstration = applyDemoTerms(profile, orgId, q.quote_ref, pocDocumentMarked(q, orgId, env as Record<string, string | undefined>)) !== profile && profile.termsAndConditions === DEMO_TERMS.termsAndConditions;
+    const reason = customerDocumentRefusal({ quoteId: q.id, basis: basisOfBaseline(q.accepted_baseline!), profile, approvals: governance.approvals, demonstration });
+    if (reason) throw new Error(`The quotation was not sent: ${reason.replace(/\.$/, "")}.`);
+  }
+  return validUntil ?? doc.content.quote.validUntil;
+}
+
 /** Controlled retry of a FAILED send: the row is claimed FAILED -> QUEUED by compare-and-set, so concurrent retries emit at most one email. */
 export async function retryFailedSend(db: Db, orgId: string, sendId: string, deps: Pick<DocumentDeps, "storage">, env: EmailEnv, send: SendFn = defaultSend): Promise<StoredSend> {
   const found = await db.from("newquip_quote_sends").select("*").eq("org_id", orgId).eq("id", sendId).maybeSingle();
@@ -226,15 +250,16 @@ export async function retryFailedSend(db: Db, orgId: string, sendId: string, dep
   const q = await loadQuote(db, orgId, row.quote_id);
   const docs = await listDocuments(db, orgId, row.quote_id);
   const doc = docs.find((d) => d.id === row.document_id);
-  if (!q || !doc || docs[0].id !== doc.id || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || q.state !== "MANAGER_APPROVED_FINAL") throw new Error("The quotation changed after this send; issue and send the current document instead.");
+  if (!q || !doc || !isCurrentDocument(docs, doc.id) || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || q.state !== "MANAGER_APPROVED_FINAL") throw new Error("The quotation changed after this send; issue and send the current document instead.");
   if (testDocumentBlockedHere(doc.content, env as Record<string, string | undefined>)) throw new Error("This is a UAT TEST document; it can be sent only from the UAT deployment.");
+  const validUntil = await assertMayGoOut(db, orgId, q, doc, env);
   await assertRetryAllowedHere(db, orgId, row, env);   // before the claim: a refusal changes nothing
   const claim = await db.from("newquip_quote_sends").update({ status: "QUEUED", last_error: null }).eq("org_id", orgId).eq("id", sendId).eq("status", "FAILED").select("*");
   if (claim.error) throw new Error(claim.error.message);
   const claimed = ((claim.data ?? []) as StoredSend[])[0];
   if (!claimed) throw new Error("Another retry of this send is already in progress.");
   const { bytes } = await readDocumentBytes(db, orgId, doc.id, deps);
-  const body = bodyOf(doc, row.message, doc.content.company.legalName);
+  const body = bodyOf(doc, row.message, doc.content.company.legalName, null, validUntil);
   const subjectBase = `${TEST_PREFIX(doc)}Quotation ${doc.quote_ref} (revision ${doc.revision}) from ${doc.content.company.brandName}`;
   const decide = (addr: string) => applyEmailPolicy(env, { to: addr, subject: subjectBase, text: body });
   const sendTo = row.to_emails.filter((a) => decide(a).action === "SEND"); const sendCc = row.cc_emails.filter((a) => decide(a).action === "SEND");
@@ -242,7 +267,7 @@ export async function retryFailedSend(db: Db, orgId: string, sendId: string, dep
   const first = decide(sendTo[0]);
   // A retry gets a NEW link (the earlier, never-delivered one is revoked by issuing it).
   const links = await responseLinksFor(db, orgId, doc, claimed, [...sendTo, ...sendCc], claimed.sent_by_email, env);
-  const withLinks = links ? applyEmailPolicy(env, { to: sendTo[0], subject: subjectBase, text: bodyOf(doc, row.message, doc.content.company.legalName, links) }) : null;
+  const withLinks = links ? applyEmailPolicy(env, { to: sendTo[0], subject: subjectBase, text: bodyOf(doc, row.message, doc.content.company.legalName, links, validUntil) }) : null;
   const text = withLinks && withLinks.action === "SEND" ? withLinks.text : first.action === "SEND" ? first.text : body;
-  return deliver(db, claimed, doc, bytes, sendTo, sendCc, [...row.to_emails, ...row.cc_emails].filter((a) => !sendTo.includes(a) && !sendCc.includes(a)), first.action === "SEND" ? first.subject : subjectBase, text, send, links ? htmlOf(doc, row.message, links, text.startsWith(PREVIEW_BODY_BANNER)) : undefined);
+  return deliver(db, claimed, doc, bytes, sendTo, sendCc, [...row.to_emails, ...row.cc_emails].filter((a) => !sendTo.includes(a) && !sendCc.includes(a)), first.action === "SEND" ? first.subject : subjectBase, text, send, links ? htmlOf(doc, row.message, links, text.startsWith(PREVIEW_BODY_BANNER), validUntil) : undefined);
 }

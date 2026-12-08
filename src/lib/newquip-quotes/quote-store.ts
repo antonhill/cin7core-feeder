@@ -21,7 +21,7 @@ import type { ScheduleSource } from "@/newquip/quote/project-template";
 import { authoriseTransition, canEditDraft, checkApproval, checkHandoff, checkSignOff, checkUnpricedHandoff, UNPRICED_HANDOFF_BASIS, type QuoteState } from "@/newquip/quote/workflow";
 import { estimatorCostingComplete, type CostingStatus } from "@/newquip/quote/readiness-concepts";
 import { hasAny, COMMERCIAL_APPROVAL_ROLES, type QuoteRole } from "@/newquip/quote/roles";
-import { createProjectFromBaseline } from "@/lib/projects/project-store";
+import { createProjectFromBaseline, completeDraftProject } from "@/lib/projects/project-store";
 import { libraryOf, listActiveMappings } from "@/lib/projects/package-mapping-store";
 import { requireAcceptance } from "./acceptance";
 import { latestSnapshot } from "./customer-store";
@@ -431,7 +431,7 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
   const findBases = async () => {
     const found = await db.from("projects").select("*").eq("org_id", orgId).eq("originating_quote_ref", q.quote_ref);
     if (found.error) fail(found.error.message);
-    const bases = ((found.data ?? []) as Array<{ id: string; parent_project_id?: string | null; billing_scope?: string | null }>).filter((p) => !p.parent_project_id && p.billing_scope !== "VARIATION");
+    const bases = ((found.data ?? []) as Array<{ id: string; parent_project_id?: string | null; billing_scope?: string | null; status?: string; baseline_snapshot?: unknown }>).filter((p) => !p.parent_project_id && p.billing_scope !== "VARIATION");
     if (bases.length > 1) fail("More than one project exists for this quote; refusing to guess which one to link.");
     return bases;
   };
@@ -441,7 +441,12 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
     if (!link.data || link.data.length === 0) fail("The project was created but could not be linked to the quote.");
     return { projectId: id, created: wasCreated };
   };
-  let projectId = (await findBases())[0]?.id ?? null;
+  // A DRAFT project is a creation that never finished (or is still running): finish it, or refuse, before it can be linked.
+  const completeIfDraft = async (base: Awaited<ReturnType<typeof findBases>>[number] | undefined): Promise<string | null> => {
+    if (base?.status === "DRAFT") await completeDraftProject(db, orgId, base.id, base.baseline_snapshot as Parameters<typeof completeDraftProject>[3]);
+    return base?.id ?? null;
+  };
+  let projectId = await completeIfDraft((await findBases())[0]);
   const created = projectId == null;
   if (!projectId) {
     // Quotations created after migration 0115 need the customer's acceptance of the CURRENT issued document, and the Project takes the billing schedule the customer
@@ -458,7 +463,7 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
       projectId = await createProjectFromBaseline(db, orgId, email, generic, { reference: `PRJ-${q.quote_ref}`, name: `${q.accepted_baseline.quote.customerName} — ${q.accepted_baseline.quote.siteName}` });
     } catch (e) {
       // A concurrent request (double click, two tabs, a reload mid-request) may have created it first: the project reference is unique per organisation, so the loser is refused by the database. Link the existing one; never create a second.
-      const winner = /duplicate key|unique constraint|23505/i.test(e instanceof Error ? e.message : String(e)) ? ((await findBases())[0]?.id ?? null) : null;
+      const winner = /duplicate key|unique constraint|23505/i.test(e instanceof Error ? e.message : String(e)) ? await completeIfDraft((await findBases())[0]) : null;
       if (!winner) throw e;
       projectId = winner;
       return await linkProject(winner, false);

@@ -11,7 +11,8 @@ import type { ScheduleStageTemplate } from "@/newquip/quote/billing-schedule";
 import type { ScheduleSource } from "@/newquip/quote/project-template";
 import type { QuoteRecord } from "./quote-store";
 import { loadQuote } from "./quote-store";
-import { listDocuments, type StoredDocument } from "./document-store";
+import { latestGovernance, listDocuments, type StoredDocument } from "./document-store";
+import { currentDocumentOf, effectiveValidUntil, isCurrentDocument, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import type { StoredSend } from "./send-store";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
@@ -93,8 +94,12 @@ export async function recordCustomerResponse(
   const docs = await listDocuments(db, orgId, quoteId);
   const doc = docs.find((d) => d.id === input.documentId);
   if (!doc) throw new Error("That document does not belong to this quotation.");
-  if (docs[0].id !== doc.id || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("That is not the current issued revision of this quotation; record the response against the current document.");
-  if (input.respondedOn < doc.created_at.slice(0, 10)) throw new Error("The response cannot pre-date the issue of the quotation.");
+  if (!isCurrentDocument(docs, doc.id) || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("That is not the current issued revision of this quotation; record the response against the current document.");
+  if (input.respondedOn < sastDate(new Date(doc.created_at))) throw new Error("The response cannot pre-date the issue of the quotation.");
+  if (input.response === "ACCEPTED") { // judged by the date the CUSTOMER responded: an acceptance given in time stays valid however late it is recorded
+    const validUntil = effectiveValidUntil(doc, (await latestGovernance(db, orgId)).extensions);
+    if (expiredOn(validUntil, input.respondedOn)) throw new Error(`The quotation expired on ${validUntil}, before the date of this acceptance, so it cannot be recorded. A Manager can extend its validity.`);
+  }
   const prior = await listResponses(db, orgId, quoteId);
   const reviews = await listReviews(db, orgId, quoteId);
   const evidence = await evidenceCounts(db, orgId, quoteId);   // a staff acceptance only counts WITH its evidence; omitting this made an evidenced acceptance look non-final
@@ -131,7 +136,7 @@ export interface AcceptedTerms { document: StoredDocument; response: StoredRespo
 export async function requireAcceptance(db: Db, orgId: string, q: QuoteRecord & { requires_customer_acceptance?: boolean | null }): Promise<AcceptedTerms | null> {
   if (!requiresAcceptance(q)) return null;
   const docs = await listDocuments(db, orgId, q.id);
-  const doc = docs[0];
+  const doc = currentDocumentOf(docs);
   if (!doc || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("The customer must accept the issued quotation before a Project can be created. Issue the quotation, send it, and record the customer's acceptance of that exact version.");
   // A UAT TEST document (content.testOnly) is never a commercial quotation: its acceptance may only be used on the dedicated UAT deployment, never to start a Project anywhere else.
   if (testDocumentBlockedHere(doc.content, process.env)) throw new Error("This quotation was issued as a UAT test document; its acceptance cannot start a Project in this environment.");
@@ -183,10 +188,11 @@ export async function reviewResponse(
   if (prior) { if (prior.decision === input.decision) return { review: prior, response: resp, created: false }; throw new Error(`This acceptance was already ${prior.decision === "VERIFIED" ? "verified" : "rejected"}; a review is final.`); }
   // The acceptance must still be of the CURRENT issued document: a response to a superseded revision cannot be verified into force.
   const docs = await listDocuments(db, orgId, quoteId);
-  const doc = docs[0];
-  if (!doc || doc.id !== resp.document_id || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || (resp.document_hash && resp.document_hash !== doc.content_hash)) {
+  const doc = docs.find((d) => d.id === resp.document_id && isCurrentDocument(docs, d.id));
+  if (!doc || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash || (resp.document_hash && resp.document_hash !== doc.content_hash)) {
     if (input.decision === "VERIFIED") throw new Error("That acceptance was given for an earlier version of the quotation, so it cannot be verified. Reject it, or have the customer respond to the current version.");
   }
+  if (input.decision === "VERIFIED" && doc && expiredOn(effectiveValidUntil(doc, (await latestGovernance(db, orgId)).extensions), sastDate(new Date(resp.created_at)))) throw new Error("That acceptance was given after the quotation expired, so it cannot be verified. Reject it, or have a Manager extend the validity first.");
   if (input.decision === "VERIFIED" && responses.some((r) => r.id !== resp.id && countsAsAcceptance(r, reviews, evidence))) throw new Error("This quotation already has a formal acceptance.");
   const ins = await db.from("newquip_response_reviews").insert({
     org_id: orgId, quote_id: quoteId, response_id: resp.id, decision: input.decision, note, reviewed_by_email: who.email, reviewed_by_owner_email: who.ownerEmail ?? null,

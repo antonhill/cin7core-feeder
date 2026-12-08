@@ -106,7 +106,7 @@ describe("nothing outside the live module imports it (no automatic substitution 
     expect(files.length).toBeGreaterThan(200);
     const hits = files.flatMap((f) => importersOf(readFileSync(f, "utf8"), f, "rwtsa-live").map((h) => `${path.relative(ROOT, f)} -> ${h}`));
     expect(hits).toEqual([]);
-  });
+  }, 60_000); // parses every source file; a slow CI runner exceeds the 5 s default
   it("the finder itself catches static, dynamic, require, export-from and import-type shapes", () => {
     for (const s of [`import x from "@/rwtsa-live/snapshot";`, `await import("@/rwtsa-live/store");`, `const q = require("../rwtsa-live/x");`, `export * from "@/rwtsa-live/run";`, `type T = import("@/rwtsa-live/types").Role;`]) expect(importersOf(s, "a.ts", "rwtsa-live").length, s).toBe(1);
     expect(importersOf(`// import "@/rwtsa-live/x"\nconst s = "rwtsa-live";`, "a.ts", "rwtsa-live")).toEqual([]);

@@ -15,8 +15,10 @@ import { assertNoInternalLeak, buildCustomerDocumentModel, type CustomerDocument
 import { cleanProfile, describeProfileProblems, missingProfileFields, profileProblems, type CompanyProfile } from "./company-profile";
 import { renderCustomerPdf } from "./customer-pdf";
 import { applyDemoTerms } from "./demo-terms";
+import { basisOfBaseline, customerDocumentRefusal, type ApprovalRecord } from "./commercial-readiness";
+import { effectiveValidUntil, expiredOn, extensionsOf, sastDate, type ValidityExtension } from "@/lib/newquip-portal/validity";
 import { pocDocumentMarked } from "./poc-presentation";
-import { commercialOf, nextProfileWithCommercial, nextProfileWithDetails, withoutCommercial, type CommercialVersion } from "./commercial-block";
+import { commercialOf, governanceList, nextProfileWithCommercial, nextProfileWithDetails, nextProfileWithRecord, withoutCommercial, type CommercialVersion, type GovernanceKey } from "./commercial-block";
 import type { CommercialSettings } from "@/newquip/pricing/commercial-settings";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
@@ -33,7 +35,7 @@ export function supabaseStorage(db: Db): DocumentStorage {
     async remove(path) { await bucket().remove([path]); },
   };
 }
-export const defaultDeps = (db: Db): DocumentDeps => ({ render: renderCustomerPdf, storage: supabaseStorage(db), today: () => new Date().toISOString().slice(0, 10) });
+export const defaultDeps = (db: Db): DocumentDeps => ({ render: renderCustomerPdf, storage: supabaseStorage(db), today: () => sastDate() });
 
 const missing = (m: string | undefined) => /does not exist|schema cache|could not find the table/i.test(m ?? "");
 export const sha256 = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -110,6 +112,24 @@ export async function saveCommercialSettings(db: Db, orgId: string, settings: Co
   return v;
 }
 
+// ── governance records (approvals, validity extensions) ─────────────────────
+export async function latestGovernance(db: Db, orgId: string): Promise<{ approvals: ApprovalRecord[]; extensions: ValidityExtension[] }> {
+  const row = await latestProfileRow(db, orgId);
+  return { approvals: governanceList(row?.profile, "commercialApprovals") as ApprovalRecord[], extensions: extensionsOf(row?.profile) };
+}
+export async function appendGovernance(db: Db, orgId: string, key: GovernanceKey, records: readonly object[], email: string): Promise<void> {
+  const stored = await latestProfileRow(db, orgId);
+  if (!stored) throw new Error("Save the company details first (Manager > Company details).");
+  const profile = records.reduce<Record<string, unknown>>((p, r) => nextProfileWithRecord(p, key, r), stored.profile as unknown as Record<string, unknown>);
+  await appendProfileRow(db, orgId, stored, profile, email, key === "commercialApprovals" ? "approval" : "extension");
+}
+
+/** The company details exactly as printed on an issued document. */
+export function printedProfile(doc: Pick<StoredDocument, "content">): CompanyProfile {
+  const c = doc.content;
+  return { ...c.company, validityDays: c.quote.validityDays, paymentTerms: c.paymentTerms, deliveryInstallationConditions: c.deliveryInstallationConditions, termsAndConditions: c.termsAndConditions, acceptanceInstructions: c.acceptanceInstructions };
+}
+
 // ── documents ───────────────────────────────────────────────────────────────
 export async function listDocuments(db: Db, orgId: string, quoteId: string): Promise<StoredDocument[]> {
   const r = await db.from("newquip_quote_documents").select("*").eq("org_id", orgId).eq("quote_id", quoteId).order("version", { ascending: false });
@@ -155,11 +175,24 @@ export async function issueQuotationDocument(
   if (accepted.error && !missing(accepted.error.message)) throw new Error(accepted.error.message);
   if ((accepted.data ?? []).length > 0) throw new Error("The customer has accepted this quotation; the accepted document is final and cannot be replaced.");
   const existing = await listDocuments(db, orgId, quoteId);
+  const last = existing[0];
+  const governance = await latestGovernance(db, orgId);
+  if (!opts.uatTest) {
+    // A new version would re-date the same sealed prices, so once the printed validity has passed the only way forward is the Manager's extension of the issued document.
+    const real = existing.find((d) => d.content.testOnly !== true); // a later UAT test document never hides an expired real one
+    if (real && real.revision === q.revision && real.baseline_hash === q.baseline_hash && expiredOn(real.content.quote.validUntil, sastDate())) {
+      if (!expiredOn(effectiveValidUntil(real, governance.extensions), sastDate())) return { document: real, created: false };
+      throw new Error(`The quotation expired on ${effectiveValidUntil(real, governance.extensions)} and cannot be re-issued with a new date. A Manager can extend its validity.`);
+    }
+    const printed = applyDemoTerms(prof.profile, orgId, q.quote_ref, marked);
+    const reason = customerDocumentRefusal({ quoteId, basis: basisOfBaseline(q.accepted_baseline), profile: printed, approvals: governance.approvals, demonstration: printed !== prof.profile });
+    if (reason) throw new Error(`The quotation was not issued: ${reason.replace(/\.$/, "")}.`);
+  }
   const built = buildCustomerDocumentModel({ baseline: q.accepted_baseline, quoteRef: q.quote_ref, revision: q.revision, snapshot: snap.snapshot, profile: opts.uatTest ? prof.profile : applyDemoTerms(prof.profile, orgId, q.quote_ref, marked), schedule, scheduleSource, issuedOn: deps.today() });
   const model: CustomerDocumentModel = opts.uatTest ? { ...built, testOnly: true } : built;
   assertNoInternalLeak(model, q.accepted_baseline);
-  const last = existing[0];
-  if (last && last.baseline_hash === q.baseline_hash && stableOf(last.content) === stableOf(model) && last.customer_snapshot_id === snap.id && last.company_profile_id === prof.id) return { document: last, created: false };
+  // "The same document" is decided by what it PRINTS (and its baseline and customer), not by which profile row is latest: commercial and governance saves add rows without changing the document.
+  if (last && last.baseline_hash === q.baseline_hash && stableOf(last.content) === stableOf(model) && last.customer_snapshot_id === snap.id && !(opts.uatTest && expiredOn(last.content.quote.validUntil, sastDate()))) return { document: last, created: false };
 
   const bytes = await deps.render(model);
   const version = (last?.version ?? 0) + 1;

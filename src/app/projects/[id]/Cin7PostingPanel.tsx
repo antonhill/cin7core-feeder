@@ -14,9 +14,10 @@ import { POST_CONFIRMATION_TEXT, canReconcile, canSend, memoFor, type PostingDis
 import { clearSelection, populateEligible, selectAllEligible, selectionToQuantities, toggleLine, visibleLines } from "@/lib/projects/invoice-selection";
 import type { PreparedInvoice } from "@/lib/projects/invoice-proposal-store";
 import { DisabledReason } from "./DisabledReason";
+import { VoidRecovery } from "./VoidRecovery";
 import { InvoiceStatusSection } from "./InvoiceStatusSection";
 import { PostingInvoiceLines } from "./ClaimInvoiceStatus";
-import { getCin7PostingStatusAction, recoverLinkCin7SaleAction, getInvoiceProposalAction, postClaimToCin7Action, reconcileClaimPostingAction, type Cin7PostingStatus } from "../cin7-actions";
+import { getCin7PostingStatusAction, recoverLinkCin7SaleAction, getInvoiceProposalAction, postClaimToCin7Action, reconcileClaimPostingAction, recordVoidedInvoiceAction, recordVoidedSaleAction, type Cin7PostingStatus } from "../cin7-actions";
 
 // Cin7 Core: link the Project to ONE Advanced Sale, then post each APPROVED claim as ONE invoice. Everything here is display + intent:
 // the server re-checks the rollout flag, the org, the manager role, the claim state and the confirmation on every call.
@@ -104,7 +105,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
         <PanelTitle>Cin7 Core</PanelTitle>
         <Status tone={gates.writesEnabled ? "warning" : "neutral"}>{gates.writesEnabled ? "Cin7 writes ENABLED" : "Cin7 writes OFF"}</Status>
       </div>
-      <p className="mt-1 text-sm text-slate-600">Each Project has one Cin7 Sales Order, and each approved claim becomes one draft invoice on it. Posting never ships goods or moves stock.</p>
+      <p className="mt-1 text-sm text-slate-600">One Sales Order per Project; one draft invoice per approved claim. Never ships or moves stock.</p>
 
       <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -118,6 +119,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
             ))}
           </dl>
         ) : <p className="mt-1 text-slate-600">No Cin7 Sales Order yet. Use <strong>Create the Cin7 Sales Order</strong> above: products and charges come from the approved quotation, and the order is checked and linked automatically.</p>}
+        {link && gates.isManager && <><VoidRecovery what="Sales Order" disabled={working} loading={pendingOf("post:void-sale")} onRecord={(reason) => after(() => recordVoidedSaleAction(projectId, reason), "post:void-sale")} /><Feedback k="post:void-sale" /></>}
         {!link && gates.isOrgAdmin && (
           <details className="mt-3 rounded border border-amber-200 bg-amber-50/40 p-3">
             <summary className="cursor-pointer py-1.5 text-xs font-medium text-amber-800">Advanced / administrative recovery (administrators only): attach an existing Cin7 Sale</summary>
@@ -145,7 +147,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
             <div key={c.id} className="rounded-lg border border-slate-200 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-medium text-slate-900">{c.claim_number}</div>
-                <Status tone={TONE[state]}>{LABEL[state]}</Status>
+                {p?.last_error_code === "INVOICE_VOIDED" ? <Status tone="danger">VOIDED IN CIN7</Status> : <Status tone={TONE[state]}>{LABEL[state]}</Status>}
               </div>
               <dl className="mt-2 grid gap-x-8 gap-y-1 sm:grid-cols-4">
                 {[["Sale", link?.cin7_sale_number ?? "not linked"], ["Ex VAT", formatCents(c.subtotal_cents)], ["VAT", formatCents(c.tax_cents)], ["Total", formatCents(c.total_cents)]].map(([k, v]) => (
@@ -168,6 +170,9 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
                 )}
                 {!gates.isManager && <DisabledReason id={`${uid}-post-reason-${c.id}`} className="self-center">Only a manager can post to Cin7.</DisabledReason>}
               </div>
+              {gates.isManager && (state === "CREATED" || state === "RECONCILED" || state === "FAILED_UNCERTAIN") && p?.last_error_code !== "INVOICE_VOIDED" && (
+                <VoidRecovery what="invoice" disabled={working} loading={pendingOf(`post:${c.id}`)} onRecord={(reason) => after(() => recordVoidedInvoiceAction(projectId, c.id, reason), `post:${c.id}`, c.id)} />
+              )}
               <Feedback k={`post:${c.id}`} />
 
               {confirming === c.id && link && (
@@ -203,7 +208,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
                           )}
                           {pp.lines.length === 0 ? <p className="text-slate-600">The Cin7 Sale has no product lines.</p> : (
                             <table className="mt-1 min-w-full text-xs">
-                              <thead><tr className="text-left text-slate-600"><th className="pr-3">SKU</th><th className="pr-3 text-right">Ordered</th><th className="pr-3 text-right">Invoiced</th><th className="pr-3 text-right">Shipped</th><th className="pr-3 text-right">Remaining</th><th className="pr-3 text-right">Eligible</th><th className="pr-3">Invoice qty</th><th>Why</th></tr></thead>
+                              <thead><tr className="text-left text-slate-600"><th scope="col" className="pr-3">SKU</th><th scope="col" className="pr-3 text-right">Ordered</th><th scope="col" className="pr-3 text-right">Invoiced</th><th scope="col" className="pr-3 text-right">Shipped</th><th scope="col" className="pr-3 text-right">Remaining</th><th scope="col" className="pr-3 text-right">Eligible</th><th scope="col" className="pr-3">Invoice qty</th><th scope="col">Why</th></tr></thead>
                               <tbody>{visibleLines(pp.lines, selOf(c.id), !!onlySelected[c.id]).map((l) => (
                                 <tr key={l.sku} className="align-top"><td className="pr-3 font-mono"><label className="flex items-center gap-1"><input type="checkbox" aria-label={`Select ${l.sku}`} disabled={l.status === "UNKNOWN" || l.status === "EXCLUDED"} checked={(picked[c.id] ?? []).includes(l.sku)} onChange={(e) => applySel(c.id, toggleLine(pp.lines, selOf(c.id), l.sku, e.target.checked))} />{l.sku}</label></td>
                                   {[l.ordered, l.invoiced, l.shipped, l.remainingToInvoice, l.eligible].map((v, i) => <td key={i} className="pr-3 text-right tabular-nums">{v === null ? "?" : v}</td>)}

@@ -104,7 +104,7 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
   };
 
   if (!v) return <p className="mt-4 text-sm text-slate-600">{err ?? "Loading customer details…"}</p>;
-  if (!v.available) return <Alert tone="info">Cin7 customer lookup becomes available once the database update for customer snapshots has been applied. The customer name typed above is used until then.</Alert>;
+  if (!v.available) return <Alert tone="info">Cin7 customer lookup is not available yet. The typed customer name is used.</Alert>;
   const s = v.snapshot;
   const a = s?.billingAddress;
   const canChange = v.editable && editable;
@@ -178,7 +178,7 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
                 {s.chosenContact.source === "ENTERED" ? " (quotation-only contact)" : s.chosenContact.emailCorrection ? " (email corrected for this quotation; Cin7 unchanged)" : ""}
                 {notice && <span className="ml-2 text-emerald-700">{notice}</span>}
               </p>
-            : <p className="text-sm text-amber-900" data-testid="selected-contact" aria-live="polite">No contact selected yet. Choose one of the Cin7 contacts below, or add a quotation-only contact.</p>}
+            : <p className="text-sm text-amber-900" data-testid="selected-contact" aria-live="polite">No contact selected.</p>}
           {s.chosenContact && <p className="text-sm text-slate-800" data-testid="send-to-line">Quotation will be sent to <b>{s.chosenContact.email}</b></p>}
           {v.editable && editable && (<>
           <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${quoteId}-contact-label`}>
@@ -220,7 +220,7 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
               <input className={inputCls} aria-label="Reason for the correction" placeholder="Reason (e.g. typo in Cin7)" value={fix.reason} onChange={(e) => setFix({ ...fix, reason: e.target.value })} />
               <Button type="button" className="min-h-11" disabled={busy} onClick={() => chooseContact({ source: "CIN7_CONTACT", contactIndex: fix.index, email: fix.email, correctionReason: fix.reason }, fix.email, () => setFix(null))}>Use corrected email</Button>
               <Button type="button" className="min-h-11" variant="secondary" disabled={busy} onClick={() => setFix(null)}>Cancel</Button>
-              <p className="w-full text-xs text-slate-600">Used on this quotation only and recorded with your reason. The Cin7 contact is not changed.</p>
+              <p className="w-full text-xs text-slate-600">This quotation only. Cin7 is not changed.</p>
             </div>
           )}
           {adding && (
@@ -232,7 +232,7 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
               <input className={inputCls} aria-label="Phone (optional)" placeholder="Phone (optional)" value={entered.phone} onChange={(e) => setEntered({ ...entered, phone: e.target.value })} />
               <Button type="button" className="min-h-11" disabled={busy} onClick={() => chooseContact({ source: "ENTERED", ...entered }, entered.name || "the quotation-only contact", () => { setAdding(false); setEntered({ name: "", email: "", phone: "" }); })}>Use this contact</Button>
               </div>
-              <p className="text-xs text-slate-600">For a person who is not in Cin7: recorded in the audit trail and used on this quotation only; it is not written to Cin7.</p>
+              <p className="text-xs text-slate-600">This quotation only; not written to Cin7.</p>
             </fieldset>
           )}
           </>)}

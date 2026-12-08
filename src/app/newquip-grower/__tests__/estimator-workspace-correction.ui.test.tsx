@@ -36,7 +36,7 @@ describe("exact cents in the supplier-cost editor", () => {
   it("R193.60 stays R193.60: landed cost, selling price and the line total show their cents", async () => {
     render(createElement(SkuCostForm, { quoteId: "q1", sku: "NQ1161", label: "Concrete slats", quantity: 100, bundle: bundle(), canEdit: true, save: vi.fn(async () => ({ ok: true })), onDirty: vi.fn() }));
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     const calc = screen.getByTestId("live-calc").textContent!;
     expect(calc).toMatch(/Landed cost each\s*R\s193,60/);
     expect(calc).toMatch(/Selling price each\s*R\s232,32/);
@@ -46,7 +46,7 @@ describe("exact cents in the supplier-cost editor", () => {
   it("R800 costs R960.00 each and the 7-decimal cost is untouched", async () => {
     render(createElement(SkuCostForm, { quoteId: "q1", sku: "NQ2114", label: "PVC SST door", quantity: 24, bundle: bundle(), canEdit: true, save: vi.fn(async () => ({ ok: true })), onDirty: vi.fn() }));
     await identity();
-    type("Unit cost (up to 7 decimals)", "800"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "800"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     expect(screen.getByTestId("live-calc").textContent).toMatch(/Selling price each\s*R\s960,00/);
     expect(screen.getByTestId("live-calc").textContent).toMatch(/× 24\s*R\s23\s040,00/);
   });
@@ -68,7 +68,7 @@ describe("a save is ONE write and ONE page read, and the whole editor is current
     render(createElement(Host, { reloadMs: 20 }));
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost: Concrete slats/ }));
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     expect(pricing.getEstimatorPricingAction).toHaveBeenCalledTimes(1); // only the opening read
     fireEvent.click(screen.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(screen.getByTestId("pricing-note").textContent).toMatch(/Saved as revision 2/));
@@ -82,7 +82,7 @@ describe("a save is ONE write and ONE page read, and the whole editor is current
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost: Concrete slats/ }));
     expect(screen.getByText(/2 tasks open/)).toBeTruthy();
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(screen.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(screen.getByText(/1 task open/)).toBeTruthy()); // the heading line
     expect(screen.getByText(/partial total R\s24\s232,00/)).toBeTruthy();
@@ -95,7 +95,7 @@ describe("a save is ONE write and ONE page read, and the whole editor is current
     render(createElement(Host));
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost: Concrete slats/ }));
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(screen.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(screen.getByTestId("save-errors").textContent).toMatch(/Someone else changed this cost/));
     expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("193.60");
@@ -108,7 +108,7 @@ describe("a save is ONE write and ONE page read, and the whole editor is current
     render(createElement(Host));
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost: Concrete slats/ }));
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "193.60"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(screen.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(pricing.applyEstimatorPricingAction).toHaveBeenCalled());
     expect(vi.mocked(pricing.applyEstimatorPricingAction).mock.calls[0][3]).toEqual(stored); // base = what the edits were made against
@@ -196,7 +196,7 @@ describe("switching supplier pricing on from the new experience", () => {
     fireEvent.click(screen.getByTestId("activation-start"));
     await screen.findByTestId("activation-form");
     await identity();
-    type("Unit cost (up to 7 decimals)", "30195"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "30195"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(screen.getByRole("button", { name: "Save cost and switch on supplier pricing" }));
     await waitFor(() => expect(pricing.applyEstimatorPricingAction).toHaveBeenCalledTimes(1));
     const [qid, sub, reason, base] = vi.mocked(pricing.applyEstimatorPricingAction).mock.calls[0];
@@ -210,7 +210,7 @@ describe("switching supplier pricing on from the new experience", () => {
     fireEvent.click(screen.getByTestId("activation-start"));
     await screen.findByTestId("activation-form");
     await identity();
-    type("Unit cost (up to 7 decimals)", "30195"); type("Where this cost comes from", "Supplier quote");
+    type("Unit cost (up to 7 decimals)", "30195"); type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(screen.getByRole("button", { name: "Save cost and switch on supplier pricing" }));
     await waitFor(() => expect(screen.getByTestId("save-errors").textContent).toMatch(/project quotations only/));
     expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("30195");

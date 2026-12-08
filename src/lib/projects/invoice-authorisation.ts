@@ -43,7 +43,7 @@ export interface InvoiceAuthorisation {
   payment: string;
 }
 
-export const PAYMENT_TEXT = "Payment: not known to Toolbox";
+export const PAYMENT_TEXT = "Payment: not known here";
 const when = (iso: string | null) => (iso ? ` at ${formatSast(iso)}` : "");
 
 function postingLine(r: ClaimCin7Status): { text: string; tone: AuthTone } {

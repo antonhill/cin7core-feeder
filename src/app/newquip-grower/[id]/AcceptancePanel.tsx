@@ -1,5 +1,6 @@
 "use client";
 
+import { sastDate } from "@/lib/newquip-portal/validity";
 import { AuditDetails } from "./AuditDetails";
 import { splitEvidence } from "../technical-text";
 import { PendingNotice } from "@/components/ui/action-feedback";
@@ -30,6 +31,13 @@ const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 /** The operation name for a busy key (ids carry the response they act on). */
 const busyLabel = (b: string): string => b === "revoke" ? OP.revokeLinks : b === "record" ? OP.recordCustomerResponse : b.startsWith("attach-") ? OP.attachEvidence : b.startsWith("v-") || b.startsWith("r-") ? OP.verifyCustomerResponse : OP.loadCustomerResponse;
 
+// While an emailed acceptance awaits verification, recording by hand is secondary: collapsed, with the same form and rules inside.
+function RecordSection({ secondary, children }: { secondary: boolean; children: React.ReactNode }) {
+  const title = "Record a response";
+  if (!secondary) return <><h3 className="mt-5 text-sm font-semibold text-slate-800">{title}</h3>{children}</>;
+  return <details className="mt-5" data-testid="record-secondary"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-800">{title}</summary>{children}</details>;
+}
+
 export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId: string; onGate: (g: DeliveryGate) => void; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh. */ seed?: BundleSeed | null; onSeedUsed?: () => void }) {
   const [init] = useState(() => (seed && seedFresh(seed) && seed.delivery?.ok && seed.delivery.data ? seed.delivery.data : null));
   const seededOnce = useRef(false);
@@ -41,7 +49,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   const [response, setResponse] = useState<"ACCEPTED" | "DECLINED" | "CHANGES_REQUESTED">("ACCEPTED");
   const [choice, setChoice] = useState<ContactChoice>("delivery");
   const [alt, setAlt] = useState({ name: "", email: "", reason: "" });
-  const [f, setF] = useState({ respondedOn: new Date().toISOString().slice(0, 10), evidenceRef: "", note: "" });
+  const [f, setF] = useState({ respondedOn: sastDate(), evidenceRef: "", note: "" });
   const [files, setFiles] = useState<File[]>([]);
   const [review, setReview] = useState<Record<string, string>>({});
   const [revokeReason, setRevokeReason] = useState("");
@@ -49,7 +57,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
 
   const reload = useCallback(async () => {
     const b = await getQuoteDeliveryAction(quoteId);
-    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state }); } else setErr(b.error ?? "Could not load the customer responses.");
+    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state, evidenceNeeded: b.data.evidenceNeeded }); } else setErr(b.error ?? "Could not load the customer responses.");
   }, [quoteId, onGate]);
   useEffect(() => {
     let live = true;
@@ -69,7 +77,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   const upload = (form: FormData) => postFormToOwnRoute("/api/newquip-quote-responses", form);
 
   if (!d) return <Panel><PanelTitle>Customer response</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={OP.loadCustomerResponse} />}</Panel>;
-  if (!d.available) return <Panel><PanelTitle>Customer response</PanelTitle><Alert tone="info">Customer responses become available once the database update for customer quotations (migration 0115) has been applied.</Alert></Panel>;
+  if (!d.available) return <Panel><PanelTitle>Customer response</PanelTitle><Alert tone="info">Customer responses are not available yet.</Alert></Panel>;
 
   const statusTone: BadgeTone = d.status === "CUSTOMER_ACCEPTED" ? "success" : d.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "warning" : d.status === "CUSTOMER_DECLINED" || d.status === "CHANGES_REQUESTED" || d.status === "ACCEPTANCE_REJECTED" ? "danger" : "neutral";
   const needsFile = response === "ACCEPTED" && d.portal;
@@ -113,11 +121,11 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   return (
     <Panel>
       <div className="flex flex-wrap items-center gap-2"><PanelTitle>Customer response</PanelTitle><Status tone={statusTone}>{d.statusLabel}</Status></div>
-      <p className="mt-1 text-xs text-slate-600">Record what the customer answered and keep the evidence. Manager approval is not the customer&apos;s acceptance, and an acceptance that arrives by the emailed link only counts once it has been verified here.</p>
+      <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. An emailed acceptance counts only once verified here.</p>
       {err && <Alert tone="danger">{err}</Alert>}
       {note && <Alert tone="success">{note}</Alert>}
       {busy && <PendingNotice label={busyLabel(busy)} />}
-      {!d.portal && <Alert tone="info">Choosing the responding contact from Cin7, attaching evidence files and responses from the emailed link become available once the database update for customer responses (migration 0117) has been applied. Responses can still be recorded below.</Alert>}
+      {!d.portal && <Alert tone="info">Cin7 contacts, evidence files and emailed responses are not available yet. Record responses below.</Alert>}
       {d.portal && d.status !== "CUSTOMER_ACCEPTED" && (
         <p className="mt-2 text-xs text-slate-600" data-testid="link-state">
           {d.links.state === "ACTIVE" ? `The customer's emailed response link is active until ${d.links.expiresOn}.`
@@ -148,7 +156,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
         </div>
       ))}
 
-      <h3 className="mt-5 text-sm font-semibold text-slate-800">Record a response</h3>
+      <RecordSection secondary={pending.length > 0}>
       {d.canRecord && !d.accepted ? (
         <div className="mt-2 space-y-3" data-testid="record-form">
           <div className="flex flex-wrap items-end gap-2">
@@ -189,6 +197,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
           {needsFile && files.length === 0 && <p className="text-xs text-amber-700">Attach the evidence (for example the signed quotation or the customer&apos;s confirming email) to record an acceptance.</p>}
         </div>
       ) : <p className="mt-2 text-sm text-slate-600">{d.accepted ? "Accepted: this acceptance is final." : "A response can be recorded once the quotation has been issued. Only a Rep or Manager can record it."}</p>}
+      </RecordSection>
 
       <h3 className="mt-5 text-sm font-semibold text-slate-800">Response history</h3>
       {d.responses.length === 0 ? <p className="mt-2 text-sm text-slate-600">No response has been received yet.</p> : (

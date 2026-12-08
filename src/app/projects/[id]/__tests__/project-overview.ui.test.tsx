@@ -50,7 +50,7 @@ describe("Executive overview - populated", () => {
     renderIt();
     await screen.findByTestId("overview");
     expect(physicalAction).not.toHaveBeenCalled();
-    expect(screen.getByTestId("physical-not-loaded").textContent).toMatch(/unknown until Cin7 is read; they are not zero/);
+    expect(screen.getByTestId("physical-not-loaded").textContent).toMatch(/quantities are unknown, not zero/);
   });
 
   it("reads fulfilment on request: shows Unknown for an unreadable quantity, flags the shortage, and labels stock account-wide", async () => {
@@ -147,7 +147,7 @@ describe("Executive overview - access, empty and error states", () => {
     const cell = (label: string) => within(screen.getByTestId("deliveries")).getByText(label).nextElementSibling?.textContent;
     expect(cell("Deliveries recorded")).toBe("Unknown");
     expect(cell("Dispatched")).toBe("Unknown");
-    expect(cell("Latest delivery activity (Toolbox register)")).toBe("Unknown");
+    expect(cell("Latest delivery activity")).toBe("Unknown");
   });
 
   it("a failed load is a visible error with a working retry", async () => {

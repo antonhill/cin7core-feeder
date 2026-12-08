@@ -181,7 +181,7 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
 
   return (
     <div className="space-y-8" data-testid="overview">
-      <Section id="ov-attention" title="Needs attention" subtitle="Each item opens the workflow that resolves it.">
+      <Section id="ov-attention" title="Needs attention">
         {o.exceptions.length === 0 ? (
           <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" data-testid="no-exceptions">Nothing needs attention right now.</p>
         ) : (
@@ -203,12 +203,12 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
       {journey instanceof Error && <p role="status" className="text-xs text-slate-700" data-testid="journey-unavailable">Project journey unavailable: it could not be built from this data. The rest of the overview is unaffected.</p>}
       {journey && !(journey instanceof Error) && <JourneyMap journey={journey} onOpenTab={onOpenTab} />}
 
-      <Section id="ov-summary" title="Executive summary" subtitle={contractShownAbove ? "Original contract, approved variations and revised contract are in the project summary above. Billing here covers the original project and its variations. All amounts are ex VAT." : "All commercial amounts are ex VAT."}>
+      <Section id="ov-summary" title="Executive summary" subtitle={contractShownAbove ? "Ex VAT. Billing includes variations." : "All commercial amounts are ex VAT."}>
         <KpiGroups kpis={o.kpis} contractShownAbove={contractShownAbove} />
         {!o.costVisible && <p className="text-xs text-slate-600" data-testid="cost-hidden">Cost and margin are shown to organisation owners and administrators only.</p>}
       </Section>
 
-      <Section id="ov-commercial" title="Commercial progress" subtitle="Three different measures: site progress reported by the team, progress approved for billing, and what is billed or committed.">
+      <Section id="ov-commercial" title="Commercial progress">
         {o.milestones.map((g) => (
           <div key={g.projectId} className="space-y-1">
             <p className="text-xs font-semibold text-slate-600">{g.label}</p>
@@ -236,13 +236,13 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
         ))}
       </Section>
 
-      <Section id="ov-physical" title="Physical fulfilment" subtitle="What Cin7 holds for the Sale, read only when you ask. Physical delivery is separate from billing.">
+      <Section id="ov-physical" title="Physical fulfilment" subtitle="Read from Cin7 only when you ask. Separate from billing.">
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" variant="secondary" loading={physBusy} onClick={readFulfilment}>{o.physical.state === "loaded" ? "Refresh from Cin7" : "Read fulfilment from Cin7"}</Button>
           {o.physical.state === "loaded" && <span className="text-xs text-slate-600" data-testid="physical-asof">{o.physical.asOf ? `As of ${stamp(o.physical.asOf)}` : "As of: Not read"}</span>}
         </div>
         {o.physical.state === "error" && <Alert tone="warning">{o.physical.error}</Alert>}
-        {o.physical.state === "not_loaded" && <p className="text-sm text-slate-600" data-testid="physical-not-loaded">Not read yet. Quantities are unknown until Cin7 is read; they are not zero.</p>}
+        {o.physical.state === "not_loaded" && <p className="text-sm text-slate-600" data-testid="physical-not-loaded">Not read yet: quantities are unknown, not zero.</p>}
         {o.physical.totals && (
           <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4" data-testid="physical-totals">
             {[["Units ordered", qty(o.physical.totals.orderedUnits)], ["Units shipped", qty(o.physical.totals.shippedUnits)], ["Units still to ship", qty(o.physical.totals.remainingUnits)], ["Products short of stock", String(o.physical.totals.shortSkuCount)]].map(([k, v]) => (
@@ -253,7 +253,7 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4" data-testid="deliveries">
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2"><dt className="text-xs text-slate-600">Deliveries recorded</dt><dd className="font-semibold tabular-nums">{o.physical.deliveries ? o.physical.deliveries.total : "Unknown"}</dd></div>
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2"><dt className="text-xs text-slate-600">Dispatched</dt><dd className="font-semibold tabular-nums">{o.physical.deliveries ? o.physical.deliveries.dispatched : "Unknown"}</dd></div>
-          <div className="col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2"><dt className="text-xs text-slate-600">Latest delivery activity (Toolbox register)</dt><dd className="font-semibold">{o.physical.deliveries ? stamp(o.physical.deliveries.latestActivityAt) : "Unknown"}</dd></div>
+          <div className="col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-2"><dt className="text-xs text-slate-600">Latest delivery activity</dt><dd className="font-semibold">{o.physical.deliveries ? stamp(o.physical.deliveries.latestActivityAt) : "Unknown"}</dd></div>
         </dl>
         {o.physical.sections.map((s) => (
           <div key={s.label} className="space-y-1">
@@ -273,14 +273,14 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-slate-600">{o.physical.notes.map((n) => <li key={n}>{n}</li>)}</ul>
       </Section>
 
-      <Section id="ov-recon" title="Financial reconciliation" subtitle="Cin7 invoices against approved claims, by Sale.">
+      <Section id="ov-recon" title="Financial reconciliation">
         {o.reconciliation.scopes.map((r) => (
           <Panel key={r.projectId}>
             <PanelTitle>{r.label} · {r.saleNumber ? `Cin7 ${r.saleNumber}` : "No Cin7 Sale linked"}</PanelTitle>
             {r.claims.length === 0 ? <p className="mt-2 text-sm text-slate-600">No claims have been raised against this Sale yet.</p> : (
               <div className="mt-2">
                 <Table>
-                  <THead><TR><TH>Claim</TH><TH align="right">Amount (ex VAT)</TH><TH>Cin7 invoice</TH><TH>Cin7 invoice status (last recorded)</TH><TH>Toolbox reconciliation</TH></TR></THead>
+                  <THead><TR><TH>Claim</TH><TH align="right">Amount (ex VAT)</TH><TH>Cin7 invoice</TH><TH>Cin7 invoice status (last recorded)</TH><TH>Reconciliation</TH></TR></THead>
                   <TBody>
                     {r.claims.map((cl) => (
                       <TR key={cl.claimNumber}>
@@ -298,8 +298,8 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
           </Panel>
         ))}
         <p className="text-sm font-medium text-slate-800" data-testid="invoiced-total">Invoiced in Cin7 across all Sales: {formatCents(o.reconciliation.invoicedExVatCents)} ex VAT</p>
-        <Alert tone="info">{o.reconciliation.cin7Note}</Alert>
-        <Alert tone="warning">{o.reconciliation.xeroNote}</Alert>
+        <p className="text-xs text-slate-600">{o.reconciliation.cin7Note}</p>
+        <p className="text-xs font-medium text-amber-900">{o.reconciliation.xeroNote}</p>
       </Section>
     </div>
   );
