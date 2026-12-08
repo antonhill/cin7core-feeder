@@ -75,10 +75,10 @@ describe("final simplification: one compact header, one status per line, a compa
     expect(list.textContent).not.toMatch(/Mapping complete|Verified not yet/);
     expect(screen.queryByTestId("indicator-legend")).toBeNull();
   });
-  it("the sidebar is compact: the long help (what happens next, the four checks) is optional and closed", async () => {
+  it("the sidebar is compact: the four checks are optional and closed", async () => {
     mount();
     await screen.findByTestId("commercial-summary");
-    const help = screen.getByTestId("how-it-works");
+    const help = screen.getByTestId("readiness-checks");
     expect(help.hasAttribute("open")).toBe(false);
     expect(screen.queryByTestId("what-next")).toBeNull();
     expect(within(screen.getByTestId("commercial-summary")).queryByTestId("four-checks")).toBeNull();

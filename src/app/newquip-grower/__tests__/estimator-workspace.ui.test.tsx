@@ -86,7 +86,7 @@ describe("the workspace: header, exception-first tasks and compact indicators", 
     expect(screen.getByTestId("header-total").textContent).toBe("R\u00a07\u00a0607\u00a0144,00");
     expect(screen.getByTestId("summary-confirmed").textContent).toMatch(/R\s5\s132\s000/);
     expect(screen.getByTestId("summary-margin").textContent).not.toMatch(/verified$/);
-    expect(screen.getByTestId("four-checks").textContent).toMatch(/FOUR SEPARATE CHECKS/);
+    expect(screen.getByTestId("four-checks").textContent).toMatch(/Mapping complete.*Selling price complete.*Supplier cost complete.*Independently verified/);
   });
   it("one next action: open the first task", async () => {
     mount();
@@ -102,7 +102,7 @@ describe("the workspace: header, exception-first tasks and compact indicators", 
 describe("the PVC door on the ORIGINAL template: choose one of five candidates, then price it", () => {
   it("shows the five Cin7 candidates; saving the product alone saves ONLY the mapping through the draft save; pricing waits until a product is chosen", async () => {
     const { saveDraft } = mount();
-    fireEvent.click(await screen.findByRole("button", { name: /Choose and price: PVC SST door/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: PVC SST door/ }));
     const choice = await screen.findByTestId("product-choice");
     expect(within(choice).getAllByRole("radio").map((r) => (r as HTMLInputElement).closest("label")!.textContent!.match(/NQ\d+/)![0])).toEqual(["NQ2114", "NQ2113", "NQ2112", "NQ2161", "NQ2281"]);
     expect(screen.getByTestId("door-pricing-wait")).toBeTruthy();
@@ -123,7 +123,7 @@ describe("the PVC door on the ORIGINAL template: choose one of five candidates, 
 describe("the PVC door: choose one of three candidates, then price it", () => {
   it("shows the four Cin7 candidates (NQ3444 first, then its smaller size NQ3444-B); saving the product alone saves ONLY the mapping through the draft save; pricing waits until a product is chosen", async () => {
     const { saveDraft } = mount({ current: true });
-    fireEvent.click(await screen.findByRole("button", { name: /Choose and price: PVC SST door/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: PVC SST door/ }));
     const choice = await screen.findByTestId("product-choice");
     expect(within(choice).getAllByRole("radio").map((r) => (r as HTMLInputElement).closest("label")!.textContent!.match(/NQ[\d-]+B?\d*/)![0])).toEqual(["NQ3444", "NQ3444-B", "NQ2161", "NQ2281"]);
     for (const retired of ["NQ2112", "NQ2113", "NQ2114"]) expect(choice.textContent).not.toContain(retired); // replaced by NQ3444: no longer offered
@@ -275,7 +275,7 @@ describe("the LED manual quotation price: provisional, with a mandatory reason a
 describe("the cup drinker: confirm the seven-component package, then cost the components", () => {
   it("the component table appears only once the package is confirmed", async () => {
     const { saveDraft } = mount();
-    fireEvent.click(await screen.findByRole("button", { name: /Map and price: Cup drinker package/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: Cup drinker package/ }));
     const confirm = await screen.findByTestId("package-confirm");
     expect(screen.queryByTestId("component-table")).toBeNull();
     fireEvent.click(within(confirm).getByRole("checkbox"));
@@ -321,7 +321,7 @@ describe("typed values survive the saves that change the line underneath them", 
   it("PVC door: 'Save product and price': the product saves, the cost is refused, and the typed cost, source and the server's message are all still there", async () => {
     vi.mocked(pricing.applyEstimatorPricingAction).mockResolvedValue({ ok: false, error: "Refused by the server", errors: ["Refused by the server"] });
     render(createElement(Host));
-    fireEvent.click(await screen.findByRole("button", { name: /Choose and price: PVC SST door/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: PVC SST door/ }));
     fireEvent.click(within(await screen.findByTestId("product-choice")).getAllByRole("radio")[0]);
     await identity();
     typeCost();
@@ -334,7 +334,7 @@ describe("typed values survive the saves that change the line underneath them", 
   });
   it("PVC door: 'Save the product choice only' with a cost already typed keeps the typed cost and the cost form", async () => {
     render(createElement(Host));
-    fireEvent.click(await screen.findByRole("button", { name: /Choose and price: PVC SST door/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: PVC SST door/ }));
     fireEvent.click(within(await screen.findByTestId("product-choice")).getAllByRole("radio")[0]);
     typeCost("812.5", "Cin7 price");
     fireEvent.click(screen.getByRole("button", { name: "Save the product choice only" }));
@@ -345,7 +345,7 @@ describe("typed values survive the saves that change the line underneath them", 
   });
   it("PVC door: a product save that is refused keeps the choice and says why", async () => {
     render(createElement(Host, { onSaveDraft: () => ({ ok: false, errors: ["NQ2114 is inactive in Cin7"] }) }));
-    fireEvent.click(await screen.findByRole("button", { name: /Choose and price: PVC SST door/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: PVC SST door/ }));
     fireEvent.click(within(await screen.findByTestId("product-choice")).getAllByRole("radio")[0]);
     fireEvent.click(screen.getByRole("button", { name: "Save the product choice only" }));
     await waitFor(() => expect(screen.getByTestId("product-error").textContent).toMatch(/inactive in Cin7/));
@@ -353,7 +353,7 @@ describe("typed values survive the saves that change the line underneath them", 
   });
   it("cup drinker: confirming the package and then a change to the saved draft keep a component cost that is being typed", async () => {
     render(createElement(Host));
-    fireEvent.click(await screen.findByRole("button", { name: /Map and price: Cup drinker package/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Map product: Cup drinker package/ }));
     fireEvent.click(within(await screen.findByTestId("package-confirm")).getByRole("checkbox"));
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost for cup/ }));
     typeCost("6.5454755", "Cin7 supplier price");

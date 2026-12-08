@@ -264,12 +264,12 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
       continue;
     }
     if (l.budgetBasis && l.status !== "priced") {
-      tasks.push({ ...base, kind: "budget_basis", tags: ["PRICE"], meta: `${qtyText(l.quantity)}`, why: l.budgetBasis.kind === "fixed_selling_price" ? "Confirm the fixed Budget selling price. No supplier cost, freight or markup applies." : "Confirm the documented Budget cost basis. The project markup is applied once, with no freight. No supplier is required.", group: "decision", indicators: { mapping: "open", price: "open", cost: "na", verified: "na" }, skus: [], action: "Confirm Budget basis" });
+      tasks.push({ ...base, kind: "budget_basis", tags: ["PRICE"], meta: `${qtyText(l.quantity)}`, why: l.budgetBasis.kind === "fixed_selling_price" ? "Fixed Budget selling price. No cost, freight or markup." : "Documented Budget cost plus project markup. No freight or supplier.", group: "decision", indicators: { mapping: "open", price: "open", cost: "na", verified: "na" }, skus: [], action: "Confirm Budget basis" });
       continue;
     }
     // The M75 system price: the Estimator's own commercial price per system. It has no supplier cost and is not a product mapping, so it is a PRICE task (never a package or component task).
     if (l.status === "estimator_price_required" && l.itemKey === "flex_auger") {
-      tasks.push({ ...base, kind: "m75", tags: ["PRICE"], meta: `${qtyText(l.quantity)} systems`, why: "Enter the commercial price per system, ex VAT. Your price, by design: no supplier cost, not a product mapping.", group: "decision", indicators: { mapping: "na", price: "open", cost: "na", verified: "na" }, skus: [], action: "Enter price" });
+      tasks.push({ ...base, kind: "m75", tags: ["PRICE"], meta: `${qtyText(l.quantity)} systems`, why: "Price per system, ex VAT. No supplier cost.", group: "decision", indicators: { mapping: "na", price: "open", cost: "na", verified: "na" }, skus: [], action: "Enter price" });
       continue;
     }
     // Anything else that is waiting for the Rep (a quantity, the penning pig size): named, not a task for the Estimator.
@@ -297,17 +297,17 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
     }
     // ── a task ──
     if (isPackage && unresolvedParts) {
-      tasks.push({ ...base, kind: "manual", tags: ["COMPONENTS", "PRICE"], meta: `${qtyText(l.quantity)} × ${l.components!.length} parts`, why: "No SKU yet. Manual price with a reason and evidence, provisional.", group: "decision", indicators: { mapping: "open", price: "open", cost: "na", verified: "na" }, skus: [], action: "Quote price" });
+      tasks.push({ ...base, kind: "manual", tags: ["COMPONENTS", "PRICE"], meta: `${qtyText(l.quantity)} × ${l.components!.length} parts`, why: "No SKU. Provisional manual price with evidence.", group: "decision", indicators: { mapping: "open", price: "open", cost: "na", verified: "na" }, skus: [], action: "Quote price" });
     } else if (isPackage) {
       const confirmed = facts.confirmedPackages.includes(l.itemKey as string);
       // Components that already carry a stored cost (an automatic one included) are never asked for again: only the missing ones are named.
       const uncosted = skus.filter((s) => { const r = rowOf(view.rows, s); return !r || r.costState === "missing"; }).length;
       const confirmOnly = !confirmed && uncosted === 0 && skus.length > 0;
-      tasks.push({ ...base, kind: "package", confirmOnly, tags: ["COMPONENTS", "PRICE"], meta: `${qtyText(l.quantity)} × ${l.components!.length} components`, why: confirmOnly ? `Confirm the package. All ${l.components!.length} components already have a cost; none is asked for again.` : uncosted === 0 ? `Check the ${l.components!.length} component costs.` : uncosted < skus.length ? (confirmed ? `Cost the ${uncosted} component${uncosted === 1 ? "" : "s"} without a cost (the others are already costed).` : `Confirm the package, then cost the ${uncosted} component${uncosted === 1 ? "" : "s"} without a cost (the others are already costed).`) : confirmed ? `Cost ${l.components!.length} components (or a manual price with evidence).` : `Confirm the package, then cost ${l.components!.length} components (or a manual price with evidence).`, group: "decision", indicators: { mapping: confirmed ? "done" : "open", price: "open", cost: confirmed ? ci.cost : "open", verified: confirmed ? ci.verified : "wait" }, skus, action: confirmOnly ? "Confirm package" : confirmed ? "Cost components" : "Map and price" });
+      tasks.push({ ...base, kind: "package", confirmOnly, tags: ["COMPONENTS", "PRICE"], meta: `${qtyText(l.quantity)} × ${l.components!.length} components`, why: confirmOnly ? `Confirm the package. All ${l.components!.length} components already have a cost; none is asked for again.` : uncosted === 0 ? `Check the ${l.components!.length} component costs.` : uncosted < skus.length ? (confirmed ? `Cost the ${uncosted} component${uncosted === 1 ? "" : "s"} without a cost (the others are already costed).` : `Confirm the package, then cost the ${uncosted} component${uncosted === 1 ? "" : "s"} without a cost (the others are already costed).`) : confirmed ? `Cost ${l.components!.length} components (or a manual price with evidence).` : `Confirm the package, then cost ${l.components!.length} components (or a manual price with evidence).`, group: "decision", indicators: { mapping: confirmed ? "done" : "open", price: "open", cost: confirmed ? ci.cost : "open", verified: confirmed ? ci.verified : "wait" }, skus, action: confirmOnly ? "Confirm package" : confirmed ? "Cost components" : "Map product" });
     } else if (l.status === "unmapped" || !l.sku) {
-      tasks.push({ ...base, kind: "product", tags: ["PRODUCT", "PRICE"], meta: `${qtyText(l.quantity)}`, why: "No product chosen. Choose the product, then cost it.", group: "decision", indicators: { mapping: "open", price: "open", cost: "open", verified: "wait" }, skus: [], action: "Choose and price" });
+      tasks.push({ ...base, kind: "product", tags: ["PRODUCT", "PRICE"], meta: `${qtyText(l.quantity)}`, why: "No product mapped.", group: "decision", indicators: { mapping: "open", price: "open", cost: "open", verified: "wait" }, skus: [], action: "Map product" });
     } else {
-      tasks.push({ ...base, kind: "cost", tags: ["COST"], meta: `${qtyText(l.quantity)} × ${l.sku}`, why: "Needs a supplier cost.", group: "cost", indicators: { mapping: "done", price: "open", cost: ci.cost, verified: ci.verified }, skus, action: ci.cost === "done" ? "Review cost" : "Enter cost" });
+      tasks.push({ ...base, kind: "cost", tags: ["COST"], meta: `${qtyText(l.quantity)} × ${l.sku}`, why: "Cost missing.", group: "cost", indicators: { mapping: "done", price: "open", cost: ci.cost, verified: ci.verified }, skus, action: ci.cost === "done" ? "Review cost" : "Enter cost" });
     }
   }
   const ordered = [...tasks.filter((t) => t.group === "decision"), ...tasks.filter((t) => t.group === "cost")].map((t, k) => ({ ...t, n: k + 1 }));
@@ -408,30 +408,30 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
   const first = ordered[0];
   const g0 = gates[0];
   const taskHeadline = (t: Omit<WorkspaceTask, "n"> & { n: number }): string => (t.kind === "m75" ? `Enter the M75 system price` : t.kind === "cost" ? `Enter the supplier cost for ${t.label.toLowerCase()}` : t.kind === "product" ? `Choose and price ${t.label.toLowerCase()}` : t.kind === "manual" ? `Quote a manual price for ${t.label.toLowerCase()}` : t.confirmOnly ? `Confirm ${t.label.toLowerCase()}` : `Confirm and cost ${t.label.toLowerCase()}`);
-  if (facts.state === "MANAGER_APPROVED_FINAL") next = { kind: "approved", headline: "Approved", detail: "This quotation is approved and sealed.", button: null };
-  else if (facts.state === "REP_DRAFT" && (facts.revision ?? 1) > 1 && !facts.canEdit) next = { kind: "wait_rep", headline: "Waiting for the Rep to reconfirm the amount and submit it again", detail: "The quotation is with the Rep. You can read it here; nothing changes until it comes back.", button: null };
+  if (facts.state === "MANAGER_APPROVED_FINAL") next = { kind: "approved", headline: "Approved", detail: "Approved and sealed.", button: null };
+  else if (facts.state === "REP_DRAFT" && (facts.revision ?? 1) > 1 && !facts.canEdit) next = { kind: "wait_rep", headline: "Waiting for the Rep to reconfirm the amount and submit it again", detail: "With the Rep. Read-only.", button: null };
   else if (g0?.id === "tasks" && facts.canEdit && retryable > 0 && ordered.every((t) => t.kind === "cost")) {
     // Only exceptions remain and Cin7 may still price some of them: ONE obvious action reads them (decisions to confirm always come first).
-    next = { kind: "price_from_cin7", headline: `Price ${retryable} product${retryable === 1 ? "" : "s"} from Cin7`, detail: "Reads each supplier cost from Cin7 (read only), applies the commercial settings, and leaves the costs awaiting Manager verification.", button: "Price from Cin7" };
+    next = { kind: "price_from_cin7", headline: `Price ${retryable} product${retryable === 1 ? "" : "s"} from Cin7`, detail: "Read-only from Cin7. Costs then need Manager verification.", button: "Price from Cin7" };
   } else if (g0?.id === "tasks") {
     next = facts.canEdit
       ? { kind: "open_task", headline: taskHeadline(first), detail: first.why, taskId: first.id, button: `Open task 1 of ${open}` }
       : { kind: "read_only", headline: `${open} task${open === 1 ? "" : "s"} waiting for the Estimator`, detail: "Only an Estimator enters pricing.", button: null };
-  } else if (g0?.id === "rep_items" || g0?.id === "incomplete") next = { kind: "wait_rep_items", headline: g0.text, detail: "These belong to the Rep. Nothing here can be signed off until they are complete.", button: null };
+  } else if (g0?.id === "rep_items" || g0?.id === "incomplete") next = { kind: "wait_rep_items", headline: g0.text, detail: "Sign-off waits for the Rep.", button: null };
   else if (g0?.id === "evidence") next = facts.canEdit
-    ? { kind: "record_evidence", headline: `Record the pricing evidence for ${evidenceMissing[0].label.toLowerCase()}`, detail: "Manual and Estimator-priced lines need a short evidence note before sign-off. It does not change any price.", button: "Record evidence" }
+    ? { kind: "record_evidence", headline: `Record the pricing evidence for ${evidenceMissing[0].label.toLowerCase()}`, detail: "Needed before sign-off. Changes no price.", button: "Record evidence" }
     : { kind: "read_only", headline: "The Estimator records the pricing evidence", detail: "", button: null };
-  else if (g0?.id === "with_rep") next = { kind: "wait_rep", headline: "Waiting for the Rep to confirm the new amount", detail: "The amount changed, so the Rep reconfirms it with the customer before anyone verifies costs. You will see it again when they submit.", button: null };
+  else if (g0?.id === "with_rep") next = { kind: "wait_rep", headline: "Waiting for the Rep to confirm the new amount", detail: "The Rep reconfirms with the customer before costs are verified.", button: null };
   else if (g0?.id === "amount") next = facts.canEdit
-    ? { kind: "return_to_rep", headline: "Return to the Rep to reconfirm the new amount", detail: "The total is no longer the amount the customer confirmed. The Rep sees only the new price, never your costs. Sign-off stays locked until they confirm it.", button: "Return to Rep" }
+    ? { kind: "return_to_rep", headline: "Return to the Rep to reconfirm the new amount", detail: "The total differs from the confirmed amount. Sign-off is locked. The Rep sees prices, not costs.", button: "Return to Rep" }
     : { kind: "read_only", headline: "The Estimator returns this to the Rep to reconfirm the amount", detail: "", button: null };
   else if (g0?.id === "costs") next = facts.canReview
-    ? { kind: "verify_costs", headline: `Verify ${required - verifiedN} supplier cost${required - verifiedN === 1 ? "" : "s"}`, detail: "Check each cost against its evidence. You cannot verify a cost you entered yourself.", button: "Verify costs" }
+    ? { kind: "verify_costs", headline: `Verify ${required - verifiedN} supplier cost${required - verifiedN === 1 ? "" : "s"}`, detail: "You cannot verify your own entries.", button: "Verify costs" }
     : { kind: "wait_manager", headline: `Waiting for a Manager to verify ${required - verifiedN} supplier cost${required - verifiedN === 1 ? "" : "s"}`, detail: "You cannot verify your own entries.", button: null };
   else if (!facts.signedOff) next = facts.canEdit
     ? { kind: "sign_off", headline: "Sign off this quotation", detail: "Costs are verified and the Rep has confirmed the amount.", button: "Go to sign-off" }
     : { kind: "read_only", headline: "Waiting for the Estimator to sign off", detail: "", button: null };
-  else next = { kind: "wait_manager_approval", headline: "Next: Manager approval", detail: "The Estimator has signed off. A Manager approves or returns it.", button: "Open Manager approval" };
+  else next = { kind: "wait_manager_approval", headline: "Next: Manager approval", detail: "Estimator signed off.", button: "Open Manager approval" };
 
   return { tasks: ordered, repItems, complete, summary, next, auto };
 }

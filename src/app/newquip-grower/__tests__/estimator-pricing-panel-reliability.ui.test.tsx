@@ -332,10 +332,10 @@ describe("another estimator changed the stored pricing: rebase, conflicts, and a
     const offView = buildPricingWorkspace({ quoteType: "project", pricing: undefined, budget: evalOf(readyDraft()).budget, originalTotalCents: 860_954_240, originalCapturedAt: "2026-11-12T08:00:00.000Z", nowIso: "2026-11-12T09:00:00.000Z" });
     get.mockResolvedValue({ ok: true, data: { ...bundle(stored()), view: offView, current: null } });
     r.rerender(createElement(EstimatorPricingPanel, { quoteId: "q1", refreshKey: "h2" }));
-    await waitFor(() => expect(screen.getByText(/Off: priced from the POC workbook/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Off · Reference prices/)).toBeTruthy());
     expect(screen.queryByTestId("switched-off-elsewhere")).toBeNull();
     expect(screen.queryByTestId("unsaved-banner")).toBeNull();
-    expect(screen.getByTestId("pricing-save").textContent).toBe("Switch on supplier pricing");
+    expect(screen.getByTestId("pricing-save").textContent).toBe("Save and switch on");
   });
   it("the 're-enable' notice is not shown to a viewer who has no Save (read-only)", async () => {
     const r = await mount(bundle(stored()), { refreshKey: "h1" });
@@ -343,7 +343,7 @@ describe("another estimator changed the stored pricing: rebase, conflicts, and a
     const offView = buildPricingWorkspace({ quoteType: "project", pricing: undefined, budget: evalOf(readyDraft()).budget, originalTotalCents: 860_954_240, originalCapturedAt: "2026-11-12T08:00:00.000Z", nowIso: "2026-11-12T09:00:00.000Z" });
     get.mockResolvedValue({ ok: true, data: { ...bundle(stored()), view: offView, current: null } });
     r.rerender(createElement(EstimatorPricingPanel, { quoteId: "q1", refreshKey: "h2", editable: false }));
-    await waitFor(() => expect(screen.getByText(/Off: priced from the POC workbook/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Off · Reference prices/)).toBeTruthy());
     expect(screen.queryByTestId("switched-off-elsewhere")).toBeNull();
     expect(screen.queryByTestId("pricing-save")).toBeNull();
   });
