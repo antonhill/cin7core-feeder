@@ -131,7 +131,7 @@ describe("F-12 Solution Builder disabled controls say why", () => {
     expect(described(ret)).toMatch(/enter the reason for returning it/);
     // The status banner says it once. Since the LED package is SKU-backed (nothing blocks on a missing mapping), the Manager's recorded-exception control is on screen too and repeats the reason
     // as ITS OWN disabled reason: that second sentence belongs to a different button.
-    const waiting = screen.getAllByText(/Waiting for the Estimator/);
+    const waiting = screen.getAllByText(/awaiting Estimator sign-off/);
     expect(waiting.filter((n) => n.closest('[role="status"]'))).toHaveLength(1);
     expect(waiting.length).toBeLessThanOrEqual(2);
     fireEvent.change(screen.getByLabelText(/Return to rep/), { target: { value: "Price wrong" } });
@@ -143,7 +143,7 @@ describe("F-12 Solution Builder disabled controls say why", () => {
     await open("3", ["MANAGER"], "ESTIMATOR_REVIEW", "Return to rep — reason");
     const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
-    expect(described(approve)).toMatch(/Waiting for the Estimator/);
+    expect(described(approve)).toMatch(/awaiting Estimator sign-off/);
     cleanup();
     await open("3", ["REP"], "ESTIMATOR_REVIEW", "Final approval needs the Manager role.");
     const approve2 = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
