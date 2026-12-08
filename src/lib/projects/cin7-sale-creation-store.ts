@@ -195,7 +195,7 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
     return { creation: (u.data as CreationRow[])[0], state, message, alreadyCreated: false, linked: false };
   };
   if (outcome.kind === "rejected") {
-    return rec({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "INVALID_REQUEST", last_error_message: trunc(outcome.message), completed_at: done }, "FAILED_CONFIRMED_NO_WRITE", SALE_MESSAGES.safeFailure);
+    return rec({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "NOT_SENT", last_error_message: trunc(outcome.message), completed_at: done }, "FAILED_CONFIRMED_NO_WRITE", SALE_MESSAGES.safeFailure);
   }
   if (outcome.kind === "uncertain") {
     return rec({

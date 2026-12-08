@@ -298,7 +298,7 @@ export async function postClaimToCin7(
     message = same ? `Created in Cin7 as ${outcome.invoiceNumber}.` : `Created in Cin7 as ${outcome.invoiceNumber}, but ${MESSAGES.mismatch} ${differences.join("; ")}.`;
   } else if (outcome.kind === "rejected") {
     state = "FAILED_CONFIRMED_NO_WRITE";
-    patch = { posting_state: state, last_error_code: `HTTP_${outcome.httpStatus}`, last_error_message: trunc(outcome.message), completed_at: done };
+    patch = { posting_state: state, last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "NOT_SENT", last_error_message: trunc(outcome.message), completed_at: done };
     message = MESSAGES.safeFailure;
   } else {
     state = "FAILED_UNCERTAIN";
