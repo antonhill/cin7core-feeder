@@ -26,6 +26,7 @@ import { NEWQUIP_POC_CIN7_INSTANCE_ID, OPERATIONAL_CUSTOMER_DENYLIST, isNewquipP
 import { buildCin7Port, singleActiveInstanceId } from "@/lib/projects/cin7-adapter";
 import { buildSaleCreationPort } from "@/lib/projects/cin7-sale-creation-adapter";
 import { createSaleForProject, loadCreation, reconcileSaleCreation, type CreationRow } from "@/lib/projects/cin7-sale-creation-store";
+import { recordVoidedInvoice, recordVoidedSale, type VoidResult } from "@/lib/projects/cin7-void-recovery";
 import { recoverLinkExistingSale } from "@/lib/projects/cin7-sale-recovery-store";
 import { listPostings, loadSaleLink, postClaimToCin7, reconcileClaimPosting, type PostingRow, type SaleLinkRow, type WriteGates } from "@/lib/projects/cin7-posting-store";
 
@@ -166,6 +167,40 @@ export async function reconcileClaimPostingAction(projectId: string, claimId: st
     const r = await reconcileClaimPosting(db, buildCin7Port(db, orgId, link.instance_id), gates, { orgId, projectId, claimId });
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.claim_cin7_reconcile", summary: `Reconciled a claim posting: ${r.state} (read-only against Cin7)`, detail: { projectId, claimId, postingId: r.posting.id, state: r.state } });
     return { ok: true, data: { state: r.state, message: r.message } };
+  } catch (e) {
+    return { ok: false, error: message(e) };
+  }
+}
+
+/** Manager only, reason required. READ-ONLY against Cin7: records that a claim's invoice is VOIDED there. */
+export async function recordVoidedInvoiceAction(projectId: string, claimId: string, reason: string): Promise<Cin7ActionResult<VoidResult>> {
+  try {
+    const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
+    const gates = await gatesFor(orgId);
+    const db = createServiceRoleClient();
+    await guardBillingScope(db, orgId, projectId, gates.isManager);
+    const link = await loadSaleLink(db, orgId, projectId);
+    if (!link) throw new Error("This project has no linked Cin7 Sale.");
+    const r = await recordVoidedInvoice(db, buildCin7Port(db, orgId, link.instance_id), gates, email ?? "unknown", { orgId, projectId, claimId, reason });
+    await logActivity(db, { orgId, actor: { userId, email }, action: "projects.claim_cin7_void_recorded", summary: "Recorded a voided Cin7 invoice (read-only against Cin7)", detail: { projectId, claimId, documents: r.documents, retryAllowed: r.retryAllowed, reason: reason.trim() } });
+    return { ok: true, data: r };
+  } catch (e) {
+    return { ok: false, error: message(e) };
+  }
+}
+
+/** Manager only, reason required. READ-ONLY against Cin7: records that the project's Sales Order is VOIDED there. */
+export async function recordVoidedSaleAction(projectId: string, reason: string): Promise<Cin7ActionResult<VoidResult>> {
+  try {
+    const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
+    const gates = await gatesFor(orgId);
+    const db = createServiceRoleClient();
+    await guardBillingScope(db, orgId, projectId, gates.isManager);
+    const instanceId = (await loadSaleLink(db, orgId, projectId))?.instance_id ?? (await loadCreation(db, orgId, projectId))?.instance_id;
+    if (!instanceId) throw new Error("This project has no Cin7 Sales Order to record.");
+    const r = await recordVoidedSale(db, buildSaleCreationPort(db, orgId, instanceId), gates, email ?? "unknown", { orgId, projectId, reason });
+    await logActivity(db, { orgId, actor: { userId, email }, action: "projects.cin7_sale_void_recorded", summary: "Recorded a voided Cin7 Sales Order (read-only against Cin7)", detail: { projectId, documents: r.documents, retryAllowed: r.retryAllowed, reason: reason.trim() } });
+    return { ok: true, data: r };
   } catch (e) {
     return { ok: false, error: message(e) };
   }

@@ -14,9 +14,10 @@ import { POST_CONFIRMATION_TEXT, canReconcile, canSend, memoFor, type PostingDis
 import { clearSelection, populateEligible, selectAllEligible, selectionToQuantities, toggleLine, visibleLines } from "@/lib/projects/invoice-selection";
 import type { PreparedInvoice } from "@/lib/projects/invoice-proposal-store";
 import { DisabledReason } from "./DisabledReason";
+import { VoidRecovery } from "./VoidRecovery";
 import { InvoiceStatusSection } from "./InvoiceStatusSection";
 import { PostingInvoiceLines } from "./ClaimInvoiceStatus";
-import { getCin7PostingStatusAction, recoverLinkCin7SaleAction, getInvoiceProposalAction, postClaimToCin7Action, reconcileClaimPostingAction, type Cin7PostingStatus } from "../cin7-actions";
+import { getCin7PostingStatusAction, recoverLinkCin7SaleAction, getInvoiceProposalAction, postClaimToCin7Action, reconcileClaimPostingAction, recordVoidedInvoiceAction, recordVoidedSaleAction, type Cin7PostingStatus } from "../cin7-actions";
 
 // Cin7 Core: link the Project to ONE Advanced Sale, then post each APPROVED claim as ONE invoice. Everything here is display + intent:
 // the server re-checks the rollout flag, the org, the manager role, the claim state and the confirmation on every call.
@@ -118,6 +119,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
             ))}
           </dl>
         ) : <p className="mt-1 text-slate-600">No Cin7 Sales Order yet. Use <strong>Create the Cin7 Sales Order</strong> above: products and charges come from the approved quotation, and the order is checked and linked automatically.</p>}
+        {link && gates.isManager && <><VoidRecovery what="Sales Order" disabled={working} loading={pendingOf("post:void-sale")} onRecord={(reason) => after(() => recordVoidedSaleAction(projectId, reason), "post:void-sale")} /><Feedback k="post:void-sale" /></>}
         {!link && gates.isOrgAdmin && (
           <details className="mt-3 rounded border border-amber-200 bg-amber-50/40 p-3">
             <summary className="cursor-pointer py-1.5 text-xs font-medium text-amber-800">Advanced / administrative recovery (administrators only): attach an existing Cin7 Sale</summary>
@@ -145,7 +147,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
             <div key={c.id} className="rounded-lg border border-slate-200 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-medium text-slate-900">{c.claim_number}</div>
-                <Status tone={TONE[state]}>{LABEL[state]}</Status>
+                {p?.last_error_code === "INVOICE_VOIDED" ? <Status tone="danger">VOIDED IN CIN7</Status> : <Status tone={TONE[state]}>{LABEL[state]}</Status>}
               </div>
               <dl className="mt-2 grid gap-x-8 gap-y-1 sm:grid-cols-4">
                 {[["Sale", link?.cin7_sale_number ?? "not linked"], ["Ex VAT", formatCents(c.subtotal_cents)], ["VAT", formatCents(c.tax_cents)], ["Total", formatCents(c.total_cents)]].map(([k, v]) => (
@@ -168,6 +170,9 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
                 )}
                 {!gates.isManager && <DisabledReason id={`${uid}-post-reason-${c.id}`} className="self-center">Only a manager can post to Cin7.</DisabledReason>}
               </div>
+              {gates.isManager && (state === "CREATED" || state === "RECONCILED" || state === "FAILED_UNCERTAIN") && p?.last_error_code !== "INVOICE_VOIDED" && (
+                <VoidRecovery what="invoice" disabled={working} loading={pendingOf(`post:${c.id}`)} onRecord={(reason) => after(() => recordVoidedInvoiceAction(projectId, c.id, reason), `post:${c.id}`, c.id)} />
+              )}
               <Feedback k={`post:${c.id}`} />
 
               {confirming === c.id && link && (

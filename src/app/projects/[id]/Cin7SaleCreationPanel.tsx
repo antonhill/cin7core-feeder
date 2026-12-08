@@ -1,5 +1,6 @@
 "use client";
 
+import { VoidRecovery } from "./VoidRecovery";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import type { Reconciled } from "@/components/ui/action-feedback";
@@ -23,7 +24,7 @@ import { CREATE_CONFIRMATION_TEXT } from "@/lib/projects/cin7-sale-creation";
 import { formatCents, type ProjectView } from "@/lib/projects/project-view";
 import { VariationProductPicker, type PickedProduct } from "./VariationProductPicker";
 import type { PackageMapping } from "@/lib/projects/package-mapping-store";
-import { getCin7ReferenceOptionsAction, type Cin7ReferenceOptions, createCin7SaleAction, searchMappingProductsAction, getPackageMappingAction, getCin7SaleCreationStatusAction, reconcileCin7SaleCreationAction, resolveScopeItemAction, runP0ChecklistAction, type Cin7SaleCreationStatus } from "../cin7-actions";
+import { getCin7ReferenceOptionsAction, type Cin7ReferenceOptions, createCin7SaleAction, searchMappingProductsAction, getPackageMappingAction, getCin7SaleCreationStatusAction, reconcileCin7SaleCreationAction, recordVoidedSaleAction, resolveScopeItemAction, runP0ChecklistAction, type Cin7SaleCreationStatus } from "../cin7-actions";
 
 // Create the project's Cin7 ADVANCED SALE. The physical products come from the project's APPROVED PRODUCT SCOPE (inherited from the quotation,
 // or from the variation): nobody types or picks SKUs here. Anything the scope cannot identify as a real Cin7 SKU is listed as a blocker and
@@ -100,7 +101,7 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
       setChecking(false);
       return r;
     }, undefined, key, {
-      pending: key === "sale:create" ? OP.createSalesOrder : key === "sale:reconcile" ? OP.readBackCin7 : "Saving the scope decision…",
+      pending: key === "sale:create" ? OP.createSalesOrder : key === "sale:reconcile" || key === "sale:void" ? OP.readBackCin7 : "Saving the scope decision…",
       success: (_v, res) => (res.data as { message?: string } | undefined)?.message ?? "Done.",
       exclusive: true, cin7: true,
       doneAfterReconcile: key === "sale:create" ? "The Sales Order request was recorded (its response was lost). Its state is shown below: reconcile to verify and link it." : undefined,
@@ -234,6 +235,10 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
           )}
           {creation.creation_state !== "RECONCILED" && creation.creation_state !== "FAILED_CONFIRMED_NO_WRITE" && (working || !gates.isManager) && <DisabledReason id={`${uid}-sale-reconcile-reason`}>{!gates.isManager ? "Only a manager can reconcile the Sales Order with Cin7." : "Reconcile is disabled while another action is in progress."}</DisabledReason>}
           <Feedback k="sale:reconcile" />
+          {gates.isManager && !st.linked && (creation.creation_state === "FAILED_UNCERTAIN" || creation.creation_state === "CREATED") && (
+            <VoidRecovery what="Sales Order" disabled={working} loading={false} onRecord={(reason) => after(() => recordVoidedSaleAction(projectId, reason), "sale:void")} />
+          )}
+          <Feedback k="sale:void" />
           <Feedback k="sale:create" />{/* the Create form is gone once a record exists, so a "recorded" message about it must show here */}
           {creation.creation_state === "FAILED_UNCERTAIN" && <p className="text-xs text-slate-600">Do not retry. Reconcile first; if a Sale exists but is incomplete, complete or void it in Cin7. An administrator can use the recovery option on the Cin7 Core panel only if the existing Sale is verifiably this project&apos;s.</p>}
         </div>)}
