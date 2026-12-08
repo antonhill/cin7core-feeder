@@ -24,8 +24,8 @@ import { loadQuote } from "./quote-store";
 import { verifyStoredPin } from "@/lib/newquip-builder/template-store";
 import { evaluationContext } from "./context";
 import { latestSnapshot } from "./customer-store";
-import { latestProfile, supabaseStorage } from "./document-store";
-import { testBasisReason } from "./test-values-guard";
+import { latestGovernance, latestProfile, supabaseStorage } from "./document-store";
+import { customerDocumentRefusal } from "./commercial-readiness";
 import { describeProfileProblems, profileProblems } from "./company-profile";
 import { isValidEmail } from "./customer-snapshot";
 import { BUDGET_DISCLAIMER, buildBudgetDocumentModel, presentsPartialAsTotal, type BudgetDocumentModel } from "./budget-document";
@@ -64,9 +64,10 @@ export async function prepareBudget(db: Db, orgId: string, quoteId: string, env:
   // BUDGET evaluation: cost withheld (selling prices only) and evidence-complete packages priced PROVISIONALLY. Nothing is confirmed and no other flow uses this option.
   const ev = evaluateDraft(q.draft, { ...evaluationContext(true), provisionalPackages: true, budgetAsOf: today() });
   if (!ev.budget) throw new Error("The quotation has no valid configuration yet (check the room measurements); there is nothing to put in a budget quotation.");
-  if (!testMode) { // a real customer document: the same test-data guard as the final quotation
-    const reason = testBasisReason({ lines: ev.budget.lines.filter((l) => l.status === "priced").map((l) => ({ sku: l.sku, pricedBy: l.pricedBy, note: l.reason, components: l.components })), pricing: q.draft.estimator.pricing }, profile.profile);
-    if (reason) throw new Error(`The budget quotation was not produced: ${reason}.`);
+  if (!testMode) { // a real customer document: the same commercial-readiness validation as the final quotation
+    const lines = ev.budget.lines.filter((l) => l.status === "priced").map((l) => ({ itemKey: l.itemKey, sku: l.sku, pricedBy: l.pricedBy, note: l.reason, components: l.components, quantity: l.quantity, unitPriceExVat: l.unitPrice }));
+    const reason = customerDocumentRefusal({ quoteId, basis: { lines, charges: q.draft.estimator.charges, pricing: q.draft.estimator.pricing }, profile: profile.profile, approvals: (await latestGovernance(db, orgId)).approvals });
+    if (reason) throw new Error(`The budget quotation was not produced: ${reason.replace(/\.$/, "")}.`);
   }
   const snap = (await latestSnapshot(db, orgId, quoteId))?.snapshot ?? null;
   const contact = snap?.chosenContact ? { name: snap.chosenContact.name, email: snap.chosenContact.email } : null;

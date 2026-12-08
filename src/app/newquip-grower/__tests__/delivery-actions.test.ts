@@ -31,6 +31,9 @@ import * as documents from "../document-actions";
 import * as delivery from "../delivery-actions";
 import * as customer from "../customer-actions";
 import { GET as download } from "@/app/api/newquip-quote-documents/[id]/route";
+import { approveForTest } from "@/lib/newquip-quotes/__tests__/approve-for-test";
+/** A Manager saves the company details and approves what the quotation would print. */
+const saveApproved = async () => { await documents.saveCompanyProfileAction(PROFILE); await approveForTest(db, (db.rows("newquip_quotes")[0] as { org_id: string }).org_id, "q1"); };
 
 const PROFILE = { brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
 const as = (roles: string[], opts: { email?: string; demo?: boolean; admin?: boolean } = {}) => {
@@ -58,7 +61,7 @@ describe("who may do what (server-side)", () => {
     expect(db.rows("newquip_company_profiles")).toHaveLength(1);
   });
   it("issuing needs Rep or Manager; an Estimator-only user cannot; nothing is generated", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE);
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved();
     as(["ESTIMATOR"]);
     expect((await documents.issueQuoteDocumentAction("q1")).error).toMatch(/permission to issue/);
     expect(files.size).toBe(0);
@@ -67,7 +70,7 @@ describe("who may do what (server-side)", () => {
     expect(r.ok).toBe(true); expect(files.size).toBe(1);
   });
   it("sending is an explicit REP action: Manager-only and Estimator-only callers are refused, and nothing is sent", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); const issued = await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); const issued = await documents.issueQuoteDocumentAction("q1");
     for (const roles of [["MANAGER"], ["ESTIMATOR"]]) {
       as(roles, { admin: true });
       const r = await delivery.sendQuoteToCustomerAction("q1", { documentId: issued.data!.documentId, to: ["rep@sparkconsulting.co.za"], message: "", idempotencyKey: "key-aaaa-0001" });
@@ -76,7 +79,7 @@ describe("who may do what (server-side)", () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
   it("a Rep sends in Preview: allowlisted recipient gets it, a real customer is suppressed; the view says ACCEPTED vs SUPPRESSED, sent status follows", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); const issued = await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); const issued = await documents.issueQuoteDocumentAction("q1");
     as(["REP"]);
     const real = await delivery.sendQuoteToCustomerAction("q1", { documentId: issued.data!.documentId, to: ["piet@boerdery.example"], message: "", idempotencyKey: "key-aaaa-0001" });
     expect(real.data).toMatchObject({ status: "SUPPRESSED" }); expect(sendEmail).not.toHaveBeenCalled();
@@ -87,7 +90,7 @@ describe("who may do what (server-side)", () => {
     expect(ok.data!.view.policy.restricted).toBe(true);
   });
   it("recording the customer's response needs Rep or Manager; an Estimator-only user cannot; acceptance flips the status", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); const issued = await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); const issued = await documents.issueQuoteDocumentAction("q1");
     const input = { documentId: issued.data!.documentId, response: "ACCEPTED" as const, contactName: "Piet", respondedOn: new Date().toISOString().slice(0, 10), evidenceRef: "email 29 Oct" };
     as(["ESTIMATOR"]);
     expect((await delivery.recordCustomerResponseAction("q1", input)).error).toMatch(/permission to record/);
@@ -96,7 +99,7 @@ describe("who may do what (server-side)", () => {
     expect(r.data).toMatchObject({ status: "CUSTOMER_ACCEPTED", accepted: true, canSend: false });
   });
   it("DEMO MODE: the effective identity's role applies (a demo Estimator cannot send), and the real owner is recorded on a demo Rep's send", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); const issued = await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); const issued = await documents.issueQuoteDocumentAction("q1");
     as(["ESTIMATOR"], { demo: true, email: "estimator@sparkconsulting.co.za" });
     expect((await delivery.sendQuoteToCustomerAction("q1", { documentId: issued.data!.documentId, to: ["rep@sparkconsulting.co.za"], message: "", idempotencyKey: "key-demo-0001" })).error).toMatch(/Only a Rep/);
     as(["REP"], { demo: true, email: "rep@sparkconsulting.co.za" });
@@ -105,7 +108,7 @@ describe("who may do what (server-side)", () => {
     expect(db.rows("newquip_quote_sends")[0]).toMatchObject({ sent_by_email: "rep@sparkconsulting.co.za", sent_by_owner_email: "testing@sparkconsulting.co.za" });
   });
   it("organisation isolation: a quotation of another organisation is 'not found' to every action", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); await documents.issueQuoteDocumentAction("q1");
     db.rows("newquip_quotes")[0].org_id = "org-b";
     as(["REP", "MANAGER"], { admin: true });
     for (const r of [await documents.getQuoteDocumentsAction("q1"), await documents.issueQuoteDocumentAction("q1"), await delivery.getQuoteDeliveryAction("q1")]) expect(r.error).toMatch(/not found/i);
@@ -116,7 +119,7 @@ const UUID = "11111111-2222-3333-4444-555555555555";
 describe("authenticated download route", () => {
   const call = (id: string) => download(new Request("http://x/api"), { params: Promise.resolve({ id }) });
   it("streams the issued PDF with private no-store headers to an authorised member of the owning organisation, and re-verifies its hash", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); await documents.issueQuoteDocumentAction("q1");
     db.rows("newquip_quote_documents")[0].id = UUID; const issued = { data: { documentId: UUID } };
     const res = await call(issued.data!.documentId);
     expect(res.status).toBe(200);
@@ -126,7 +129,7 @@ describe("authenticated download route", () => {
     expect((await call(issued.data!.documentId)).status).toBe(404); // a corrupted file is never released
   });
   it("refuses an unauthenticated caller (401), a malformed id (404) and another organisation's document (404)", async () => {
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE); await documents.issueQuoteDocumentAction("q1");
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved(); await documents.issueQuoteDocumentAction("q1");
     db.rows("newquip_quote_documents")[0].id = UUID; const issued = { data: { documentId: UUID } };
     vi.mocked(requireModuleAccess).mockRejectedValueOnce(new Error("no session"));
     expect((await call(issued.data!.documentId)).status).toBe(401);
@@ -149,7 +152,7 @@ describe("the selected Cin7 contact is the recipient", () => {
     expect((await customer.chooseQuoteContactAction("q1", { source: "CIN7_CONTACT", contactIndex: 1 })).data!.snapshot!.chosenContact!.email).toBe("anton@sparkconsulting.co.za");
     expect((await customer.getQuoteCustomerAction("q1")).data!.snapshot!.chosenContact!.name).toBe("Anton Hill"); // reopened
     Object.assign(quote, approved); // Manager approval (frozen baseline)
-    as(["REP", "MANAGER"], { admin: true }); await documents.saveCompanyProfileAction(PROFILE);
+    as(["REP", "MANAGER"], { admin: true }); await saveApproved();
     const issued = await documents.issueQuoteDocumentAction("q1");
     expect(issued.error).toBeUndefined();
     as(["REP"]);

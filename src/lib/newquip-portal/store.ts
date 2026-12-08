@@ -13,6 +13,7 @@ import {
   FAILURE_MESSAGE, MAX_LINK_ATTEMPTS, countsAsAcceptance, environmentOf, isValidEmail, parseToken, sameHash, sha, standingOf,
   type CustomerResponse, type LinkEnv, type LinkFailure, type StoredLink, type StoredResponse, type StoredReview,
 } from "./core";
+import { effectiveValidUntil, expiredOn, extensionsOf, sastDate } from "./validity";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 const BUCKET = "newquip-quote-documents";
@@ -81,18 +82,27 @@ export interface PublicQuotation {
   quoteRef: string; revision: number; customerName: string; companyName: string; companyLegalName: string;
   currency: "ZAR"; subtotalExVat: number; vat: number; totalIncVat: number; validUntil: string; issuedOn: string;
   schedule: Array<{ name: string; percent: number; amountExVat: number }>; actions: CustomerResponse[]; /** UAT TEST document: the page shows a clear banner. */ testOnly?: boolean;
+  /** Past its validity date: it can no longer be accepted. */ expired?: boolean;
 }
 export type PublicResult<T> = { ok: true; data: T } | { ok: false; reason: LinkFailure | "INVALID_INPUT" | "RATE_LIMITED"; error: string };
+
+/** The validity that applies to this document now: the printed date, or a Manager's recorded extension (only that list is read from the profile row). A failed read extends nothing. */
+async function validUntilOf(db: Db, orgId: string, doc: PortalDoc): Promise<string | null> {
+  const r = await db.from("newquip_company_profiles").select("profile").eq("org_id", orgId).order("version", { ascending: false }).limit(1);
+  return effectiveValidUntil(doc, extensionsOf(((r.data ?? []) as Array<{ profile: unknown }>)[0]?.profile));
+}
 
 /** What the customer sees: ONLY the customer-facing model of the issued document (the same model the PDF is rendered from). No internal cost, margin, supplier or approval data exists in it. */
 export async function loadPublicQuotation(db: Db, token: string, env: LinkEnv, now = new Date()): Promise<PublicResult<PublicQuotation>> {
   const r = await resolveLink(db, token, env, now);
   if (!r.ok) return { ok: false, reason: r.reason, error: FAILURE_MESSAGE[r.reason] };
   const m = r.doc.content;
+  const validUntil = await validUntilOf(db, r.link.org_id, r.doc);
+  const expired = expiredOn(validUntil, sastDate(now));
   return { ok: true, data: {
     quoteRef: r.doc.quote_ref, revision: r.doc.revision, customerName: m.customer.name, companyName: m.company.brandName, companyLegalName: m.company.legalName, currency: m.currency,
-    subtotalExVat: m.totals.subtotalExVat, vat: m.totals.vat, totalIncVat: m.totals.totalIncVat, validUntil: m.quote.validUntil, issuedOn: m.quote.issuedOn,
-    schedule: m.paymentSchedule.map((s) => ({ name: s.name, percent: s.percent, amountExVat: s.amountExVat })), actions: r.link.allowed_actions, ...(m.testOnly === true ? { testOnly: true } : {}),
+    subtotalExVat: m.totals.subtotalExVat, vat: m.totals.vat, totalIncVat: m.totals.totalIncVat, validUntil: validUntil ?? m.quote.validUntil, ...(expired ? { expired: true } : {}), issuedOn: m.quote.issuedOn,
+    schedule: m.paymentSchedule.map((s) => ({ name: s.name, percent: s.percent, amountExVat: s.amountExVat })), actions: expired ? r.link.allowed_actions.filter((a) => a !== "ACCEPTED") : r.link.allowed_actions, ...(m.testOnly === true ? { testOnly: true } : {}),
   } };
 }
 
@@ -110,6 +120,10 @@ export async function submitPublicResponse(db: Db, input: PublicSubmit, ctx: { i
   const { link, doc, quote } = r;
   const bad = async (error: string): Promise<PublicResult<never>> => { await noteFailedAttempt(db, link); return { ok: false, reason: "INVALID_INPUT", error }; };
   if (!link.allowed_actions.includes(input.action)) return bad("That response is not available for this link.");
+  if (input.action === "ACCEPTED") { // not the customer's mistake, so it does not count against the link
+    const validUntil = await validUntilOf(db, link.org_id, doc);
+    if (expiredOn(validUntil, sastDate(now))) return { ok: false, reason: "INVALID_INPUT", error: `This quotation was valid until ${validUntil} and can no longer be accepted. Please contact the sender.` };
+  }
   const fullName = clean(input.fullName, 120); const company = clean(input.company, 160); const email = clean(input.email, 254).toLowerCase(); const reason = clean(input.reason, 1500);
   if (fullName.length < 2) return bad("Enter your full name.");
   if (company.length < 2) return bad("Enter the company you are responding for.");
@@ -126,7 +140,7 @@ export async function submitPublicResponse(db: Db, input: PublicSubmit, ctx: { i
     : reason;
   const originHint = createHash("sha256").update(`${ctx.ip}|${link.id}`).digest("hex").slice(0, 12); // pseudonymous: no raw IP address is stored
   const ins = await db.from("newquip_quote_responses").insert({
-    org_id: link.org_id, quote_id: link.quote_id, document_id: doc.id, response: input.action, contact_name: fullName, responded_on: now.toISOString().slice(0, 10),
+    org_id: link.org_id, quote_id: link.quote_id, document_id: doc.id, response: input.action, contact_name: fullName, responded_on: sastDate(now),
     evidence_ref: "Customer response link", note: statement, recorded_by_email: email, recorded_by_owner_email: null,
     origin: "CUSTOMER_LINK", link_id: link.id, contact_email: email, contact_source: "CUSTOMER_PROVIDED", contact_company: company, authority_confirmed: input.action === "ACCEPTED" ? true : false,
     document_hash: doc.content_hash, origin_hint: originHint,
