@@ -24,8 +24,9 @@ export interface GuardBasis {
   pricing: AcceptedBaseline["estimator"]["pricing"];
 }
 
-function testSourceReason({ lines, pricing }: GuardBasis): string | null {
-  if (!pricing?.enabled) return null;
+function testSources({ lines, pricing }: GuardBasis): { cost: string | null; freight: string | null; fx: string | null } {
+  const found = { cost: null as string | null, freight: null as string | null, fx: null as string | null };
+  if (!pricing?.enabled) return found;
   const used = new Set<string>();
   for (const l of lines) {
     if (l.pricedBy === "estimator_resolution" || l.pricedBy === "budget_rate") continue; // priced by hand or from an allowance, not from the supplier inputs
@@ -34,20 +35,29 @@ function testSourceReason({ lines, pricing }: GuardBasis): string | null {
   for (const sku of used) {
     const s = pricing.skus[sku];
     if (!s || pricing.skuPriceOverrides?.[sku]) continue;
-    if (TEST_COST.test(s.source ?? "")) return "a supplier cost used is marked as test data";
-    if (TEST_SOURCE.test(s.freight?.source ?? "")) return "the freight used is marked as a test assumption";
+    if (TEST_COST.test(s.source ?? "")) found.cost ??= "a supplier cost used is marked as test data";
+    if (TEST_SOURCE.test(s.freight?.source ?? "")) found.freight ??= "the freight used is marked as a test assumption";
     if (s.currency === "ZAR") continue;
     const cover = pricing.forwardCover?.[s.currency];
     const rateText = cover ? `${cover.reason} ${cover.reference ?? ""}` : pricing.fxQuotes?.[s.currency]?.source ?? "";
-    if (TEST_SOURCE.test(rateText)) return `the ${s.currency} exchange rate used is marked as test data`;
+    if (TEST_SOURCE.test(rateText)) found.fx ??= `the ${s.currency} exchange rate used is marked as test data`;
   }
-  return null;
+  return found;
+}
+
+/** The test-data findings by category (the same checks as testBasisReason). */
+export function testFlags(basis: GuardBasis, profile: CompanyProfile | null) {
+  return {
+    allowance: basis.lines.some((l) => l.note === UAT_PROVISIONAL_REASON) ? "a priced line rests on a UAT provisional allowance, not an approved NewQuip price" : null,
+    ...testSources(basis),
+    company: profile ? testProfileReason(profile) : null,
+  };
 }
 
 /** Why a customer document resting on this basis must not go out, or null. */
 export function testBasisReason(basis: GuardBasis, profile: CompanyProfile): string | null {
-  if (basis.lines.some((l) => l.note === UAT_PROVISIONAL_REASON)) return "a priced line rests on a UAT provisional allowance, not an approved NewQuip price";
-  return testSourceReason(basis) ?? testProfileReason(profile);
+  const f = testFlags(basis, profile);
+  return f.allowance ?? f.cost ?? f.freight ?? f.fx ?? f.company;
 }
 /** The same for an approved quotation's sealed baseline. */
 export const testValueIssueReason = (baseline: AcceptedBaseline, profile: CompanyProfile): string | null =>
