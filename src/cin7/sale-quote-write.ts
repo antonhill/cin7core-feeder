@@ -51,6 +51,13 @@ export class SaleQuoteCreateError extends Error {
   }
 }
 
+/** Only these prove a header create made nothing: refused before sending, a rate-limit decline, or a 4xx rejection. */
+function definitelyNotCreated(e: unknown): boolean {
+  if (!(e instanceof Cin7ApiError) || e.ambiguous) return false;
+  if (e.notSent || (e.retryable && e.status > 0)) return true;
+  return e.status >= 400 && e.status < 500 && e.status !== 429;
+}
+
 /** The POST /sale header body (pure). */
 export function buildSaleHeaderBody(h: SaleQuoteHeaderInput): Record<string, unknown> {
   const body: Record<string, unknown> = {
@@ -190,8 +197,7 @@ export async function createSaleQuote(
     saleId = sale.ID;
     quoteNumber = sale.Order?.SaleOrderNumber ?? null;
   } catch (e) {
-    const ambiguous = e instanceof Cin7ApiError && e.ambiguous;
-    throw new SaleQuoteCreateError("header", ambiguous, e instanceof Error ? e.message : String(e));
+    throw new SaleQuoteCreateError("header", !definitelyNotCreated(e), e instanceof Error ? e.message : String(e));
   }
 
   // Step 2: add the quote lines. A failure here leaves an orphan header — carry saleId on the error.

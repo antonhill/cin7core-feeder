@@ -681,7 +681,7 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
           await setStatus("failed");
           return {
             ok: false,
-            error: `Submit outcome unknown (network error). A sale may have been created — re-submit to reconcile, or check Cin7 for reference ${externalId}.`,
+            error: `Submit outcome unknown. A sale may have been created — re-submit to reconcile, or check Cin7 for reference ${externalId}.`,
           };
         }
         // stage 'lines', definite: the header exists but lines failed → link it (no duplicate on retry) + warn.
