@@ -61,6 +61,8 @@ const post = (over: Partial<WriteGates> = {}, confirmation = POST_CONFIRMATION_T
 const postWith = (physicalLines: Array<{ sku: string; quantity: number }>) => postClaimToCin7(ctx.db as never, port, ON, "mgr@x", { orgId: ORG, projectId: ctx.projectId, claimId: ctx.claimId, confirmation: POST_CONFIRMATION_TEXT, physicalLines });
 const rec = (over: Partial<WriteGates> = {}) => reconcileClaimPosting(ctx.db as never, port, { isManager: true, ...over }, { orgId: ORG, projectId: ctx.projectId, claimId: ctx.claimId });
 const row = () => ctx.db.rows("project_claim_cin7_postings")[0] as Record<string, unknown>;
+/** Reconcile after the settling period, when "not found" may be concluded. */
+const recLater = () => reconcileClaimPosting(ctx.db as never, port, { isManager: true }, { orgId: ORG, projectId: ctx.projectId, claimId: ctx.claimId, now: new Date(Date.now() + 11 * 60_000) });
 
 beforeEach(async () => { ctx = await approvedClaim(); port = new FakePort(); });
 
@@ -295,7 +297,9 @@ describe("reconciliation (read-only)", () => {
   it("an uncertain write with NO invoice in Cin7 → FAILED_CONFIRMED_NO_WRITE, and only then a retry is permitted", async () => {
     port.next = { kind: "uncertain", reason: "timeout" };
     await post();
-    expect((await rec()).state).toBe("FAILED_CONFIRMED_NO_WRITE");
+    expect(await err(rec())).toMatch(/too soon after the attempt/);
+    expect(row().posting_state).toBe("FAILED_UNCERTAIN");
+    expect((await recLater()).state).toBe("FAILED_CONFIRMED_NO_WRITE");
     port.next = null;
     expect((await post()).state).toBe("CREATED");
     expect(port.created).toHaveLength(2);
@@ -317,7 +321,7 @@ describe("reconciliation (read-only)", () => {
     port.landed(port.created[0]); port.landed(port.created[0]);
     expect(await err(rec())).toMatch(/2 invoices/);
     port.sale.invoices = []; port.landed(port.created[0], { status: "VOIDED" });
-    expect((await rec()).state).toBe("FAILED_CONFIRMED_NO_WRITE");
+    expect((await recLater()).state).toBe("FAILED_CONFIRMED_NO_WRITE");
   });
   it("a CREATED posting whose invoice is missing in Cin7 is reported, not released", async () => {
     await post();
