@@ -7,7 +7,7 @@ import "server-only";
 //   gates -> eligibility -> persist PENDING (unique per claim = the concurrency lock) -> ONE external call -> record the outcome.
 import type { createServiceRoleClient } from "@/supabase/server";
 import {
-  MESSAGES, POST_CONFIRMATION_TEXT, amountDifferences, buildPostingPlan, canSend, isStalePending, matchInvoices, rands,
+  MESSAGES, POST_CONFIRMATION_TEXT, amountDifferences, buildPostingPlan, canSend, isStalePending, isVoided, matchInvoices, memoFor, rands,
   resolvePhysicalLines, type OrderLineView, type PhysicalSelection, type ResolvedPhysicalLine, type PostingClaim, type PostingClaimLine, type PostingDisplayState, type PostingState, type ReadInvoice,
 } from "./cin7-posting";
 import { proposeInvoice, validateSelection } from "./invoice-proposal";
@@ -28,7 +28,7 @@ export type InvoiceOutcome =
   | { kind: "created"; invoiceNumber: string; taskId: string; status: string; totalBeforeTax: number | null; tax: number | null; total: number | null }
   | { kind: "rejected"; httpStatus: number; message: string }
   | { kind: "uncertain"; reason: string };
-export interface Cin7SaleView { id: string; saleNumber: string | null; type: string | null; orderStatus: string | null; taxRule: string | null; invoices: ReadInvoice[]; orderLines?: OrderLineView[];
+export interface Cin7SaleView { id: string; /** The Sale's own status (VOIDED when voided). */ status?: string | null; saleNumber: string | null; type: string | null; orderStatus: string | null; taxRule: string | null; invoices: ReadInvoice[]; orderLines?: OrderLineView[];
   /** Verified shipped quantity per SKU from fulfilments whose Ship step is authorised / shipped (null = unreadable). Undefined = not read. */
   shipped?: Record<string, number | null> }
 export interface Cin7Port {
@@ -42,6 +42,7 @@ export interface PostingRow {
   cin7_sale_id: string; cin7_invoice_number: string | null; cin7_task_id: string | null; cin7_status: string | null;
   requested_by_email: string; requested_at: string; completed_at: string | null; reconciled_at: string | null;
   last_error_code: string | null; last_error_message: string | null;
+  evidence?: unknown;
   /** Physical products on the invoice (R0). Column added by migration 0105; absent on rows written before it. */
   physical_lines?: Array<{ sku: string; quantity: number; earlyReason?: string; deliveryId?: string }> | null;
 }
@@ -192,8 +193,11 @@ export async function postClaimToCin7(
   const selection = input.physicalLines ?? [];
   let resolved: ResolvedPhysicalLine[] = [];
   const baseRemaining: Record<string, number> = {};
+  // READ-ONLY before any send: never invoice a voided Sale, and never send while a live invoice already carries this claim's reference.
+  const view = await port.fetchSale(link.cin7_sale_id);
+  if (isVoided(view.status) || isVoided(view.orderStatus)) fail("The Cin7 Sales Order is VOIDED. Nothing was sent.");
+  if (view.invoices.some((i) => i.memo === memoFor(project.project_reference, claim.claim_number) && !isVoided(i.status))) fail("Cin7 already holds a live invoice with this claim's reference. Nothing was sent.");
   if (selection.length > 0) {
-    const view = await port.fetchSale(link.cin7_sale_id);
     const r = resolvePhysicalLines(selection, view.orderLines, view.invoices);
     if (!r.ok) fail(r.error);
     // The eligibility rule is RECOMPUTED here from live Cin7 facts, never taken from what the screen showed: a stale or concurrent selection cannot slip through.
@@ -345,6 +349,12 @@ export async function reconcileClaimPosting(
   const sale = await port.fetchSale(posting.cin7_sale_id);
   const m = matchInvoices(sale.invoices, posting);
   const at = now.toISOString();
+  // A voided invoice is shown and left alone: only the reasoned recovery (cin7-void-recovery.ts) changes the record.
+  const number = posting.cin7_invoice_number;
+  const voided = sale.invoices.filter((i) => isVoided(i.status) && (number ? i.invoiceNumber === number : i.memo === posting!.memo));
+  if (voided.length && (number || m.kind === "not_found")) {
+    return { posting, state: posting.posting_state, message: `Invoice ${voided.map((i) => i.invoiceNumber ?? "?").join(", ")} is VOIDED in Cin7. Nothing was changed; record it with a reason.`, alreadyPosted: !!number };
+  }
   const set = async (patch: Record<string, unknown>, from: PostingState): Promise<PostingRow> => {
     const u = await db.from("project_claim_cin7_postings").update(patch).eq("org_id", input.orgId).eq("id", posting!.id).eq("posting_state", from).select("*");
     if (u.error || !u.data?.length) fail("The posting changed while reconciling; try again.");
@@ -355,12 +365,14 @@ export async function reconcileClaimPosting(
   if (m.kind === "not_found") {
     if (posting.posting_state === "FAILED_UNCERTAIN") {
       if (!hasSettled(Date.parse(posting.requested_at), now.getTime())) fail(SETTLING_MESSAGE);
-      const p = await set({ posting_state: "FAILED_CONFIRMED_NO_WRITE", evidence: { method: "READ_BACK_NO_MATCH", checkedAt: at, detail: "No invoice with this memo exists on the linked Sale." }, last_error_code: "RECONCILED_NO_INVOICE", last_error_message: "Reconciliation found no invoice in Cin7. A controlled retry is now permitted." }, "FAILED_UNCERTAIN");
+      const p = await set({ posting_state: "FAILED_CONFIRMED_NO_WRITE", evidence: { ...((posting.evidence as { voids?: unknown[] } | null | undefined)?.voids ? { voids: (posting.evidence as { voids: unknown[] }).voids } : {}), method: "READ_BACK_NO_MATCH", checkedAt: at, detail: "No invoice with this memo exists on the linked Sale." }, last_error_code: "RECONCILED_NO_INVOICE", last_error_message: "Reconciliation found no invoice in Cin7. A controlled retry is now permitted." }, "FAILED_UNCERTAIN");
       return { posting: p, state: p.posting_state, message: "No invoice exists in Cin7 for this claim. A controlled retry is now permitted.", alreadyPosted: false };
     }
     fail("The posting is recorded as created, but the invoice was NOT found in Cin7. Investigate in Cin7; nothing was changed.");
   }
   const inv = m.invoice;
+  const history = (posting.evidence as { voids?: unknown[] } | null | undefined)?.voids;
+  const kept = history ? { voids: history } : {};
   let row = posting;
   if (row.posting_state === "FAILED_UNCERTAIN") {
     row = await set({ posting_state: "CREATED", cin7_invoice_number: inv.invoiceNumber, cin7_task_id: inv.taskId, cin7_status: inv.status, completed_at: at, last_error_code: null, last_error_message: null }, "FAILED_UNCERTAIN");
@@ -369,7 +381,7 @@ export async function reconcileClaimPosting(
     const p = await set({ last_error_code: "AMOUNT_MISMATCH", last_error_message: `${MESSAGES.mismatch} (${m.differences.join("; ")})` }, row.posting_state);
     return { posting: p, state: p.posting_state, message: `${MESSAGES.mismatch} ${m.differences.join("; ")}`, alreadyPosted: true };
   }
-  const p = await set({ posting_state: "RECONCILED", reconciled_at: at, cin7_status: inv.status, last_error_code: null, last_error_message: null, evidence: { method: "READ_BACK_MEMO_MATCH", checkedAt: at, invoiceNumber: inv.invoiceNumber, taskId: inv.taskId } }, row.posting_state === "RECONCILED" ? "RECONCILED" : "CREATED");
+  const p = await set({ posting_state: "RECONCILED", reconciled_at: at, cin7_status: inv.status, last_error_code: null, last_error_message: null, evidence: { ...kept, method: "READ_BACK_MEMO_MATCH", checkedAt: at, invoiceNumber: inv.invoiceNumber, taskId: inv.taskId } }, row.posting_state === "RECONCILED" ? "RECONCILED" : "CREATED");
   await db.from("project_cin7_sale_links").update({ last_reconciled_at: at }).eq("org_id", input.orgId).eq("project_id", input.projectId);
   return { posting: p, state: "RECONCILED", message: `Reconciled with Cin7 invoice ${inv.invoiceNumber}.`, alreadyPosted: true };
 }

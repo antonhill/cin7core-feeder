@@ -124,7 +124,8 @@ export function amountDifferences(
   return out;
 }
 
-const notVoided = (inv: { status: string | null }) => (inv.status ?? "").toUpperCase() !== "VOIDED";
+export const isVoided = (status: string | null | undefined): boolean => (status ?? "").trim().toUpperCase() === "VOIDED";
+const notVoided = (inv: { status: string | null }) => !isVoided(inv.status);
 
 /**
  * Validates the physical products the manager selected for an invoice against the Sale's ORDER and the quantities already invoiced.

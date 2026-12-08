@@ -5,6 +5,7 @@ import { createProjectFromBaseline } from "../project-store";
 import { createSaleForProject, loadCreation, reconcileSaleCreation, type SaleCreateOutcome, type SaleCreationPort } from "../cin7-sale-creation-store";
 import { CREATE_CONFIRMATION_TEXT, buildCreationPlan, externalIdFor, verifyCreatedSale, type CreationPlan, type SaleReadBack } from "../cin7-sale-creation";
 import type { WriteGates } from "../cin7-posting-store";
+import { recordVoidedSale } from "../cin7-void-recovery";
 import { readBackFulfilments } from "../cin7-fulfilment-readback";
 
 const ORG = "org-a";
@@ -386,5 +387,65 @@ describe("UAT-027: commercial-only variation Sale with Cin7's empty fulfilment c
     const rec = await reconcileSaleCreation(db as never, port, { isManager: true }, "mgr@x", { orgId: ORG, projectId: pid });
     expect(rec).toMatchObject({ state: "CREATED", linked: false });
     expect(db.rows("project_cin7_sale_links").filter((l) => l.project_id === pid)).toHaveLength(0);
+  });
+});
+
+describe("a voided Cin7 Sale", () => {
+  const later = new Date("2026-10-28T10:30:00Z");
+  const record = (reason = "voided in Cin7", over: Partial<WriteGates> = {}, now = later) => recordVoidedSale(db as never, port, { ...ON, ...over }, "mgr@x", { orgId: ORG, projectId, reason, now });
+  const reconcile = () => reconcileSaleCreation(db as never, port, { isManager: true }, "mgr@x", { orgId: ORG, projectId, now: later });
+  const voided = (id: string): SaleReadBack => ({ id, status: "VOIDED", type: "Advanced Sale", orderStatus: "AUTHORISED", customer: "Test Customer", externalId: externalIdFor("PRJ-NQ-Q-0001"), taxRule: "Standard Rate Sales", lines: [], charges: [], invoiceCount: 0, fulfilmentCount: 0 });
+  const uncertainVoided = async () => {
+    port.next = { kind: "uncertain", reason: "timeout", saleId: null, saleNumber: null, stage: "HEADER_UNKNOWN" };
+    await create();
+    port.next = null;
+    port.sales.set("old", voided("old"));
+    port.found = [{ saleId: "old", saleNumber: "SO-9" }];
+  };
+
+  it("reconcile shows it and changes nothing", async () => {
+    await uncertainVoided();
+    expect((await reconcile()).message).toMatch(/SO-9 is VOIDED/);
+    expect(row()).toMatchObject({ creation_state: "FAILED_UNCERTAIN", progress: "NONE", cin7_sale_id: null });
+  });
+  it("a reasoned recovery permits ONE new Sale, keeping the voided one on record", async () => {
+    await uncertainVoided();
+    expect(await err(record(""))).toMatch(/reason/);
+    expect(await err(record("r", { isManager: false }))).toMatch(/manager/);
+    expect(await err(record("r", {}, new Date("2026-10-28T10:01:00Z")))).toMatch(/too soon/);
+    expect((await record()).retryAllowed).toBe(true);
+    expect(row()).toMatchObject({ creation_state: "FAILED_CONFIRMED_NO_WRITE" });
+    await Promise.allSettled([create({}, { now: later }), create({}, { now: later })]);
+    expect(port.creates).toHaveLength(2);
+    expect(db.rows("project_cin7_sale_creations")).toHaveLength(1);
+  });
+  it("a retry is refused while another live Sale carries the reference", async () => {
+    await uncertainVoided();
+    await record();
+    port.sales.set("live", { ...voided("live"), status: "ORDERED" });
+    port.found = [{ saleId: "old", saleNumber: "SO-9" }, { saleId: "live", saleNumber: "SO-10" }];
+    expect(await err(create({}, { now: later }))).toMatch(/SO-10/);
+    expect(port.creates).toHaveLength(1);
+  });
+  it("refuses to record while any matching Sale is live", async () => {
+    await uncertainVoided();
+    port.sales.set("old", { ...voided("old"), status: "ORDERED" });
+    expect(await err(record())).toMatch(/not VOIDED/);
+  });
+  it("a linked Sale that was voided is recorded; the link stays and nothing new may be created", async () => {
+    await create();
+    port.sales.set("sale-1", voided("sale-1"));
+    const r = await record();
+    expect(r.retryAllowed).toBe(false);
+    expect(row()).toMatchObject({ creation_state: "RECONCILED", cin7_sale_id: "sale-1", last_error_code: "SALE_VOIDED" });
+    expect(db.rows("project_cin7_sale_links")).toHaveLength(1);
+    expect((await create()).alreadyCreated).toBe(true);
+    expect(port.creates).toHaveLength(1);
+  });
+  it("a voided Sale is never linked", async () => {
+    port.tamper = (r) => ({ ...r, status: "VOIDED" });
+    expect(await create()).toMatchObject({ linked: false });
+    expect(db.rows("project_cin7_sale_links")).toHaveLength(0);
+    expect((await record()).retryAllowed).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import "server-only";
 // lock) -> ONE external create -> record the outcome -> READ BACK and verify -> only then link the Sale to the project.
 import type { createServiceRoleClient } from "@/supabase/server";
 import {
-  CREATE_CONFIRMATION_TEXT, SALE_MESSAGES, buildCreationPlan, isStaleCreationPending, verifyCreatedSale,
+  CREATE_CONFIRMATION_TEXT, SALE_MESSAGES, buildCreationPlan, isStaleCreationPending, isVoidedSale, verifyCreatedSale,
   type CreationPlan, type CreationProductInput, type SaleReadBack,
 } from "./cin7-sale-creation";
 import type { WriteGates } from "./cin7-posting-store";
@@ -67,6 +67,16 @@ export async function loadCreation(db: Db, orgId: string, projectId: string): Pr
   }
   return (r.data as CreationRow | null) ?? null;
 }
+
+type FoundSale = { saleId: string; saleNumber: string | null };
+/** Reads each Sale (read-only) and separates the voided ones. An unreadable Sale counts as live: it is never assumed voided. */
+export async function splitVoidedSales(port: SaleCreationPort, found: FoundSale[]): Promise<{ live: FoundSale[]; voided: FoundSale[] }> {
+  const live: FoundSale[] = [];
+  const voided: FoundSale[] = [];
+  for (const f of found) (await port.readSale(f.saleId).then(isVoidedSale, () => false) ? voided : live).push(f);
+  return { live, voided };
+}
+const voidedMessage = (sales: FoundSale[]) => `Sale ${sales.map((s) => s.saleNumber ?? s.saleId).join(", ")} is VOIDED in Cin7. Nothing was changed; record it with a reason.`;
 
 async function linkVerifiedSale(db: Db, row: CreationRow, view: SaleReadBack, number: string | null, email: string): Promise<void> {
   const ins = await db.from("project_cin7_sale_links").insert({
@@ -157,6 +167,13 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
   const resolved = await port.resolveProducts(plan.lines.map((l) => l.sku));
   if (resolved.missing.length) fail(`These SKUs do not exist in Cin7: ${resolved.missing.join(", ")}. Nothing was sent.`);
 
+  // A retry never creates beside a live Sale that already carries our reference.
+  if (existing) {
+    const found = await port.findByExternalId(plan.customer, plan.externalId, new Date(Date.parse(existing.requested_at) - 86_400_000).toISOString());
+    const { live } = await splitVoidedSales(port, found);
+    if (live.length) fail(`Cin7 already holds Sale ${live.map((s) => s.saleNumber ?? s.saleId).join(", ")} with this project's reference. Nothing was sent.`);
+  }
+
   // PERSIST INTENT FIRST. unique(project_id) is the lock; a retry is a compare-and-set on the row's state.
   let row: CreationRow;
   if (!existing) {
@@ -238,7 +255,8 @@ export async function reconcileSaleCreation(
   let number = row.cin7_sale_number;
   if (!saleId) {
     const since = new Date(Date.parse(row.requested_at) - 86_400_000).toISOString();
-    const found = await port.findByExternalId(row.plan.customer, row.external_id, since);
+    const { live: found, voided } = await splitVoidedSales(port, await port.findByExternalId(row.plan.customer, row.external_id, since));
+    if (!found.length && voided.length) return { creation: row, state: row.creation_state, message: voidedMessage(voided), alreadyCreated: true, linked: false };
     if (found.length > 1) fail(`Cin7 holds ${found.length} Sales with this project's ExternalID; refusing to guess. Resolve it in Cin7.`);
     if (found.length === 0) {
       if (!hasSettled(Date.parse(row.requested_at), now.getTime())) fail(SETTLING_MESSAGE);
@@ -248,6 +266,7 @@ export async function reconcileSaleCreation(
     saleId = found[0].saleId; number = found[0].saleNumber;
   }
   const view = await port.readSale(saleId);
+  if (isVoidedSale(view)) return { creation: row, state: row.creation_state, message: voidedMessage([{ saleId, saleNumber: number }]), alreadyCreated: true, linked: false };
   const diffs = verifyCreatedSale(row.plan, view);
   if (diffs.length) {
     // A Sale exists but is incomplete or different: NEVER auto-completed, never linked, never retried. A human completes/voids it or links it.

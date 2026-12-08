@@ -105,6 +105,8 @@ export function buildCreationPlan(i: CreationInputs): { ok: true; plan: Creation
 /** What the Sale looks like as read back from Cin7. Money is integer cents or null when Cin7 did not return a readable number. */
 export interface SaleReadBack {
   id: string;
+  /** The Sale's own status (VOIDED when voided). */
+  status?: string | null;
   type: string | null;
   orderStatus: string | null;
   customer: string | null;
@@ -118,11 +120,14 @@ export interface SaleReadBack {
   fulfilments?: ReadBackFulfilment[];
 }
 
+export const isVoidedSale = (s: Pick<SaleReadBack, "status" | "orderStatus">): boolean => [s.status, s.orderStatus].some((v) => (v ?? "").trim().toUpperCase() === "VOIDED");
+
 const rand = (c: number) => `R${(c / 100).toFixed(2)}`;
 
 /** Differences between the planned Sale and the Sale Cin7 holds. Empty = it read back exactly as planned. A missing/unreadable value is a difference. */
 export function verifyCreatedSale(plan: CreationPlan, s: SaleReadBack): string[] {
   const d: string[] = [];
+  if (isVoidedSale(s)) d.push("the Sale is VOIDED");
   if ((s.type ?? "").toLowerCase() !== "advanced sale") d.push(`type is "${s.type ?? "unknown"}", not an Advanced Sale`);
   if ((s.orderStatus ?? "").toUpperCase() !== "AUTHORISED") d.push(`order status is "${s.orderStatus ?? "unknown"}", not AUTHORISED`);
   if (s.customer !== plan.customer) d.push(`customer is "${s.customer ?? "unknown"}" not "${plan.customer}"`);

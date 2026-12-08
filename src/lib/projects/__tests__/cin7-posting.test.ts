@@ -3,6 +3,8 @@ import { FakeDb } from "./fake-db";
 import { goldenFixtureBaseline } from "../baseline";
 import { approveClaim, createClaimDraft, createProjectFromBaseline, loadProjectView, recordProgress, setOpeningCommitments, submitClaimForApproval } from "../project-store";
 import { linkCin7Sale, listPostings, postClaimToCin7, reconcileClaimPosting, type Cin7Port, type Cin7SaleView, type InvoiceOutcome, type InvoiceRequest, type WriteGates } from "../cin7-posting-store";
+import { recordVoidedInvoice } from "../cin7-void-recovery";
+import { claimCin7Status } from "../claim-cin7-status";
 import { POST_CONFIRMATION_TEXT, buildPostingPlan, idempotencyKeyFor, matchInvoices, memoFor } from "../cin7-posting";
 import { buildProgressInvoiceBody } from "@/cin7/sale-invoice-write";
 
@@ -321,7 +323,9 @@ describe("reconciliation (read-only)", () => {
     port.landed(port.created[0]); port.landed(port.created[0]);
     expect(await err(rec())).toMatch(/2 invoices/);
     port.sale.invoices = []; port.landed(port.created[0], { status: "VOIDED" });
-    expect((await recLater()).state).toBe("FAILED_CONFIRMED_NO_WRITE");
+    const r = await recLater(); // a voided invoice is shown, and released only by the reasoned recovery
+    expect(r.message).toMatch(/INV-00100 is VOIDED/);
+    expect(row().posting_state).toBe("FAILED_UNCERTAIN");
   });
   it("a CREATED posting whose invoice is missing in Cin7 is reported, not released", async () => {
     await post();
@@ -439,5 +443,68 @@ describe("physical product lines at R0 (Slice E)", () => {
     port.next = null;
     expect(await err(postWith([{ sku: "NQ2886", quantity: 4 }]))).toMatch(/no longer matches/);
     expect((await postWith([{ sku: "NQ2886", quantity: 3 }])).state).toBe("CREATED");
+  });
+});
+
+describe("a voided Cin7 invoice", () => {
+  beforeEach(async () => { await link(); });
+  const record = (reason = "voided by accounts", over: Partial<WriteGates> = {}, now = new Date(Date.now() + 11 * 60_000)) =>
+    recordVoidedInvoice(ctx.db as never, port, { ...ON, ...over }, "mgr@x", { orgId: ORG, projectId: ctx.projectId, claimId: ctx.claimId, reason, now });
+  const voidedAfterPost = async () => { await post(); port.landed(port.created[0], { status: "VOIDED" }); };
+
+  it("reconcile shows it and changes nothing", async () => {
+    await voidedAfterPost();
+    expect((await rec()).message).toMatch(/INV-00100 is VOIDED/);
+    expect(row().posting_state).toBe("CREATED");
+  });
+  it("recording keeps the original reference and history, and never allows a second posting", async () => {
+    await voidedAfterPost();
+    const r = await record();
+    expect(r.retryAllowed).toBe(false);
+    expect(row()).toMatchObject({ posting_state: "CREATED", cin7_invoice_number: "INV-00100", cin7_status: "VOIDED", last_error_code: "INVOICE_VOIDED" });
+    expect((row().evidence as { voids: unknown[] }).voids).toHaveLength(1);
+    await record(); // double click
+    expect((row().evidence as { voids: unknown[] }).voids).toHaveLength(1);
+    expect((await post()).alreadyPosted).toBe(true);
+    expect(port.created).toHaveLength(1);
+    expect(claimCin7Status(row() as never).label).toBe("Invoice voided in Cin7");
+  });
+  it("needs a manager, the organisation, and a reason", async () => {
+    await voidedAfterPost();
+    expect(await err(record(" "))).toMatch(/reason/);
+    expect(await err(record("x", { isManager: false }))).toMatch(/manager/);
+    expect(await err(record("x", { orgEnabled: false }))).toMatch(/not enabled/);
+    expect(row().last_error_code ?? null).toBeNull();
+  });
+  it("refuses unless Cin7 shows that invoice voided and no live one with the reference", async () => {
+    await post();
+    expect(await err(record())).toMatch(/does not show/); // absent is not voided
+    port.landed(port.created[0]);
+    expect(await err(record())).toMatch(/live invoice/);
+    port.sale.invoices = []; port.landed(port.created[0], { status: "VOIDED" }); port.landed(port.created[0]);
+    expect(await err(record())).toMatch(/live invoice/);
+  });
+  it("an uncertain attempt whose invoice was voided can be released for ONE controlled retry", async () => {
+    port.next = { kind: "uncertain", reason: "t" };
+    await post();
+    port.landed(port.created[0], { status: "VOIDED" });
+    expect(await err(record("r", {}, new Date()))).toMatch(/too soon/);
+    expect((await record()).retryAllowed).toBe(true);
+    expect(row().posting_state).toBe("FAILED_CONFIRMED_NO_WRITE");
+    expect(await err(record())).toMatch(/Nothing to record/);
+    port.next = null;
+    await Promise.allSettled([post(), post()]);
+    expect(port.created).toHaveLength(2);
+    expect((row().evidence as { voids: unknown[] }).voids).toHaveLength(1);
+  });
+  it("a retry is refused while Cin7 holds a live invoice with the reference, and nothing is sent to a voided Sale", async () => {
+    port.next = { kind: "rejected", httpStatus: 400, message: "no" };
+    await post();
+    port.next = null;
+    port.landed(port.created[0]);
+    expect(await err(post())).toMatch(/live invoice/);
+    port.sale.invoices = []; port.sale.status = "VOIDED";
+    expect(await err(post())).toMatch(/Sales Order is VOIDED/);
+    expect(port.created).toHaveLength(1);
   });
 });
