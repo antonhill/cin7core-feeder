@@ -34,3 +34,14 @@ describe("bounded recovery search", () => {
     expect(detail).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("search without a usable customer name", () => {
+  it("checks any customer's sale around the attempt date, and nothing far from it", async () => {
+    vi.mocked(fetchAllSalesList).mockResolvedValue([{ ...entry("mine", "2026-01-01T00:00:00"), Customer: "Renamed" }, ...many] as never);
+    expect(await findSaleByExternalId({} as never, null, "QUOTE-x", "2026-01-01T11:00:00.000Z", "2026-01-01")).toMatchObject({ saleId: "mine" });
+    vi.mocked(fetchAllSalesList).mockResolvedValue(many as never);
+    detail.mockClear();
+    expect(await findSaleByExternalId({} as never, null, "QUOTE-x", "2026-01-01T11:00:00.000Z", "2026-01-01")).toBeNull();
+    expect(detail).not.toHaveBeenCalled();
+  });
+});

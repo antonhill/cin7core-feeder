@@ -7,13 +7,16 @@ vi.mock("@/cin7/load-credentials", () => ({ loadCin7Credentials: vi.fn(async () 
 vi.mock("@/cin7/customers", () => ({ fetchCustomerDefaults: vi.fn(async () => ({ taxRule: "VAT", revenueAccount: "200" })) }));
 vi.mock("@/cin7/reference-lookups", async (orig) => ({ ...(await orig<object>()), fetchAllTaxRules: vi.fn(async () => []) }));
 
-import { submitQuoteAction } from "../actions";
+import { saveQuoteAction, submitQuoteAction } from "../actions";
 import { createServiceRoleClient } from "@/supabase/server";
 import { createSaleQuote, findSaleByExternalId } from "@/cin7/sale-quote-write";
+import { fetchCustomerDefaults } from "@/cin7/customers";
 
 const NOW = new Date("2026-03-10T12:00:00Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 let claimedAt: string;
+let quoteStatus: string;
+let storedCustomer: string;
 /** The claim row found before claiming; null = none. */
 let claimStatus: string | null;
 let deletes: number;
@@ -24,17 +27,17 @@ function db() {
     rpc: async () => ({ data: [{ claimed: true, existing_status: "pending" }], error: null }),
     from: (t: string) => {
       const c: Record<string, unknown> = {};
-      for (const m of ["select", "order", "update"]) c[m] = () => c;
+      for (const m of ["select", "order", "update", "in", "limit"]) c[m] = () => c;
       c.eq = (...a: unknown[]) => { filters.push(a); return c; };
       c.delete = () => { deletes++; filters = []; return c; };
-      c.maybeSingle = async () => ({ data: t === "quotes" ? { status: "failed", customer_name: "Test Customer", location: "Main", instance_id: "i", updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
+      c.maybeSingle = async () => ({ data: t === "quotes" ? { id: "q1", status: quoteStatus, customer_name: storedCustomer, location: "Main", instance_id: "i", updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
       c.then = (res: (v: unknown) => void) => res({ data: t === "quote_creation_claims" ? deleted : t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity: 1, unit_price: 1, discount_pct: 0 }] : [], error: null });
       return c;
     },
   } as unknown as ReturnType<typeof createServiceRoleClient>;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; quoteStatus = "failed"; storedCustomer = "Test Customer"; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(createServiceRoleClient).mockReturnValue(db());
   vi.mocked(findSaleByExternalId).mockResolvedValue(null);
   vi.mocked(createSaleQuote).mockResolvedValue({ saleId: "s2", quoteNumber: null, totals: { totalBeforeTax: 0, tax: 0, total: 0 } });
@@ -92,5 +95,65 @@ describe("recovery of an ambiguous quote submit", () => {
     await submitQuoteAction("q1");
     expect(filters).toEqual(expect.arrayContaining([["status", "pending"], ["created_at", claimedAt]]));
     expect(createSaleQuote).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("recovery of a quote left 'submitting'", () => {
+  beforeEach(() => { quoteStatus = "submitting"; claimStatus = "pending"; });
+  it.each(["pending", "ambiguous", null])("within the settle window (claim %s): no search, no create", async (status) => {
+    claimStatus = status;
+    claimedAt = ago(60_000);
+    expect((await submitQuoteAction("q1")).ok).toBe(false);
+    expect([vi.mocked(findSaleByExternalId).mock.calls.length, vi.mocked(createSaleQuote).mock.calls.length, deletes]).toEqual([0, 0, 0]);
+  });
+  it("adopts a sale found in Cin7, even when the customer's tax rule can no longer be read", async () => {
+    claimedAt = ago(3600_000);
+    vi.mocked(fetchCustomerDefaults).mockResolvedValueOnce(null);
+    vi.mocked(findSaleByExternalId).mockResolvedValue({ saleId: "s1", quoteNumber: "SO-1" });
+    expect(await submitQuoteAction("q1")).toMatchObject({ ok: true, data: { cin7SaleId: "s1" } });
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("creates once after a complete search finds nothing", async () => {
+    claimedAt = ago(3600_000);
+    expect((await submitQuoteAction("q1")).ok).toBe(true);
+    expect(createSaleQuote).toHaveBeenCalledTimes(1);
+  });
+  it("an incomplete search never creates", async () => {
+    claimedAt = ago(3600_000);
+    vi.mocked(findSaleByExternalId).mockResolvedValue("incomplete");
+    expect((await submitQuoteAction("q1")).ok).toBe(false);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("two retries at once: the one that loses the discard creates nothing", async () => {
+    claimedAt = ago(3600_000);
+    deleted = [];
+    const r = await submitQuoteAction("q1");
+    expect(r.ok === false && r.error).toMatch(/Another retry/);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+});
+
+describe("customer changed since the earlier attempt", () => {
+  it("a renamed/removed customer is searched across all customers", async () => {
+    claimedAt = ago(3600_000);
+    vi.mocked(fetchCustomerDefaults).mockResolvedValue(null);
+    const r = await submitQuoteAction("q1");
+    expect(vi.mocked(findSaleByExternalId).mock.calls[0][1]).toBeNull();
+    expect(r.ok).toBe(false);
+    expect(createSaleQuote).not.toHaveBeenCalled();
+    vi.mocked(fetchCustomerDefaults).mockResolvedValue({ taxRule: "VAT", revenueAccount: "200" } as never);
+  });
+  it("an editable draft with an unresolved claim is searched across all customers", async () => {
+    quoteStatus = "draft";
+    claimedAt = ago(3600_000);
+    await submitQuoteAction("q1");
+    expect(vi.mocked(findSaleByExternalId).mock.calls[0][1]).toBeNull();
+  });
+  it.each([["customer", { instanceId: "i", customerName: "Other" }], ["instance", { instanceId: "j", customerName: "Test Customer" }]])("saving a different %s is refused while an attempt is unresolved", async (_n, change) => {
+    quoteStatus = "draft";
+    claimedAt = ago(3600_000);
+    deleted = [{ status: "ambiguous" }];
+    const r = await saveQuoteAction({ quoteId: "q1", lines: [], ...change });
+    expect(r.ok === false && r.error).toMatch(/unresolved/);
   });
 });

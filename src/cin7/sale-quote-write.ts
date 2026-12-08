@@ -230,11 +230,11 @@ const RECOVERY_TIME_BUDGET_MS = 30_000;
 /**
  * Reconcile an ambiguous create: find the sale we (maybe) created by its ExternalID. Lists sales updated since `sinceIso`, narrows by customer
  * name, then confirms the exact ExternalID via a detail fetch. Detail reads are bounded, dated nearest `attemptDate` first (that is the order date
- * we sent). Returns null only when EVERY candidate was checked, and "incomplete" when the limit stopped the search: that proves nothing.
+ * we sent). A null customer name searches all customers around that date. Returns null only when EVERY candidate was checked, and "incomplete" when the limit stopped the search: that proves nothing.
  */
 export async function findSaleByExternalId(
   creds: Cin7Credentials,
-  customerName: string,
+  customerName: string | null,
   externalId: string,
   sinceIso: string,
   attemptDate: string,
@@ -245,7 +245,8 @@ export async function findSaleByExternalId(
     const at = Date.parse((orderDate ?? "").slice(0, 10));
     return Number.isFinite(at) ? Math.abs(at - target) : 0; // undated: check early
   };
-  const candidates = list.filter((s) => s.Customer === customerName && s.SaleID).sort((a, b) => distance(a.OrderDate) - distance(b.OrderDate));
+  // With no usable customer name: every sale of any customer dated within a day of the attempt (or undated).
+  const candidates = list.filter((s) => s.SaleID && (customerName === null ? distance(s.OrderDate) <= 86_400_000 : s.Customer === customerName)).sort((a, b) => distance(a.OrderDate) - distance(b.OrderDate));
   const deadline = Date.now() + RECOVERY_TIME_BUDGET_MS;
   for (const [i, s] of candidates.entries()) {
     if (i >= RECOVERY_MAX_DETAIL_READS || Date.now() >= deadline) return "incomplete";

@@ -601,7 +601,7 @@ export default function QuotesPage() {
             </button>
             {readOnly && (status === "submitted"
               ? <Badge tone="success">Submitted to Cin7 — read only</Badge>
-              : <Badge tone="warning">{status === "failed" ? "Not confirmed in Cin7 — read only" : "Submission in progress — read only"}</Badge>)}
+              : <Badge tone="warning">{status === "failed" ? "Not confirmed in Cin7 — read only" : "Submission not finished — read only"}</Badge>)}
           </div>
 
           {/* Quote settings */}
@@ -807,7 +807,7 @@ export default function QuotesPage() {
           {editorError && <Alert tone="danger">{editorError}</Alert>}
           {saveMsg && <Alert tone="success">{saveMsg}</Alert>}
 
-          {status === "failed" && (
+          {(status === "failed" || status === "submitting") && (
             <div className="flex items-center justify-end gap-3">
               <p className="text-xs text-slate-500">Checks Cin7 for the earlier attempt first, and only sends again if it is not there.</p>
               <Button variant="primary" onClick={checkAndRetry} disabled={isSubmitting || !instanceId} loading={isSubmitting}>
