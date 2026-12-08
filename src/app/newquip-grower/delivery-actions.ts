@@ -4,6 +4,7 @@
 // wrapper (src/lib/email/resend.ts); nothing reaches Cin7. Re-authorised inside EVERY action: the NewQuip org check, then the effective user's role (Demo Mode aware).
 // Sending is an explicit Rep action; recording a response needs the Rep or Manager role. Preview sends obey the server-side recipient allowlist. Only async functions
 // and erased types are exported.
+import { sastDate } from "@/lib/newquip-portal/validity";
 import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor } from "./actor";
 import { deliveryViewOf } from "./page-reads";
 import { createServiceRoleClient } from "@/supabase/server";
@@ -89,7 +90,7 @@ export async function recordCustomerResponseAction(quoteId: string, input: Omit<
     if (!canRecordRole(a)) throw new Error("You do not have permission to record a customer response.");
     const db = createServiceRoleClient();
     const who = { email: a.email, ownerEmail: ownerEmailOf(a) };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = sastDate();
     // With a chosen responding contact (migration 0117) the shared record path validates and resolves it; the file-bearing variant is the upload route.
     const r = input.contact
       ? await recordStaffResponse(db, defaultDeps(db).storage, a.orgId, quoteId, who, { documentId: input.documentId, response: input.response, contact: input.contact, respondedOn: input.respondedOn, evidenceRef: input.evidenceRef, note: input.note }, [], today)

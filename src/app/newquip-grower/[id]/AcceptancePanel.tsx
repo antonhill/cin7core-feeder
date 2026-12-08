@@ -1,5 +1,6 @@
 "use client";
 
+import { sastDate } from "@/lib/newquip-portal/validity";
 import { AuditDetails } from "./AuditDetails";
 import { splitEvidence } from "../technical-text";
 import { PendingNotice } from "@/components/ui/action-feedback";
@@ -48,7 +49,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   const [response, setResponse] = useState<"ACCEPTED" | "DECLINED" | "CHANGES_REQUESTED">("ACCEPTED");
   const [choice, setChoice] = useState<ContactChoice>("delivery");
   const [alt, setAlt] = useState({ name: "", email: "", reason: "" });
-  const [f, setF] = useState({ respondedOn: new Date().toISOString().slice(0, 10), evidenceRef: "", note: "" });
+  const [f, setF] = useState({ respondedOn: sastDate(), evidenceRef: "", note: "" });
   const [files, setFiles] = useState<File[]>([]);
   const [review, setReview] = useState<Record<string, string>>({});
   const [revokeReason, setRevokeReason] = useState("");

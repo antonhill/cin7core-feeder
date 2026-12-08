@@ -11,6 +11,7 @@ export interface ReadinessPanelRow { key: ReadinessKey; label: string; status: R
 export interface ReadinessPanelView { rows: ReadinessPanelRow[]; demonstration: boolean; canApprove: boolean }
 export interface GovernanceResult<T> { ok: boolean; error?: string; data?: T }
 
+/** A Manager acting as themselves: a demonstration identity records no commercial act. */
 const mayApprove = (a: Actor) => a.roles.has("manager") && !a.demo;
 
 async function viewOf(a: Actor, quoteId: string): Promise<ReadinessPanelView> {
@@ -48,7 +49,7 @@ export async function approveCommercialReadinessAction(quoteId: string, shown: A
 export async function extendQuoteValidityAction(quoteId: string, input: { until: string; reason: string }): Promise<GovernanceResult<{ until: string }>> {
   try {
     const a = await authoriseActor();
-    if (!a.roles.has("manager")) throw new Error("Only a Manager can extend a quotation's validity.");
+    if (!mayApprove(a)) throw new Error("Only a Manager, signed in as themselves, can extend a quotation's validity.");
     const db = createServiceRoleClient();
     const r = await extendValidity(db, a.orgId, quoteId, { email: a.email, ownerEmail: ownerEmailOf(a) }, input);
     await auditActor(db, a, { action: "newquip.quote_validity_extended", summary: `Extended quotation validity from ${r.previousUntil} to ${r.until}`, detail: { quoteId, documentId: r.documentId, previousUntil: r.previousUntil, until: r.until, reason: r.reason } });

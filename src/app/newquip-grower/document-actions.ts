@@ -3,6 +3,7 @@
 // NewQuip: company details, issuing the customer quotation document and listing issued documents. LOCAL ONLY (nothing here reaches Cin7). Re-authorised inside EVERY
 // action. Manager approval authorises issue; issuing needs the Rep or Manager role. Company details are controlled configuration changed by a Manager only.
 // Only async functions and erased types are exported.
+import { sastDate } from "@/lib/newquip-portal/validity";
 import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor } from "./actor";
 import { documentsViewOf } from "./page-reads";
 import { createServiceRoleClient } from "@/supabase/server";
@@ -70,7 +71,7 @@ export async function sendTestPdfToRepAction(quoteId: string): Promise<DocumentA
     if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error("Quotation not found.");
     const db = createServiceRoleClient();
     const applied = await resolveProjectSchedule(db, a.orgId);
-    const r = await previewQuotationDocument(db, a.orgId, quoteId, applied.schedule, { today: () => new Date().toISOString().slice(0, 10) }, applied.source);
+    const r = await previewQuotationDocument(db, a.orgId, quoteId, applied.schedule, { today: () => sastDate() }, applied.source);
     if (!r.repEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.repEmail)) throw new Error("This quotation has no Sales Rep email address.");
     if (!recipientAllowed(r.repEmail)) throw new Error("The assigned Rep's address is not on the authorised test-email list; nothing was sent.");
     // The existing approval request for THIS quotation (its content drives the original notification). It must be the APPROVED Manager-stage request; the preview above already

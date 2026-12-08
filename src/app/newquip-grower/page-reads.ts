@@ -44,7 +44,7 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
   const extensions = latest ? (await latestGovernance(db, a.orgId)).extensions : [];
   const until = latest ? effectiveValidUntil(latest, extensions) : null;
   const expired = expiredOn(until, sastDate());
-  const validity = latest && until ? { until, expired, canExtend: current && a.roles.has("manager") && status !== "CUSTOMER_ACCEPTED", extensions: extensions.filter((x) => x.documentId === latest.id).map((x) => ({ until: x.until, reason: x.reason, by: x.by, at: x.at })) } : null;
+  const validity = latest && until ? { until, expired, canExtend: current && a.roles.has("manager") && !a.demo && status !== "CUSTOMER_ACCEPTED", extensions: extensions.filter((x) => x.documentId === latest.id).map((x) => ({ until: x.until, reason: x.reason, by: x.by, at: x.at })) } : null;
   return {
     validity,
     available: true, status, statusLabel: COMMERCIAL_STATUS_LABEL[status], requiresAcceptance: requiresAcceptance(q), accepted: status === "CUSTOMER_ACCEPTED",
@@ -89,8 +89,8 @@ export async function documentsViewOf(db: Db, a: Actor, quoteId: string): Promis
       const refusal = view.demonstration ? null : readinessRefusal(view.items);
       if (refusal) blockers.push(`The quotation is ${refusal}`);
     }
-    const latestDoc = docs[0];
-    if (latestDoc && latestDoc.content.testOnly !== true && latestDoc.revision === q.revision && latestDoc.baseline_hash === q.baseline_hash) {
+    const latestDoc = docs.find((d) => d.content.testOnly !== true);
+    if (latestDoc && latestDoc.revision === q.revision && latestDoc.baseline_hash === q.baseline_hash) {
       const until = effectiveValidUntil(latestDoc, (await latestGovernance(db, a.orgId)).extensions);
       if (expiredOn(until, sastDate())) blockers.push(`The quotation expired on ${until}. A Manager can extend its validity.`);
     }

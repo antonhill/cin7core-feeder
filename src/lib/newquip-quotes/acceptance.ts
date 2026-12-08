@@ -95,7 +95,7 @@ export async function recordCustomerResponse(
   const doc = docs.find((d) => d.id === input.documentId);
   if (!doc) throw new Error("That document does not belong to this quotation.");
   if (docs[0].id !== doc.id || doc.revision !== q.revision || doc.baseline_hash !== q.baseline_hash) throw new Error("That is not the current issued revision of this quotation; record the response against the current document.");
-  if (input.respondedOn < doc.created_at.slice(0, 10)) throw new Error("The response cannot pre-date the issue of the quotation.");
+  if (input.respondedOn < sastDate(new Date(doc.created_at))) throw new Error("The response cannot pre-date the issue of the quotation.");
   if (input.response === "ACCEPTED") { // judged by the date the CUSTOMER responded: an acceptance given in time stays valid however late it is recorded
     const validUntil = effectiveValidUntil(doc, (await latestGovernance(db, orgId)).extensions);
     if (expiredOn(validUntil, input.respondedOn)) throw new Error(`The quotation expired on ${validUntil}, before the date of this acceptance, so it cannot be recorded. A Manager can extend its validity.`);
