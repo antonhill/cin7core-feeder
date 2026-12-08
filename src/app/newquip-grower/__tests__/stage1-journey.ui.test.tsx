@@ -686,7 +686,7 @@ describe("P2 fixes", () => {
   it("(g) the quotation-only contact says it is audited and not written to Cin7", async () => {
     await open({ view: snapshotView(true), step: "1" });
     fireEvent.click(screen.getByRole("button", { name: /Quotation-only contact/ }));
-    expect(screen.getByText(/recorded in the audit trail and used on this quotation only; it is not written to Cin7/)).toBeTruthy();
+    expect(screen.getByText(/This quotation only; not written to Cin7/)).toBeTruthy();
   }, 30000);
 
   it("(i) 'price confirmed by someone else' is a collapsed, clearly-labelled optional confirmer (not a delivery contact), and keeps its function", async () => {

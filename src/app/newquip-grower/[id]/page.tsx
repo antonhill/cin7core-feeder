@@ -816,6 +816,9 @@ export default function QuoteEditorPage() {
     return <HandoverResult quoteRef={q.quote_ref} revision={q.revision} previousCents={handover.previousCents} newCents={handover.newCents} changes={handover.changes} labelOf={lineLabel} fmtCents={fmtCents} fmtRand={fmtZar} onDismiss={() => setHandover(null)} />;
   }
 
+  // Page order: title, status and total, then the next action, then the tasks. The pricing notice follows the next action; on the workspace it follows the workspace.
+  const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-4"><PricingStatusSummary view={view.budgetPricing} />{demoPresetQuantityKeys(draft).length > 0 && <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="demo-quantity-notice">{DEMO_PRESET_QUANTITY_NOTICE}</p>}</div> : null;
+
   return (
     <main className={pageContainerClass("data")}>
       {/* One compact line instead of the large page header: the title stays (the page's h1), then the way back and the quotation reference. */}
@@ -844,13 +847,10 @@ export default function QuoteEditorPage() {
       {q.state !== "MANAGER_APPROVED_FINAL" && stage <= 2 && !uxChrome && !previewFailure && <PricingFeedbackNote feedback={pricingFeedback(budget, { canViewCommercials: !!view.viewer.canViewCommercials })} />}
 
       {error && <div className="mt-4"><Alert tone="danger">{error}</Alert></div>}
-      {/* ONE pricing-status summary, not repeated banners. For a Rep's draft it lives in the final step; for everyone else it sits here. */}
-      {!repFinalStep && view.budgetPricing && <div className="mt-4"><PricingStatusSummary view={view.budgetPricing} />{demoPresetQuantityKeys(draft).length > 0 && <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="demo-quantity-notice">{DEMO_PRESET_QUANTITY_NOTICE}</p>}</div>}
-      {!repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")) && <div className="mt-4"><BudgetQuotationPanel quoteId={id} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} /></div>}
       {autoPending.length > 0 && q.state === "REP_DRAFT" && <div className="mt-4" data-testid="auto-pricing-pending"><Alert tone="info">{autoPending.join(". ")}.</Alert></div>}
       <ActionFeedback state={acts.stateOf("page")} floating />
       <LongRunningStatus label={phaseUx && acts.isPending("send") ? null : acts.currentLabel} />
-      {final && <div className="mt-4"><Alert tone="info">This quote is the manager-approved final. Its accepted baseline is frozen; any change after acceptance must be a Variation on the Project.</Alert></div>}
+      {final && <div className="mt-4"><Alert tone="info">Manager-approved final. Baseline frozen: later changes need a Project Variation.</Alert></div>}
 
       {!uxChrome && <StageNav compact={stage <= 2} hideNext={stage === 2} stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />}
       {uxChrome && !wsStage2 && (
@@ -872,8 +872,8 @@ export default function QuoteEditorPage() {
         const firstOpenStep = wizard.steps.find((x) => x.access === "edit" && x.status !== "complete");
         const starter = startPreview?.starters[0] ?? null;
         const na = startUx
-          ? (!s2Edit ? { headline: "Waiting for the Estimator to start supplier costing", detail: "This quotation is still priced from the reference price list. Only an Estimator can switch it to current supplier costs." }
-            : starter ? { headline: `Enter the supplier cost for ${starter.label}`, detail: "Saving it switches supplier costing on and records a revision. The effect on the total is shown first, and nothing changes until you save." }
+          ? (!s2Edit ? { headline: "Waiting for the Estimator to start supplier costing", detail: "Reference prices apply. Only an Estimator can start supplier costing." }
+            : starter ? { headline: `Enter the supplier cost for ${starter.label}`, detail: "The effect on the total is shown before you save." }
             : { headline: "Supplier costing cannot be started from this screen", detail: "No single product can take the first cost. The explanation and the older costing panel are below." })
           : phaseUx && stage === 1 && roles.has("rep") && q.state === "REP_DRAFT" && !wizard.returned && firstOpenStep
             ? { headline: `Complete “${STAGE1_STEP_LABEL[firstOpenStep.id as Stage1StepId]}”`, detail: "The problems to fix are shown beside the fields on that step." }
@@ -889,6 +889,8 @@ export default function QuoteEditorPage() {
           </ol>
         </nav>
       )}
+
+      {!wsStage2 && pricingNotice}
 
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
@@ -965,11 +967,10 @@ export default function QuoteEditorPage() {
             </ul>
           </nav>
           <ActivationPanel firstTask quoteId={id} budget={budget} confirmedCents={q.customer_confirmed_cents} canEdit={s2Edit} pausedReason={dirty ? "You have unsaved changes below. Save them first: starting supplier costing reloads the quotation and would discard them." : null} reload={reloadQuote} onDirtyChange={setWsDirty} onUseLegacy={() => setLegacyOpen(true)} />
-          <p className="text-sm text-slate-700">Room measurements, quantities, delivery, installation and the M75 price belong to the Rep.</p>
           <div data-testid="start-save-row">{s2Edit && saveRow("")}{s2Edit && saveWhy && <p className="mt-1 text-sm text-slate-800" data-testid="start-save-why">{saveWhy}</p>}</div>
           <section className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm text-slate-800" aria-label="Estimator checklist" data-testid="estimator-checklist-intro">
             <h3 className="font-bold text-slate-900">Everything else you do on this quotation</h3>
-            <p className="mt-1">Map products, confirm packages, quote pricing exceptions, review readiness and sign off or return to the Rep are below. You do not need to start supplier costing first.</p>
+            <p className="mt-1">Available below. You do not need to start supplier costing first.</p>
           </section>
         </div>
       )}
@@ -1235,7 +1236,7 @@ export default function QuoteEditorPage() {
           {/* The announcements stay OUTSIDE the closed Details disclosure so a screen reader still hears them. */}
           <p className="sr-only" role="status" aria-live="polite" data-testid="stage2-status-line">{wizard2.statusLine}{amountChange.changed && q.state === "ESTIMATOR_REVIEW" ? ` ${amountChange.text}` : ""}</p>
           {awaitingRepReconfirm && stage === 2 && (
-            <div className="mb-4" data-testid="awaiting-rep-banner"><Alert tone="warning"><strong>Awaiting the Rep.</strong> This quotation was returned to the Rep (revision {q.revision}) and the customer&rsquo;s confirmation was withdrawn. It is read-only for you until the Rep reconfirms the amount and submits it again.</Alert></div>
+            <div className="mb-4" data-testid="awaiting-rep-banner"><Alert tone="warning"><strong>Awaiting the Rep.</strong> Revision {q.revision}: confirmation withdrawn. It is read-only until the Rep reconfirms and resubmits.</Alert></div>
           )}
           <EstimatorWorkspace quoteId={id} state={q.state} revision={q.revision} confirmedCents={q.customer_confirmed_cents} signedOff={signedNow} draft={draft} budget={budget} pageDirty={dirty} canEdit={s2Edit && !awaitingRepReconfirm}
             title={`${draft.siteName || "Quotation"} · ${draft.customerName || "Customer"}`} subtitle={`${cfg.rooms || 0} rooms · ${draft.quoteType === "project" ? "Project pricing" : "Day-to-day pricing"} · Revision ${q.revision} · Supplier pricing on`}
@@ -1423,7 +1424,7 @@ export default function QuoteEditorPage() {
                   <div aria-busy={recalculating}><MarginPanel budget={budget} draft={draft} final={final} frozen={q.accepted_baseline?.internalMargin} editable={s2Edit} edit={edit} /></div>
                 </Disclosure>
               )}
-              {!final && !p2Status && <Alert tone="info">SKU mapping and the Cin7 latest-supplier-price capture work on the frozen physical scope, so they open for the Estimator once the quotation is approved. Until then the estimator review above, the margin sheet and the readiness items are the costing evidence.</Alert>}
+              {!final && !p2Status && <Alert tone="info">SKU mapping and Cin7 cost capture open after approval.</Alert>}
               </fieldset>
               {p2Status && (
                 <LegacyCostingDisclosure defaultOpen={incompleteOverrides}>
@@ -1637,7 +1638,7 @@ export default function QuoteEditorPage() {
       )}
       {stage === 4 && !hold(4) && (
         <div className="mt-6 space-y-6">
-          {!final && <Alert tone="info">The customer quotation can be issued only after the Manager has approved. Below is the customer-facing summary as it stands.</Alert>}
+          {!final && <Alert tone="info">Issue opens after Manager approval. Current customer summary:</Alert>}
           {final && q.accepted_baseline && (
             <StepRail id="s4" ariaLabel="Customer quotation steps" steps={stage4} currentId={step4Id} onSelect={(sid) => goStep4No(STAGE4_STEP_IDS.indexOf(sid as Stage4StepId) + 1)}
               actions={(
@@ -1691,7 +1692,7 @@ export default function QuoteEditorPage() {
       {/* ───────────── 5 · CUSTOMER ACCEPTANCE ───────────── */}
       {stage === 5 && !hold(5) && (
         <div className="mt-6 space-y-6">
-          {!final && <Alert tone="info">Customer acceptance is recorded against the issued, Manager-approved quotation. It becomes available once the quotation has been issued.</Alert>}
+          {!final && <Alert tone="info">Acceptance opens once the quotation is issued.</Alert>}
           {final && !gate.requires && !acceptanceBanner && <Alert tone="info">This quotation was approved before customer acceptance was introduced, so it is grandfathered: a Project does not depend on a recorded acceptance. A response can still be recorded if the customer gives one.</Alert>}
           {final && acceptanceBanner && <AcceptanceStatusBanner banner={acceptanceBanner} />}
           {final && q.accepted_baseline && <AcceptancePanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} onGate={applyGate} />}
@@ -1773,6 +1774,7 @@ export default function QuoteEditorPage() {
           </div>
         )}
       </AuditDetails>
+      {!repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")) && <div className="mt-4"><BudgetQuotationPanel quoteId={id} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} /></div>}
       {view.viewer.previewTools && editable && stage <= 2 && search.get("tools") === "1" && (
           <details className="mt-8 max-w-4xl rounded-lg border border-dashed border-slate-400 px-3 py-1 text-sm" data-testid="preview-tools">
             <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-slate-800">Testing utility (Preview only)</summary>

@@ -186,7 +186,7 @@ export default function CommercialSettingsPage() {
       })()}
       {err && <Alert tone="danger">{err}</Alert>}
       {ok && <Alert tone="success">{ok}</Alert>}
-      {view && !view.available && <Alert tone="info">This becomes available once the database update for customer quotations (migration 0115) has been applied.</Alert>}
+      {view && !view.available && <Alert tone="info">Not available yet.</Alert>}
       {view?.available && blocking.length > 0 && <div data-testid="unresolved-blocking"><Alert tone="danger"><strong>Unresolved, automatic prices are withheld:</strong><ul className="mt-1 list-disc pl-5">{blocking.map((u) => <li key={u.text}>{u.text}</li>)}</ul></Alert></div>}
       {view?.available && notices.length > 0 && <Alert tone="warning"><ul className="list-disc pl-5">{notices.map((u) => <li key={u.text}>{u.text}</li>)}</ul></Alert>}
       {view?.available && !view.canEdit && <Alert tone="info">Only a Manager can see or change these settings. You can see what is still unresolved.</Alert>}

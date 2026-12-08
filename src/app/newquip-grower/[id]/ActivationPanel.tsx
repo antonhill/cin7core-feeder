@@ -53,7 +53,7 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-[1_1_20rem]">
           <h2 id="act-h" className="text-lg font-bold text-slate-900">{firstTask ? "First task: start supplier costing" : <>Estimator workspace <span className="font-normal text-slate-700">· supplier pricing is off</span></>}</h2>
-          <p className="mt-1 text-sm text-slate-800">{firstTask ? "This quotation is still priced from the reference price list. To price it from current supplier costs, save the first supplier cost below. That switches supplier costing on, using the existing pricing action, and is recorded as a revision. Every other product is then costed from the task list." : "Price this quotation from supplier costs, one product at a time, with the exception-first task list. Switching it on uses the existing pricing action and is recorded as a revision."}</p>
+          <p className="mt-1 text-sm text-slate-800">{firstTask ? "Reference prices apply. Saving the first supplier cost switches supplier costing on (recorded as a revision)." : "Switching on is recorded as a revision."}</p>
         </div>
         {canEdit && !open && <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800" onClick={() => setOpen(true)} data-testid="activation-start">Switch on supplier pricing</button>}
       </div>
@@ -64,20 +64,20 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
             <p className="font-bold">What changes when supplier pricing is on</p>
             {pv.excluded.length === 0 ? <p className="mt-1">No line is priced from the reference source today, so no line leaves the total.</p> : (
               <>
-                <p className="mt-1">These lines are priced from the reference source today. With supplier pricing on they have <strong>no price until a supplier cost is entered</strong>, so they leave the total:</p>
+                <p className="mt-1">These lines have <strong>no price until a supplier cost is entered</strong>, so they leave the total:</p>
                 <ul className="mt-2 flex flex-col gap-1">{pv.excluded.map((e) => <li key={e.id} className="flex flex-wrap justify-between gap-x-3" data-testid={`activation-excluded-${e.id}`}><span>{e.label} <span className="text-amber-900">· {e.why}</span></span><span className="tabular-nums">now {money(e.previous)}</span></li>)}</ul>
                 <p className="mt-2 flex justify-between border-t border-amber-300 pt-1 font-semibold"><span>Excluded until costed</span><span className="tabular-nums" data-testid="activation-excluded-total">{money(pv.excludedTotal)}</span></p>
               </>
             )}
             <p className="mt-2 flex justify-between font-semibold"><span>Total today</span><span className="tabular-nums">{money(pv.currentTotal)}</span></p>
             <p className="flex justify-between font-semibold"><span>Estimated partial total once it is on, before any cost</span><span className="tabular-nums" data-testid="activation-total-after">{money(pv.totalAfter)}</span></p>
-            <p className="mt-2">The estimated figure is the total today less the lines above. It is an estimate, not a pricing-model result; the model shows the real total once supplier pricing is on. It is a partial, indicative total, never a completed quotation value.{confirmedCents !== null ? <> The Rep confirmed {money(confirmedCents / 100)}. If the total moves, the Rep&apos;s confirmation is withdrawn and the quotation returns to the Rep to reconfirm.</> : null}</p>
+            <p className="mt-2">Estimate only: a partial, indicative total, never a completed quotation value.{confirmedCents !== null ? <> The Rep confirmed {money(confirmedCents / 100)}. If the total moves, the Rep&apos;s confirmation is withdrawn.</> : null}</p>
           </div>
           {pv.starters.length === 0 ? <Alert tone="warning"><span data-testid="activation-no-starter">No single-product line can take the first supplier cost here, so supplier costing cannot be started from this screen. {onUseLegacy ? "The older costing panel can still switch it on." : "Use the older costing panel below to switch supplier pricing on."}</span>{onUseLegacy && <span className="ml-2"><button type="button" className="min-h-11 font-semibold text-blue-800 underline" onClick={onUseLegacy} data-testid="use-legacy-costing">Open the older costing panel</button></span>}</Alert> : (
             <>
               <div><label htmlFor="act-start" className="mb-1.5 block text-[13px] font-semibold">Start with the supplier cost of</label>
                 <select id="act-start" className="min-h-11 w-full max-w-md rounded-lg border-[1.5px] border-slate-500 bg-white px-3 text-[15px]" value={starter?.sku ?? ""} onChange={(e) => setSku(e.target.value)}>{pv.starters.map((s) => <option key={s.sku} value={s.sku}>{s.label} · {s.sku}</option>)}</select>
-                <p className="mt-1 text-[12.5px] text-slate-700">Supplier pricing switches on when this first cost is saved. Every other product is costed next, from the task list.</p></div>
+                </div>
               {pausedReason && <Alert tone="warning"><span data-testid="activation-paused">{pausedReason}</span></Alert>}
               {error && <Alert tone="warning"><span data-testid="activation-error">{error}</span></Alert>}
               {bundle && starter ? <SkuCostForm key={starter.sku} quoteId={quoteId} sku={starter.sku} label={starter.label} quantity={starter.quantity ?? 0} bundle={bundle} canEdit={canEdit && !pausedReason} save={activate} onDirty={(d) => onDirtyChange?.(d)} saveLabel="Save cost and switch on supplier pricing" testId="activation-form" /> : !error && <p className="text-sm text-slate-700" data-testid="activation-loading">Loading…</p>}

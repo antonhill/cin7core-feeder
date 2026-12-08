@@ -64,7 +64,7 @@ export function BudgetQuotationPanel({ quoteId, canAct, dirty, refreshKey, embed
   return (
     <Panel>
       <div className="flex flex-wrap items-center gap-2"><PanelTitle>Budget quotation</PanelTitle><Status tone="warning">Provisional</Status>{st?.testMode && <Status tone="danger">UAT - TEST ONLY</Status>}</div>
-      <p className="mt-1 text-sm text-slate-800">An early, provisional PDF for the customer, built from the <strong>saved</strong> draft. It is not the final quotation and cannot be accepted. It does not approve, issue or create anything.</p>
+      <p className="mt-1 text-sm text-slate-800">Provisional PDF of the <strong>saved</strong> draft. Not the final quotation; cannot be accepted.</p>
       {dirty && <div className="mt-2" data-testid="budget-unsaved"><Alert tone="warning">You have unsaved changes. The budget quotation shows the last SAVED draft, not what is on screen. Save first.</Alert></div>}
       {st && !st.complete && !embedded && <div className="mt-2" data-testid="budget-incomplete"><Alert tone="warning"><p className="font-semibold">{st.unpricedCount} item{st.unpricedCount === 1 ? "" : "s"} not priced.</p><p className="mt-1 text-sm">A Budget Quotation cannot be previewed or sent until every item is priced: {st.unpricedItems.join("; ")}. Complete the missing selections on the Equipment step (for example the PVC door size) or try again once supplier pricing has finished.</p></Alert></div>}
       {st && st.provisionalCount > 0 && !embedded && <div className="mt-2" data-testid="budget-provisional"><Alert tone="warning">{st.provisionalCount} item{st.provisionalCount === 1 ? " is" : "s are"} priced provisionally and marked as most likely to change.</Alert></div>}

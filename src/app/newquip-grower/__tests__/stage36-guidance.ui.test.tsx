@@ -211,7 +211,7 @@ describe("UX-006c Stage 4: Issue PDF / Send to customer", () => {
   it("a quote that is not approved has no step rail: the read-only summary only", async () => {
     await open({ stage: "4", roles: ["REP"] });
     expect(screen.queryByTestId("step-rail")).toBeNull();
-    expect(screen.getByText(/can be issued only after the Manager has approved/)).toBeTruthy();
+    expect(screen.getByText(/Issue opens after Manager approval/)).toBeTruthy();
   }, 30000);
 });
 
@@ -241,7 +241,7 @@ describe("UX-006c Stage 5: status banner", () => {
     cleanup();
     await open({ stage: "5", roles: ["REP"] });
     expect(screen.queryByTestId("acceptance-banner")).toBeNull();
-    expect(screen.getByText(/becomes available once the quotation has been issued/)).toBeTruthy();
+    expect(screen.getByText(/Acceptance opens once the quotation is issued/)).toBeTruthy();
   }, 60000);
 });
 
