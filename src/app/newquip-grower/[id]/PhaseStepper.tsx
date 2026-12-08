@@ -21,7 +21,7 @@ export function PhaseStepper({ stages, current, viewing, onSelect, previewable =
             <li key={p.id} className="shrink-0">
               <button type="button" aria-current={on ? "step" : undefined} data-phase={p.id} data-stage={p.stageId} onClick={() => { if (!on) onSelect(p.stageId); }}
                 className={`inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-left max-sm:min-w-11 max-sm:justify-center ${on ? "border-indigo-600 bg-indigo-50 font-semibold text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>
-                <span className="text-xs text-slate-600">{p.id}</span><span className={on ? undefined : "max-sm:sr-only"}>{p.label}</span>{p.id === curPhase && <span className="text-xs text-slate-600">· here</span>}{pr && !on ? <span className="text-xs text-slate-600 max-sm:sr-only">· {pr.chip.startsWith("Rep preparation complete") ? "Complete" : pr.chip}</span> : null}
+                <span className="text-xs text-slate-600">{p.id}</span><span className={on ? undefined : "max-sm:sr-only"}>{p.label}</span>{p.id === curPhase && <span className="text-xs text-slate-600">· here</span>}{pr && !on ? <span className="text-xs text-slate-600 max-lg:sr-only">· {pr.chip.startsWith("Rep preparation complete") ? "Complete" : pr.chip}</span> : null}
               </button>
             </li>
           );
