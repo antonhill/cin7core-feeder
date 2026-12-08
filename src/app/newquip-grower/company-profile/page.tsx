@@ -41,7 +41,7 @@ export default function CompanyProfilePage() {
       <Link href="/newquip-grower" className="text-sm text-indigo-700 hover:underline">Back to quotes</Link>
       {err && <Alert tone="danger">{err}</Alert>}
       {ok && <Alert tone="success">{ok}</Alert>}
-      {view && !view.available && <Alert tone="info">This becomes available once the database update for customer quotations (migration 0115) has been applied.</Alert>}
+      {view && !view.available && <Alert tone="info">Not available yet.</Alert>}
       {view?.available && view.missing.length > 0 && <Alert tone="warning">Customer quotations cannot be issued until these are supplied: {view.missing.join(", ")}.</Alert>}
       {view?.available && (
         <Panel>

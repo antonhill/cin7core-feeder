@@ -663,7 +663,7 @@ describe("P2 fixes", () => {
 
   it("(e) the breadcrumb link and the optional-equipment rows have 44px hit areas", async () => {
     await open({ view: snapshotView(true), step: "3" });
-    expect(screen.getByRole("link", { name: /Solution Builder quotes/ }).className).toContain("min-h-11");
+    expect(screen.getByRole("link", { name: "← Quotes" }).className).toContain("min-h-11");
     const label = screen.getByTestId("optional-state-controller").closest("label")!;
     expect(label.className).toContain("min-h-11");
     expect(label.querySelector("input")!.className).toContain("size-6");
@@ -686,7 +686,7 @@ describe("P2 fixes", () => {
   it("(g) the quotation-only contact says it is audited and not written to Cin7", async () => {
     await open({ view: snapshotView(true), step: "1" });
     fireEvent.click(screen.getByRole("button", { name: /Quotation-only contact/ }));
-    expect(screen.getByText(/recorded in the audit trail and used on this quotation only; it is not written to Cin7/)).toBeTruthy();
+    expect(screen.getByText(/This quotation only; not written to Cin7/)).toBeTruthy();
   }, 30000);
 
   it("(i) 'price confirmed by someone else' is a collapsed, clearly-labelled optional confirmer (not a delivery contact), and keeps its function", async () => {
@@ -1035,7 +1035,7 @@ describe("S1a: the Rep submits with Estimator-owned items open (indicative total
     expect(status("submit")).not.toBe("Locked");
     expect(current()).toBe("submit");
     const caption = screen.getByTestId("total-caption").textContent ?? "";
-    expect(caption).toMatch(/^Hand-off figure \(verified basis\)$/);
+    expect(caption).toMatch(/^Hand-off figure$/);
     // the BUDGET estimate is the primary price, clearly identified; the older amount is labelled for what it is
     expect(screen.getByTestId("phase-header-budget").textContent).toMatch(/R\s?[\d\s\u00a0]+,\d\d/);
     const bar = screen.getByTestId("phase-header");

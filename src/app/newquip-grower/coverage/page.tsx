@@ -21,7 +21,7 @@ export default async function BudgetCoveragePage() {
       <p className="mt-2 text-sm" data-testid="coverage-counts">Ready {c.READY} · Provisional {c.PROVISIONAL} · Rate approval required {c.RATE_APPROVAL_REQUIRED} · Specification required {c.SPECIFICATION_REQUIRED} · No price source {c.NO_PRICE_SOURCE}</p>
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[80rem] border-collapse text-left text-sm">
-          <thead><tr className="border-b text-xs uppercase tracking-wide text-slate-600"><th className="p-2">Category</th><th className="p-2">Quantity rule</th><th className="p-2">Mapping / price source</th><th className="p-2">Price evidence</th><th className="p-2">Engine can price</th><th className="p-2">Approved and ready</th><th className="p-2">State</th><th className="p-2">Blocker</th><th className="p-2">Owner and next action</th></tr></thead>
+          <thead><tr className="border-b text-xs uppercase tracking-wide text-slate-600"><th scope="col" className="p-2">Category</th><th scope="col" className="p-2">Quantity rule</th><th scope="col" className="p-2">Mapping / price source</th><th scope="col" className="p-2">Price evidence</th><th scope="col" className="p-2">Engine can price</th><th scope="col" className="p-2">Approved and ready</th><th scope="col" className="p-2">State</th><th scope="col" className="p-2">Blocker</th><th scope="col" className="p-2">Owner and next action</th></tr></thead>
           <tbody>
             {rows.map((x) => (
               <tr key={x.itemKey} className="border-b align-top" data-testid={`coverage-${x.itemKey}`}>

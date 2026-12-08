@@ -84,7 +84,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
   };
 
   if (!docs || !d) return <Panel><PanelTitle>{section === "quotation" ? "Issue and send the quotation" : "Customer response"}</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={section === "quotation" ? "Loading the quotation PDF and send history…" : OP.loadCustomerResponse} />}</Panel>;
-  if (!docs.available || !d.available) return <Panel><PanelTitle>Customer quotation</PanelTitle><Alert tone="info">Sending a quotation to the customer becomes available once the database update for customer quotations (migration 0115) has been applied.</Alert></Panel>;
+  if (!docs.available || !d.available) return <Panel><PanelTitle>Customer quotation</PanelTitle><Alert tone="info">Sending is not available yet.</Alert></Panel>;
   const latest = docs.documents[0];
   const split = (s: string) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
   const altNeeded = d.policy.production ? [...split(to), ...split(cc)].filter((a) => !d.contactEmails.includes(a.toLowerCase())) : [];
@@ -98,7 +98,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
   return (
     <Panel>
       <div className="flex items-center gap-2"><PanelTitle>{section === "quotation" ? "Issue and send the quotation" : "Customer response"}</PanelTitle><Status tone={statusTone}>{d.statusLabel}</Status></div>
-      <p className="mt-1 text-xs text-slate-600">Manager approval lets the quotation be issued. It is not the customer&apos;s acceptance: a Project for a new quotation needs the customer&apos;s recorded acceptance.</p>
+      <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. A Project needs recorded acceptance.</p>
       {err && <Alert tone="danger">{err}</Alert>}
       {note && <Alert tone="success">{note}</Alert>}
       {busy && <PendingNotice label={busy} />}

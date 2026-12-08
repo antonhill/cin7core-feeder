@@ -30,7 +30,7 @@ describe("Invoices in Cin7 (UAT-028)", () => {
     expect(screen.getByText("Draft")).toBeTruthy();              // INV-00034 as recorded
     expect(screen.getAllByText("Authorised").length).toBe(1);    // INV-00037 as recorded
     expect(screen.getAllByText("Not verified").length).toBe(2);  // nothing claims to be current
-    expect(screen.getByText(/It is not live/)).toBeTruthy();
+    expect(screen.getByText(/is not live/)).toBeTruthy();
     expect(c7.verifyInvoiceStatusesAction).not.toHaveBeenCalled();
     expect(screen.queryByTestId("verified-at")).toBeNull();
   });

@@ -428,24 +428,24 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
             <table className="w-full min-w-[1180px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr className="text-xs font-semibold uppercase tracking-wider">
-                  <th className="sticky left-0 z-10 bg-white" />
-                  <th colSpan={2} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-right text-slate-600">Contract</th>
-                  <th className="border-b border-sky-100 bg-sky-50 px-3 py-2 text-right text-sky-700">Physical</th>
-                  <th colSpan={2} className="border-b border-indigo-100 bg-indigo-50 px-3 py-2 text-right text-indigo-700">Commercial</th>
-                  <th colSpan={2} className="border-b border-emerald-100 bg-emerald-50 px-3 py-2 text-right text-emerald-700">Billed</th>
-                  <th colSpan={2} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-right text-slate-600">Position</th>
+                  <th scope="col" className="sticky left-0 z-10 bg-white" />
+                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-right text-slate-600">Contract</th>
+                  <th scope="col" className="border-b border-sky-100 bg-sky-50 px-3 py-2 text-right text-sky-700">Physical</th>
+                  <th scope="col" colSpan={2} className="border-b border-indigo-100 bg-indigo-50 px-3 py-2 text-right text-indigo-700">Commercial</th>
+                  <th scope="col" colSpan={2} className="border-b border-emerald-100 bg-emerald-50 px-3 py-2 text-right text-emerald-700">Billed</th>
+                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-right text-slate-600">Position</th>
                 </tr>
                 <tr className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                  <th className="sticky left-0 z-10 border-b-2 border-slate-300 bg-white px-3 py-3 text-left">Stage</th>
-                  <th className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Value</th>
-                  <th className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">% of contract</th>
-                  <th className="leading-tight border-b-2 border-sky-200 bg-sky-50 px-3 py-3 text-right text-sky-800">Physical (reported)</th>
-                  <th className="leading-tight border-b-2 border-indigo-200 bg-indigo-50 px-3 py-3 text-right text-indigo-800">Commercial approval</th>
-                  <th className="leading-tight border-b-2 border-indigo-200 bg-indigo-50 px-3 py-3 text-right text-indigo-800">Earned to date</th>
-                  <th className="leading-tight border-b-2 border-emerald-200 bg-emerald-50 px-3 py-3 text-right text-emerald-800">Billed / committed</th>
-                  <th className="leading-tight border-b-2 border-emerald-200 bg-emerald-50 px-3 py-3 text-right text-emerald-800">Billed % of stage</th>
-                  <th className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Currently claimable</th>
-                  <th className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Remaining to bill / commit</th>
+                  <th scope="col" className="sticky left-0 z-10 border-b-2 border-slate-300 bg-white px-3 py-3 text-left">Stage</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Value</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">% of contract</th>
+                  <th scope="col" className="leading-tight border-b-2 border-sky-200 bg-sky-50 px-3 py-3 text-right text-sky-800">Physical (reported)</th>
+                  <th scope="col" className="leading-tight border-b-2 border-indigo-200 bg-indigo-50 px-3 py-3 text-right text-indigo-800">Commercial approval</th>
+                  <th scope="col" className="leading-tight border-b-2 border-indigo-200 bg-indigo-50 px-3 py-3 text-right text-indigo-800">Earned to date</th>
+                  <th scope="col" className="leading-tight border-b-2 border-emerald-200 bg-emerald-50 px-3 py-3 text-right text-emerald-800">Billed / committed</th>
+                  <th scope="col" className="leading-tight border-b-2 border-emerald-200 bg-emerald-50 px-3 py-3 text-right text-emerald-800">Billed % of stage</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Currently claimable</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Remaining to bill / commit</th>
                 </tr>
               </thead>
               <tbody>
@@ -549,7 +549,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
 
       {tab === "deliveries" && newquip && (
         <div>
-          <Alert tone="info">Deliveries are a logistics plan. Planning a delivery does not move stock in Cin7 and does not decide what can be invoiced; invoicing is controlled on the Commercial / Claims tab.</Alert>
+          <Alert live={false} tone="info">Deliveries are a logistics plan. Planning a delivery does not move stock in Cin7 and does not decide what can be invoiced; invoicing is controlled on the Commercial / Claims tab.</Alert>
           <DeliveryAllocationPanel view={view} section="deliveries" />
         </div>
       )}
@@ -637,7 +637,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <PanelTitle>Create progress claim</PanelTitle>
-                <p className="mt-1 text-sm text-slate-600">Preview first. Creating a claim saves a local draft only — it does not create anything in Cin7.</p>
+                <p className="mt-1 text-sm text-slate-600">Creating a claim saves a local draft only; nothing in Cin7.</p>
               </div>
               <span className="whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600">Not sent to Cin7</span>
             </div>

@@ -69,7 +69,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   const upload = (form: FormData) => postFormToOwnRoute("/api/newquip-quote-responses", form);
 
   if (!d) return <Panel><PanelTitle>Customer response</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={OP.loadCustomerResponse} />}</Panel>;
-  if (!d.available) return <Panel><PanelTitle>Customer response</PanelTitle><Alert tone="info">Customer responses become available once the database update for customer quotations (migration 0115) has been applied.</Alert></Panel>;
+  if (!d.available) return <Panel><PanelTitle>Customer response</PanelTitle><Alert tone="info">Customer responses are not available yet.</Alert></Panel>;
 
   const statusTone: BadgeTone = d.status === "CUSTOMER_ACCEPTED" ? "success" : d.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "warning" : d.status === "CUSTOMER_DECLINED" || d.status === "CHANGES_REQUESTED" || d.status === "ACCEPTANCE_REJECTED" ? "danger" : "neutral";
   const needsFile = response === "ACCEPTED" && d.portal;
@@ -113,11 +113,11 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   return (
     <Panel>
       <div className="flex flex-wrap items-center gap-2"><PanelTitle>Customer response</PanelTitle><Status tone={statusTone}>{d.statusLabel}</Status></div>
-      <p className="mt-1 text-xs text-slate-600">Record what the customer answered and keep the evidence. Manager approval is not the customer&apos;s acceptance, and an acceptance that arrives by the emailed link only counts once it has been verified here.</p>
+      <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. An emailed acceptance counts only once verified here.</p>
       {err && <Alert tone="danger">{err}</Alert>}
       {note && <Alert tone="success">{note}</Alert>}
       {busy && <PendingNotice label={busyLabel(busy)} />}
-      {!d.portal && <Alert tone="info">Choosing the responding contact from Cin7, attaching evidence files and responses from the emailed link become available once the database update for customer responses (migration 0117) has been applied. Responses can still be recorded below.</Alert>}
+      {!d.portal && <Alert tone="info">Cin7 contacts, evidence files and emailed responses are not available yet. Record responses below.</Alert>}
       {d.portal && d.status !== "CUSTOMER_ACCEPTED" && (
         <p className="mt-2 text-xs text-slate-600" data-testid="link-state">
           {d.links.state === "ACTIVE" ? `The customer's emailed response link is active until ${d.links.expiresOn}.`

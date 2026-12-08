@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { loadQuoteResponsePageAction, submitQuoteResponseAction } from "./actions";
 import type { PublicQuotation } from "@/lib/newquip-portal/store";
 
@@ -26,6 +26,9 @@ export default function QuoteResponsePage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<{ action: Action; quoteRef: string; revision: number; submittedAt: string } | null>(null);
+
+  // Moves keyboard and screen-reader focus to the confirmation or error when it appears.
+  const focusOnMount = useCallback((el: HTMLElement | null) => el?.focus(), []);
 
   useEffect(() => {
     let live = true;
@@ -71,7 +74,7 @@ export default function QuoteResponsePage() {
   if (loading) return shell(<p className="text-sm text-slate-600" role="status">Loading your quotation…</p>);
   if (done) {
     return shell(
-      <div className="rounded-xl border border-emerald-200 bg-white p-6" role="status">
+      <div className="rounded-xl border border-emerald-200 bg-white p-6" role="status" tabIndex={-1} ref={focusOnMount}>
         <h1 className="text-xl font-bold">Response successfully received</h1>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           <dt className="text-slate-500">Quotation</dt><dd className="font-medium">{done.quoteRef}, revision {done.revision}</dd>
@@ -82,7 +85,7 @@ export default function QuoteResponsePage() {
       </div>,
     );
   }
-  if (!data) return shell(<div className="rounded-xl border border-slate-200 bg-white p-6" role="alert"><h1 className="text-lg font-bold">Quotation response</h1><p className="mt-2 text-sm text-slate-700">{problem ?? "This link is not valid."}</p></div>);
+  if (!data) return shell(<div className="rounded-xl border border-slate-200 bg-white p-6" role="alert" tabIndex={-1} ref={focusOnMount}><h1 className="text-lg font-bold">Quotation response</h1><p className="mt-2 text-sm text-slate-700">{problem ?? "This link is not valid."}</p></div>);
 
   const accept = action === "ACCEPTED";
   const opt = (a: Action, label: string) => data.actions.includes(a) && (
@@ -130,12 +133,12 @@ export default function QuoteResponsePage() {
         )}
         {accept && (
           <div className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
-            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={f.authority} onChange={(e) => setF({ ...f, authority: e.target.checked })} /> <span>I confirm that I am authorised to accept this quotation on behalf of {data.customerName}.</span></label>
-            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={f.revisionOk} onChange={(e) => setF({ ...f, revisionOk: e.target.checked })} /> <span>I accept quotation {data.quoteRef}, revision {data.revision}, for a total of {zar(data.totalIncVat)} including VAT.</span></label>
+            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" required checked={f.authority} onChange={(e) => setF({ ...f, authority: e.target.checked })} /> <span>I confirm that I am authorised to accept this quotation on behalf of {data.customerName}.</span></label>
+            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" required checked={f.revisionOk} onChange={(e) => setF({ ...f, revisionOk: e.target.checked })} /> <span>I accept quotation {data.quoteRef}, revision {data.revision}, for a total of {zar(data.totalIncVat)} including VAT.</span></label>
             <p className="text-xs text-slate-600">Your acceptance is recorded and then checked by {brand} before it is confirmed.</p>
           </div>
         )}
-        {err && <p className="text-sm text-red-700" role="alert">{err}</p>}
+        {err && <p key={err} className="text-sm text-red-700" role="alert" tabIndex={-1} ref={focusOnMount}>{err}</p>}
         <button type="submit" disabled={busy} className="inline-flex h-12 w-full items-center justify-center rounded-md bg-emerald-700 px-5 text-base font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
           {busy ? "Submitting…" : accept ? "Confirm acceptance" : action === "DECLINED" ? "Confirm decline" : "Send change request"}
         </button>

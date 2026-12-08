@@ -73,7 +73,7 @@ export function ProjectDetailsPanel({ view, isAdmin, run, working, editable }: {
             <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={working}>Cancel</Button>
           </div>
           {(working || dateOrder || !changed) && <DisabledReason id={`${uid}-details-save-reason`}>{working ? "Save details is disabled while another action is in progress." : dateOrder ? "Save details is disabled: the target completion date cannot be before the start date." : "Save details is disabled because nothing has changed yet."}</DisabledReason>}
-          <p className="max-w-prose text-xs text-slate-600">Only these three fields can be changed here. The approved quotation, contract value, tax and billing stages are fixed; use a Variation for any change to them.</p>
+          <p className="max-w-prose text-xs text-slate-600">Contract value, tax and billing stages are fixed; changes need a Variation.</p>
         </form>
       )}
       <Feedback k="details" />

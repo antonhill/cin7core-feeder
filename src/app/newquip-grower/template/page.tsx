@@ -47,8 +47,8 @@ export default async function GrowerTemplatePage() {
           <table className="w-full min-w-[1100px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600">
-                <th className="py-2 pr-3">#</th><th className="py-2 pr-3">Section</th><th className="py-2 pr-3">Required</th><th className="py-2 pr-3">Rule reference</th>
-                <th className="py-2 pr-3">Current rule behaviour</th><th className="py-2 pr-3">Product mapping</th><th className="py-2">Override policy</th>
+                <th scope="col" className="py-2 pr-3">#</th><th scope="col" className="py-2 pr-3">Section</th><th scope="col" className="py-2 pr-3">Required</th><th scope="col" className="py-2 pr-3">Rule reference</th>
+                <th scope="col" className="py-2 pr-3">Current rule behaviour</th><th scope="col" className="py-2 pr-3">Product mapping</th><th scope="col" className="py-2">Override policy</th>
               </tr>
             </thead>
             <tbody>

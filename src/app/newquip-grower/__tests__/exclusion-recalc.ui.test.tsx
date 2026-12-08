@@ -351,27 +351,27 @@ describe("D3-C Solution Builder: visible selected / excluded states and a stable
     it("no sign-off: says it is waiting for the Estimator exactly once", async () => {
       await openAsManager("none");
       // ONE status banner says it. The Manager's recorded-exception control (shown now that the SKU-backed LED no longer blocks on a mapping) carries its own disabled reason for ITS button: at most one more.
-      const waiting = screen.getAllByText(/Waiting for the Estimator/);
+      const waiting = screen.getAllByText(/awaiting Estimator sign-off/);
       expect(waiting.filter((n) => n.closest('[role="status"]'))).toHaveLength(1);
       expect(waiting.length).toBeLessThanOrEqual(2);
       expect(approve().disabled).toBe(true);
     }, 30000);
     it("stale sign-off: says the sign-off no longer matches", async () => {
       await openAsManager("stale");
-      expect(screen.getByText(/no longer matches the current quotation/)).toBeTruthy();
+      expect(screen.getByText(/Estimator sign-off is out of date\./)).toBeTruthy();
       expect(approve().disabled).toBe(true);
     }, 30000);
     it("current sign-off but unsaved edits: says to save or discard first, and approval is disabled until then", async () => {
       await openAsManager("current");
-      expect(screen.queryByText(/Save or discard your edits first/)).toBeNull();
+      expect(screen.queryByText(/save or discard your unsaved edits/)).toBeNull();
       // UX-006 corrections: the UI now mirrors checkApproval (it requires READY). This fixture's quotation is not READY, so Approve is disabled from the start, with the reason; the unsaved-edits rule below is unchanged.
       expect(approve().disabled).toBe(true);
-      expect(screen.getByTestId("approve-not-ready").textContent).toMatch(/Approval is disabled: the quotation is not ready/);
+      expect(screen.getByTestId("approve-not-ready").textContent).toMatch(/Cannot approve: /);
       const nav = (n: number) => fireEvent.click(document.querySelector(`[data-stage="${n}"]`) as HTMLElement);
       nav(1);
       fireEvent.click(await screen.findByLabelText(/Silo weighing/)); // an unsaved edit
       nav(3);
-      const dirtyMsgs = await screen.findAllByText(/Save or discard your edits first/);
+      const dirtyMsgs = await screen.findAllByText(/save or discard your unsaved edits/);
       expect(dirtyMsgs.filter((n) => n.closest('[role="alert"], [role="status"]'))).toHaveLength(1); // the unsaved-edits banner, once (the exception button repeats it as its own disabled reason)
       expect(dirtyMsgs.length).toBeLessThanOrEqual(2);
       expect(approve().disabled).toBe(true);

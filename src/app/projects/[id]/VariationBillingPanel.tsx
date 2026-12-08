@@ -181,7 +181,7 @@ export function VariationBillingPanel({ view, isAdmin, run, working, renderDecis
                 )}
               </div>
             </div>
-            {legacy && <div className="mt-3"><Alert tone="warning">This variation was approved before billing schedules existed. A manager must set its schedule (an audited amendment) before billing can start. Nothing is created automatically.</Alert></div>}
+            {legacy && <div className="mt-3"><Alert tone="warning">No billing schedule. A Manager must set one (audited) before billing.</Alert></div>}
             {!state ? (
               error
                 ? <div className="mt-3"><Alert tone="warning">The billing figures for this variation could not be loaded ({error}). The decision controls below still work.</Alert><div className="mt-2"><Button size="sm" variant="secondary" onClick={bump}>Try again</Button></div></div>
@@ -290,7 +290,7 @@ export function VariationBillingPanel({ view, isAdmin, run, working, renderDecis
       {isAdmin && cc.closureBlockers.length > 0 && (
         <Alert tone="info">This project cannot be completed or closed yet: {cc.closureBlockers.join("; ")}.</Alert>
       )}
-      <Alert tone="info">Negative variations (credits, omissions, cancellations) are not supported: Toolbox never creates a credit note or a negative Sale. Handle a reduction in scope manually in Cin7.</Alert>
+      <Alert live={false} tone="info">Negative variations (credits, omissions, cancellations) are not supported: Toolbox never creates a credit note or a negative Sale. Handle a reduction in scope manually in Cin7.</Alert>
         </>
       ); })()}
     </div>

@@ -48,9 +48,9 @@ describe("what the Estimator sees", () => {
   it("OFF: says the quotation keeps its POC prices and offers to switch on", async () => {
     mount(bundle(undefined));
     await waitFor(() => expect(screen.getByTestId("estimator-pricing-panel")).toBeTruthy());
-    expect(screen.getByText(/Off: priced from the POC workbook/)).toBeTruthy();
+    expect(screen.getByText(/Off · Reference prices/)).toBeTruthy();
     expect(screen.getByText(/nothing changes/)).toBeTruthy();
-    expect(screen.getByTestId("pricing-save").textContent).toBe("Switch on supplier pricing");
+    expect(screen.getByTestId("pricing-save").textContent).toBe("Save and switch on");
   });
   it("ON: per-SKU supplier, currency, cost, source, verification, rate, freight, landed cost, price, margin and markup; original vs revised; markup and margin separate", async () => {
     mount(bundle(equivalentInputs({ forwardCover: { EUR: { rateMicro: 19_000_000, coverDays: 90, reference: "FEC-FIX", validFrom: "2026-11-01", validUntil: "2026-12-31", reason: "90-day contract", by: "est@x", at: "2026-11-12T08:00:00.000Z" } } })));
@@ -71,7 +71,7 @@ describe("what the Estimator sees", () => {
     await waitFor(() => expect(screen.getByTestId("pricing-table")).toBeTruthy());
     const row = screen.getAllByTestId("pricing-row").find((r) => r.getAttribute("data-sku") === "ERT053")!;
     expect(row.getAttribute("data-status")).toBe("no_input");
-    expect(within(row).getByText(/No supplier cost: NOT priced/)).toBeTruthy();
+    expect(within(row).getAllByText("Cost missing")[0]).toBeTruthy();
     expect(within(row).getAllByText("Not priced").length).toBeGreaterThan(0);
     expect(screen.getByTestId("sum-current").textContent).toBe("Not priced yet");
     expect(screen.getByTestId("sum-complete").textContent).toMatch(/NOT priced: there is no project total yet/);
@@ -278,7 +278,8 @@ describe("saving", () => {
     const h = screen.getByTestId("pricing-history").textContent!;
     expect(h).toMatch(/Revision 1.*enabled.*legacy-poc-v1.*est@nq/);
     expect(h).toMatch(/Why: Initial pricing/);
-    expect(h).toMatch(/skus\.PNQ082\.nativeUnitCostE7: null → 500000000/);
+    expect(h).not.toMatch(/skus\.|nativeUnitCostE7|\{"/);
+    expect(h).toMatch(/PNQ082 supplier cost: none → 50(\.0+)?/);
   });
 });
 

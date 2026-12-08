@@ -5,14 +5,14 @@ import { fmtZar } from "../fields";
 import type { BudgetPricingView } from "@/newquip/grower/budget-pricing";
 import { incompleteEstimateText } from "@/newquip/grower/incomplete-estimate";
 
-const box = "rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950";
-const ok = "rounded-md border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950";
+const box = "rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-sm text-amber-950";
+const ok = "rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm text-emerald-950";
 
-export function PricingStatusSummary({ view }: { view: BudgetPricingView | undefined }) {
+export function PricingStatusSummary({ view, warning }: { view: BudgetPricingView | undefined; warning?: string | null }) {
   if (!view) return null;
   const { counts } = view;
   const unpriced = view.incomplete; // no total is available (an unpriced item, or any other open blocker)
-  const allPriced = !unpriced && counts.provisional === 0;
+  const allPriced = !unpriced && counts.provisional === 0 && !warning;
   const headline = unpriced
     ? view.unpricedItems.length > 0
       ? `Priced subtotal ${fmtZar(view.subtotalExVat)} ex VAT. A total is not available: ${view.unpricedItems.length} item${view.unpricedItems.length === 1 ? " has" : "s have"} no price yet.`
@@ -22,10 +22,10 @@ export function PricingStatusSummary({ view }: { view: BudgetPricingView | undef
       : `Estimated total ${fmtZar(view.estimatedTotalExVat as number)} ex VAT. Every line is priced; the Estimator still verifies it.`;
   return (
     <div className={allPriced ? ok : box} data-testid="pricing-status" data-state={unpriced ? "incomplete" : counts.provisional > 0 ? "provisional" : "priced"}>
-      <p className="font-semibold" data-testid="pricing-status-headline">{headline}</p>
-      <p className="mt-1 text-xs">Priced {counts.priced} · Provisional {counts.provisional} · Unpriced {counts.unpriced}. These are estimates, not verified prices or a final quotation.</p>
-      <details className="mt-2">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium underline">Show the detail</summary>
+      <p className="py-1 font-semibold" data-testid="pricing-status-headline">{headline}</p>
+      {warning && <p className="text-xs font-medium" data-testid="demo-quantity-notice">{warning}</p>}
+      <details>
+        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 text-xs"><span>Priced {counts.priced} · Provisional {counts.provisional} · Unpriced {counts.unpriced}. These are estimates, not verified prices or a final quotation.</span><span className="font-medium underline">Show the detail</span></summary>
         <div className="mt-2 space-y-3" data-testid="pricing-status-detail">
           {counts.provisional > 0 && (
             <div>

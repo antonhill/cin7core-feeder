@@ -58,7 +58,7 @@ export function P0ProjectPanel() {
         <PanelTitle>Prepare a disposable P0 project</PanelTitle>
         <Button variant="secondary" size="sm" onClick={() => setOpen(!open)}>{open ? "Close" : "Open"}</Button>
       </div>
-      <p className="mt-1 text-sm text-slate-600">A separate acceptance-test project from existing Cin7 products with free stock. Toolbox only: it creates nothing in Cin7 and changes no existing quotation or project.</p>
+      <p className="mt-1 text-sm text-slate-600">Acceptance-test project from Cin7 products with free stock. Creates nothing in Cin7.</p>
       {open && (
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 md:grid-cols-3">

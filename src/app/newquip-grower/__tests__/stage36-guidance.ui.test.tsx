@@ -105,7 +105,7 @@ describe("UX-006c Stage 3: the 'before you decide' checklist", () => {
     expect(checks().confirmed).toBe("Met");
     const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true); // the existing gate, unchanged
-    expect(screen.getByText(/Waiting for the Estimator.s sign-off/)).toBeTruthy(); // the existing Alert stays
+    expect(screen.getByText(/Cannot approve: awaiting Estimator sign-off/)).toBeTruthy(); // the existing Alert stays
     expect(screen.getByTestId("approval-checklist").compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     shot("s3-manager-unmet");
   }, 30000);
@@ -113,7 +113,7 @@ describe("UX-006c Stage 3: the 'before you decide' checklist", () => {
     await open({ stage: "3", roles: ["MANAGER"], row: { state: "ESTIMATOR_REVIEW", customer_confirmed_cents: null, estimator_signoff_hash: "stale" } });
     await screen.findByTestId("approval-checklist", {}, { timeout: 8000 });
     expect(checks()).toMatchObject({ confirmed: "Not met", signoff: "Not met", amount: "Not met" });
-    expect(document.body.textContent).toMatch(/no longer matches the current quotation/); // the existing Alert carries it
+    expect(document.body.textContent).toMatch(/Estimator sign-off is out of date\./); // the existing Alert carries it
   }, 30000);
   it("the checklist never says Met for everything while Approve is disabled for a non-Manager: a Manager-role row is unmet", async () => {
     await open({ stage: "3", roles: ["REP"], row: { ...review, estimator_signoff_hash: "CURRENT" } });
@@ -123,7 +123,7 @@ describe("UX-006c Stage 3: the 'before you decide' checklist", () => {
   it("the sign-off row points at the existing Alert instead of repeating it (the Alert stays, once)", async () => {
     await open({ stage: "3", roles: ["MANAGER"], row: review });
     await screen.findByTestId("approval-checklist", {}, { timeout: 8000 });
-    expect(screen.getAllByText(/Waiting for the Estimator/)).toHaveLength(1);
+    expect(screen.getAllByText(/awaiting Estimator sign-off/)).toHaveLength(1);
     expect(document.querySelector('[data-check="signoff"]')!.textContent).toContain("Explained in the note below.");
   }, 30000);
   it("a Rep/Estimator who is not a Manager sees the same facts read-only with the existing role text and a disabled Approve", async () => {
@@ -211,7 +211,7 @@ describe("UX-006c Stage 4: Issue PDF / Send to customer", () => {
   it("a quote that is not approved has no step rail: the read-only summary only", async () => {
     await open({ stage: "4", roles: ["REP"] });
     expect(screen.queryByTestId("step-rail")).toBeNull();
-    expect(screen.getByText(/can be issued only after the Manager has approved/)).toBeTruthy();
+    expect(screen.getByText(/Issue opens after Manager approval/)).toBeTruthy();
   }, 30000);
 });
 
@@ -241,7 +241,7 @@ describe("UX-006c Stage 5: status banner", () => {
     cleanup();
     await open({ stage: "5", roles: ["REP"] });
     expect(screen.queryByTestId("acceptance-banner")).toBeNull();
-    expect(screen.getByText(/becomes available once the quotation has been issued/)).toBeTruthy();
+    expect(screen.getByText(/Acceptance opens once the quotation is issued/)).toBeTruthy();
   }, 60000);
 });
 
