@@ -1,6 +1,7 @@
 import "server-only";
 import type { Cin7Credentials } from "@/cin7/types";
 import { buildCin7Url } from "@/cin7/api-origin";
+import { cin7ReadOnly } from "@/cin7/read-only";
 import { acquireCin7Slot, reportCin7RateLimitCooldown } from "@/cin7/rate-limit";
 
 /** Cin7 Core returns 503 (not 429) when the 60/min limit is hit, with no Retry-After header. */
@@ -121,6 +122,11 @@ export async function cin7Request<T>(
   path: string,
   options: Cin7RequestOptions = {}
 ): Promise<T> {
+  // Read once: the method checked here is the method sent below.
+  const method = options.method ?? "GET";
+  if (method !== "GET" && cin7ReadOnly()) {
+    throw new Cin7ApiError(0, `Cin7 is read-only on this deployment: ${method || "(blank)"} ${path} was refused and nothing was sent to Cin7.`, false);
+  }
   // Host is fixed by buildCin7Url (the canonical Cin7 origin) — creds.baseUrl is deliberately
   // NOT used, so an org-member-editable base_url can never redirect credentials elsewhere.
   const url = buildCin7Url(path, options.query);
@@ -212,7 +218,7 @@ export async function cin7Request<T>(
     let response: Response;
     try {
       response = await fetch(url.toString(), {
-        method: options.method ?? "GET",
+        method,
         // Never auto-follow a redirect: it could send the Account ID + Application Key to
         // a different origin. With "manual", undici returns the 3xx response unfollowed and
         // we reject it below rather than leaking credentials off the allowlisted host.
