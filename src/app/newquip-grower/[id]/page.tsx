@@ -1251,6 +1251,8 @@ export default function QuoteEditorPage() {
             )}
             refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} saveDraft={wsSaveDraft} reload={reloadQuote} comparison={view.indicativeComparison ?? null}
             onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
+          {/* The pricing notice (unpriced lines, demo quantities) follows the workspace. */}
+          {wsStage2 && pricingNotice}
           </>
         )}
         {workspaceMode && (

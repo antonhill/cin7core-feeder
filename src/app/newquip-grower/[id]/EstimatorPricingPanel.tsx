@@ -38,8 +38,9 @@ const toCents = (s: string): number | null => { const n = Number(s.replace(/\s/g
 
 /** Revision history in words: never a raw path or JSON. Display only; the stored change is untouched. */
 const FIELD_LABEL: Record<string, string> = { skus: "", fxQuotes: "spot rate", forwardCover: "forward cover", skuPriceOverrides: "price override", projectMarkup: "Project markup", targetAdjustment: "Target price", ruleVersionId: "Rules", nativeUnitCostE7: "supplier cost", supplierName: "supplier", supplierId: "supplier ID", asOf: "recorded", by: "by", at: "at", rateMicro: "rate", factorMicro: "factor", addOnCents: "add-on", unitPriceCents: "unit price", targetTotalCents: "target", markupBps: "markup", coverDays: "cover days", validFrom: "valid from", validUntil: "valid until" };
-const fieldLabel = (k: string) => FIELD_LABEL[k] ?? (/^[A-Z]/.test(k) ? k : k.replace(/(E7|Micro|Cents|Bps)$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
-const changeLabel = (path: string) => path.split(".").map(fieldLabel).filter(Boolean).join(" ");
+// Only camelCase field names are reworded; anything else (a SKU code) is shown exactly as stored.
+const fieldLabel = (k: string) => FIELD_LABEL[k] ?? (!/^[a-z][a-zA-Z0-9]*$/.test(k) ? k : k.replace(/(E7|Micro|Cents|Bps)$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
+const changeLabel = (path: string) => path.replace(/^skus\./, "").split(/\.(?=[a-z])/).map(fieldLabel).filter(Boolean).join(" ");
 function changeValue(key: string, v: unknown): string {
   if (v == null || v === "") return "none";
   if (typeof v === "number") return key.endsWith("E7") ? formatCost7(v) : key.endsWith("Micro") ? String(fromMicro(v)) : key.endsWith("Cents") ? fmtCents(v) : key.endsWith("Bps") ? `${v / 100}%` : String(v);
