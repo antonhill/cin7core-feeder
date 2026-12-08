@@ -14,26 +14,27 @@ import { createSaleQuote, findSaleByExternalId } from "@/cin7/sale-quote-write";
 const NOW = new Date("2026-03-10T12:00:00Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 let claimedAt: string;
+/** The claim row found before claiming; null = none. */
+let claimStatus: string | null;
 let deletes: number;
 let deleted: unknown[];
 let filters: unknown[][];
 function db() {
-  let claims = 0;
   return {
-    rpc: async () => ({ data: [claims++ === 0 ? { claimed: false, existing_status: "ambiguous" } : { claimed: true, existing_status: "pending" }], error: null }),
+    rpc: async () => ({ data: [{ claimed: true, existing_status: "pending" }], error: null }),
     from: (t: string) => {
       const c: Record<string, unknown> = {};
       for (const m of ["select", "order", "update"]) c[m] = () => c;
       c.eq = (...a: unknown[]) => { filters.push(a); return c; };
       c.delete = () => { deletes++; filters = []; return c; };
-      c.maybeSingle = async () => ({ data: t === "quotes" ? { status: "failed", customer_name: "Test Customer", location: "Main", instance_id: "i" } : { created_at: claimedAt }, error: null });
+      c.maybeSingle = async () => ({ data: t === "quotes" ? { status: "failed", customer_name: "Test Customer", location: "Main", instance_id: "i", updated_at: claimedAt } : claimStatus && { status: claimStatus, created_at: claimedAt }, error: null });
       c.then = (res: (v: unknown) => void) => res({ data: t === "quote_creation_claims" ? deleted : t === "quote_lines" ? [{ line_type: "product", product_sku: "A", quantity: 1, unit_price: 1, discount_pct: 0 }] : [], error: null });
       return c;
     },
   } as unknown as ReturnType<typeof createServiceRoleClient>;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); deletes = 0; deleted = [{}]; filters = []; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.clearAllMocks(); deletes = 0; claimStatus = "ambiguous"; deleted = [{}]; filters = []; vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.mocked(createServiceRoleClient).mockReturnValue(db());
   vi.mocked(findSaleByExternalId).mockResolvedValue(null);
   vi.mocked(createSaleQuote).mockResolvedValue({ saleId: "s2", quoteNumber: null, totals: { totalBeforeTax: 0, tax: 0, total: 0 } });
@@ -73,5 +74,23 @@ describe("recovery of an ambiguous quote submit", () => {
     expect(r.ok === false && r.error).toMatch(/Check Cin7.*QUOTE-q1/);
     expect(deletes).toBe(0);
     expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it.each([["a claim left 'pending' (marking it ambiguous failed)", "pending"], ["no claim at all", null]])("a failed quote with %s still searches Cin7 before creating", async (_n, status) => {
+    claimStatus = status;
+    claimedAt = ago(3600_000);
+    vi.mocked(findSaleByExternalId).mockResolvedValue({ saleId: "s1", quoteNumber: null });
+    expect(await submitQuoteAction("q1")).toMatchObject({ ok: true, data: { cin7SaleId: "s1" } });
+    expect(createSaleQuote).not.toHaveBeenCalled();
+  });
+  it("a stale 'pending' claim is discarded only as that same pending attempt, and only after a complete search", async () => {
+    claimStatus = "pending";
+    claimedAt = ago(3600_000);
+    vi.mocked(findSaleByExternalId).mockResolvedValue("incomplete");
+    await submitQuoteAction("q1");
+    expect([deletes, vi.mocked(createSaleQuote).mock.calls.length]).toEqual([0, 0]);
+    vi.mocked(findSaleByExternalId).mockResolvedValue(null);
+    await submitQuoteAction("q1");
+    expect(filters).toEqual(expect.arrayContaining([["status", "pending"], ["created_at", claimedAt]]));
+    expect(createSaleQuote).toHaveBeenCalledTimes(1);
   });
 });

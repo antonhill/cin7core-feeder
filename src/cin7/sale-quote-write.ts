@@ -179,7 +179,9 @@ export async function createSaleQuote(
   // pre-create failure — nothing has been created yet, so it's safe to surface and retry.
   const productIdBySku = new Map<string, string>();
   for (const sku of [...new Set(lines.map((l) => l.productSku))]) {
-    const found = await findProductBySku(creds, sku);
+    const found = await findProductBySku(creds, sku).catch((e: unknown) => {
+      throw new SaleQuoteCreateError("header", false, e instanceof Error ? e.message : String(e));
+    });
     if (!found) throw new SaleQuoteCreateError("header", false, `Product "${sku}" was not found in this Cin7 instance.`);
     productIdBySku.set(sku, found.id);
   }

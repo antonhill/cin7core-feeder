@@ -7,7 +7,7 @@ vi.mock("@/cin7/load-credentials", () => ({ loadCin7Credentials: vi.fn() }));
 vi.mock("@/cin7/customers", () => ({ fetchCustomerDefaults: vi.fn() }));
 vi.mock("@/cin7/reference-lookups", async (orig) => ({ ...(await orig<object>()), fetchAllTaxRules: vi.fn() }));
 vi.mock("@/lib/quote-submit", () => ({
-  claimQuoteCreation: vi.fn(), settleQuoteCreation: vi.fn(), releaseQuoteCreation: vi.fn(), markQuoteCreationAmbiguous: vi.fn(), discardQuoteClaim: vi.fn(), QUOTE_CLAIM_TTL_SECONDS: 600,
+  claimQuoteCreation: vi.fn(), settleQuoteCreation: vi.fn(), releaseQuoteCreation: vi.fn(), markQuoteCreationAmbiguous: vi.fn(), discardQuoteClaim: vi.fn(), readQuoteClaim: vi.fn(async () => null), QUOTE_CLAIM_TTL_SECONDS: 600,
 }));
 
 import { submitQuoteAction } from "../actions";

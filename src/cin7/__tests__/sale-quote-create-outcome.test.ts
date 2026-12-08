@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/cin7/products", () => ({ findProductBySku: vi.fn(async () => { throw new Error("lookup failed"); }) }));
 vi.mock("@/cin7/http", async (orig) => ({ ...(await orig<object>()), cin7Request: vi.fn() }));
 
 import { Cin7ApiError, cin7Request } from "@/cin7/http";
@@ -25,5 +26,9 @@ describe("quote header create: only proven non-creation is definite", () => {
     ["not sent", new Cin7ApiError(0, "read-only", false, false, true)],
   ])("%s is definite", async (_n, error) => {
     await expect(run(async () => { throw error; })).rejects.toMatchObject({ stage: "header", ambiguous: false });
+  });
+  it("a product lookup failure is a definite pre-create failure, so the claim is released", async () => {
+    const line = { productSku: "A", productName: "A", quantity: 1, unitPrice: 1, discountPct: 0, taxRule: "t", taxRatePct: 0 };
+    await expect(createSaleQuote({} as never, header, [line])).rejects.toMatchObject({ name: "SaleQuoteCreateError", stage: "header", ambiguous: false });
   });
 });
