@@ -38,7 +38,7 @@ export function NewquipShell({
         Skip to content
       </a>
       <header className="z-20 shrink-0 border-b border-slate-200 bg-white print:hidden">
-        <div className="mx-auto flex w-full max-w-[1920px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 md:flex-nowrap md:px-6">
+        <div className="mx-auto flex w-full max-w-[1920px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 md:px-6 lg:flex-nowrap">
           {showToolboxLink && (
             <>
               <Link
@@ -58,7 +58,7 @@ export function NewquipShell({
             {/* eslint-disable-next-line @next/next/no-img-element -- the supplied logo file, shown as-is (365x78) with its proportions preserved */}
             <img src="/marketing/newquip/newquip-logo.png" alt="NewQuip" width={365} height={78} className="h-7 w-auto" data-testid="newquip-logo" />
           </Link>
-          <nav aria-label="NewQuip" className="order-last -mx-2 flex w-full items-center gap-1 overflow-x-auto md:order-none md:mx-0 md:w-auto md:min-w-0">
+          <nav aria-label="NewQuip" className="order-last -mx-2 flex w-full flex-wrap items-center gap-1 lg:order-none lg:mx-0 lg:w-auto lg:min-w-0 lg:flex-nowrap lg:overflow-x-auto">
             {links.map((l) => {
               const active = isWorkspaceLinkActive(pathname, l);
               return (

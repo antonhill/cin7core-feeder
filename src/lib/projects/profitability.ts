@@ -130,7 +130,7 @@ export function buildProfitability(scopes: readonly ScopeInput[], asOfIso: strin
     : "Not meaningful yet: billing is not fully posted and reconciled in Cin7, or cost was not read.";
 
   return {
-    reportingBasis: "Estimates are the figures frozen at quote/variation approval (PROVISIONAL POC costs). Actual cost is what Cin7 has recognised as COGS on the linked Sales to date; it is not a verified project cost; services without a Cin7 cost (installation, delivery) and account-wide assembly costs are not in it. Excluding VAT.",
+    reportingBasis: "Estimates are the figures frozen at quote/variation approval (PROVISIONAL costs). Actual cost is what Cin7 has recognised as COGS on the linked Sales to date; it is not a verified project cost; services without a Cin7 cost (installation, delivery) and account-wide assembly costs are not in it. Excluding VAT.",
     asOf: asOfIso,
     contract: { originalCents: orig, approvedVariationsCents: varSum, revisedCents: orig + varSum },
     billing: {

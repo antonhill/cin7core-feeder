@@ -13,6 +13,12 @@ import { approveCommercialReadinessAction, getCommercialReadinessAction, type Re
 const TONE: Record<string, BadgeTone> = { approved: "success", provisional: "warning", test: "danger", missing: "danger", not_applicable: "neutral" };
 const LABEL: Record<string, string> = { approved: "Approved", provisional: "Provisional", test: "Test", missing: "Missing", not_applicable: "Not applicable" };
 
+// Nothing to act on: one line, with the rows (who approved what, and when) behind it.
+function Rows({ quiet, children }: { quiet: boolean; children: React.ReactNode }) {
+  if (!quiet) return <>{children}</>;
+  return <details data-testid="commercial-readiness-quiet"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium text-slate-900">Nothing needs action. Show details</summary>{children}</details>;
+}
+
 export function CommercialReadinessPanel({ quoteId, refreshKey }: { quoteId: string; refreshKey: string }) {
   const [view, setView] = useState<ReadinessPanelView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -40,6 +46,7 @@ export function CommercialReadinessPanel({ quoteId, refreshKey }: { quoteId: str
       {view && (
         <>
           {view.demonstration && <p className="mt-1 text-xs text-slate-600">Demonstration wording</p>}
+          <Rows quiet={view.rows.every((r) => r.status === "approved" || r.status === "not_applicable")}>
           <ul className="mt-2 divide-y text-sm" data-testid="commercial-readiness">
             {view.rows.map((r) => (
               <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 py-1">
@@ -51,6 +58,7 @@ export function CommercialReadinessPanel({ quoteId, refreshKey }: { quoteId: str
               </li>
             ))}
           </ul>
+          </Rows>
           {view.canApprove && open.length > 0 && <Button type="button" className="mt-2 min-h-11" loading={busy} disabled={busy} onClick={() => void approve()}>Approve {open.length} provisional</Button>}
         </>
       )}

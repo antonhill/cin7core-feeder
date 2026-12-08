@@ -218,7 +218,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
     await guarded(async () => {
       const r = await disableEstimatorPricingAction(quoteId, reason, baseOff.current ? null : base);
       if (!r.ok) { setErrors(r.errors?.length ? r.errors : [r.error ?? "Could not switch off."]); return; }
-      setNote("Supplier pricing switched off: this quotation is priced from the POC workbook again."); setReason(""); await afterAction("replace");
+      setNote("Supplier pricing switched off: this quotation is priced from the price workbook again."); setReason(""); await afterAction("replace");
     });
   }
   /** Throws the typed values away (the user asked): the draft and its base become the stored pricing again. */

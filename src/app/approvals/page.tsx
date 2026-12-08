@@ -76,7 +76,7 @@ export default function ApprovalsPage() {
       )}
       <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-4 xl:grid-cols-7" data-testid="approvals-summary">
         {cards.map(([k, v, tone]) => (
-          <div key={k} className="flex items-baseline justify-between gap-2 sm:block">
+          <div key={k} className={`flex items-baseline justify-between gap-2 sm:block ${k.startsWith("Pending value") ? "max-sm:col-span-2" : ""}`}>
             <dt className="text-xs text-slate-700">{k}</dt>
             <dd className={`whitespace-nowrap text-base font-semibold tabular-nums sm:mt-0.5 sm:text-xl ${tone === "danger" ? "text-red-700" : "text-slate-900"}`}>{v}</dd>
           </div>

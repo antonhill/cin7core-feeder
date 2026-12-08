@@ -80,7 +80,6 @@ export function JourneyMap({ journey, onOpenTab }: { journey: Journey; onOpenTab
     <section aria-labelledby="ov-journey" className="space-y-3" data-testid="journey">
       <div>
         <h2 id="ov-journey" className="text-sm font-semibold text-slate-800">Project journey</h2>
-        <p className="text-xs text-slate-600">Workflows run in parallel.</p>
         <p className="mt-1 text-xs font-medium text-slate-800" data-testid="journey-total">{needing === 0 ? `No station needs attention.${unknownN > 0 ? ` ${unknownN} not verified or not read yet.` : ""}` : `${needing} station${needing === 1 ? "" : "s"} need${needing === 1 ? "s" : ""} attention or ${needing === 1 ? "is" : "are"} blocked.`}</p>
       </div>
       <div className="min-[701px]:hidden">
@@ -92,7 +91,7 @@ export function JourneyMap({ journey, onOpenTab }: { journey: Journey; onOpenTab
       <div id="journey-setup-group" className={`space-y-3 ${setupOpen ? "" : "max-[700px]:hidden"}`} data-testid="journey-setup-group">
         <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Status key" data-testid="journey-key">
           {KEY.map((k) => <li key={k}><Status tone={TONE[k]}>{JOURNEY_STATUS_LABEL[k]}</Status></li>)}
-          <li className="text-xs text-slate-700">&ldquo;{JOURNEY_UNKNOWN_LABEL}&rdquo; means the Toolbox has not loaded that value: it is not zero.</li>
+          <li className="text-xs text-slate-700">&ldquo;{JOURNEY_UNKNOWN_LABEL}&rdquo; is not zero.</li>
         </ul>
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="journey-setup">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">Setup</h3>

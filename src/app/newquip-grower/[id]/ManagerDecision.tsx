@@ -26,7 +26,7 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
       <section className="rounded-xl border border-slate-200 bg-white px-5 py-4" aria-label="Decision status">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Commercial approval</p>
         <p className="mt-1 text-base font-semibold text-slate-900" role="status" aria-live="polite" data-testid="decision-status">{statusLine}</p>
-        <p className="mt-1 text-sm text-slate-700">Decision owner: {decider}.</p>
+        <p className="sr-only">Decision owner: {decider}.</p>
       </section>
 
       <div className="flex flex-wrap gap-3" data-testid="decision-facts">

@@ -79,7 +79,7 @@ describe("invoice status truth on the Claims card and posting panel", () => {
         expect(b.getAttribute("data-auth-state")).toBe("NOT_VERIFIED");
         expect(b.querySelector("[data-tone='success']")).toBeNull(); // never 'Authorised' styling without a verification
         expect(b.textContent).not.toMatch(/in Cin7 - verified/);
-        expect(b.textContent).toContain("Payment: not known to Toolbox");
+        expect(b.textContent).toContain("Payment: not known here");
         expect(b.textContent).toMatch(/Posted as INV-000\d+ · Reconciled \d+ Nov 2026/);
         expect(b.textContent).toMatch(i === 4 ? /Recorded: authorised at 1 Nov 2026, 21:00 SAST \(not verified\)/ : /Not currently verified - last recorded: DRAFT at 1 Nov 2026, 10:00 SAST/);
       }

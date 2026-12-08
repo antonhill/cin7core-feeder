@@ -15,6 +15,7 @@ import { ModuleHeader } from "@/app/ModuleHeader";
 import { SOLUTION_BUILDER_MODULE } from "@/app/module-nav";
 import { Alert } from "@/components/ui/Alert";
 import { BudgetQuotationPanel } from "./BudgetQuotationPanel";
+import { displayLabel } from "@/newquip/display-label";
 import { PricingStatusSummary } from "./PricingStatusSummary";
 import { DEMO_PRESET_QUANTITY_NOTICE, demoPresetQuantityKeys } from "@/newquip/grower/demo-defaults";
 import { incompleteEstimateOf } from "@/newquip/grower/incomplete-estimate";
@@ -818,7 +819,7 @@ export default function QuoteEditorPage() {
   }
 
   // Page order: title, status and total, then the next action, then the tasks. The pricing notice follows the next action; on the workspace it follows the workspace.
-  const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
+  const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
 
   return (
     <main className={pageContainerClass("data")}>
@@ -859,7 +860,7 @@ export default function QuoteEditorPage() {
           status={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).text} tone={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).tone}
           figures={(() => { const cap = totalCaption({ final, awaitingLines, incomplete: !!budget?.incomplete, confirmed: q.customer_confirmed_cents != null && totalCents === q.customer_confirmed_cents }); return [
             // The BUDGET estimate is the primary price while the quotation is still being prepared; the older figure is labelled for what it is (the hand-off / verified-basis amount, which leaves provisional and unpriced lines out).
-            ...(view.budgetPricing && !final ? [{ label: view.budgetPricing.incomplete ? "Priced subtotal" : view.budgetPricing.totalBasis === "provisional" ? "Provisional budget estimate (ex VAT)" : "Budget estimate (ex VAT)", value: rand(view.budgetPricing.estimatedTotalExVat ?? view.budgetPricing.subtotalExVat), note: view.budgetPricing.incomplete ? `Not a total: ${view.budgetPricing.unpricedItems.length > 0 ? `${view.budgetPricing.unpricedItems.length} unpriced` : "under review"}${view.budgetPricing.counts.provisional > 0 ? `, ${view.budgetPricing.counts.provisional} provisional` : ""}.` : view.budgetPricing.counts.provisional > 0 ? `${view.budgetPricing.counts.provisional} provisional line${view.budgetPricing.counts.provisional === 1 ? "" : "s"}, most likely to change.` : "Every line priced; the Estimator still verifies it.", tone: "warn" as const, testId: "phase-header-budget" }] : []),
+            ...(view.budgetPricing && !final ? [{ label: view.budgetPricing.incomplete ? "Priced subtotal" : view.budgetPricing.totalBasis === "provisional" ? "Provisional budget estimate (ex VAT)" : "Budget estimate (ex VAT)", value: rand(view.budgetPricing.estimatedTotalExVat ?? view.budgetPricing.subtotalExVat), note: view.budgetPricing.incomplete ? `Not a total: ${view.budgetPricing.unpricedItems.length > 0 ? `${view.budgetPricing.unpricedItems.length} unpriced` : "under review"}${view.budgetPricing.counts.provisional > 0 ? `, ${view.budgetPricing.counts.provisional} provisional` : ""}.` : view.budgetPricing.counts.provisional > 0 ? `${view.budgetPricing.counts.provisional} provisional line${view.budgetPricing.counts.provisional === 1 ? "" : "s"}, most likely to change.` : s2Base.signoff === "current" && q.state !== "REP_DRAFT" ? "Every line priced; signed off by the Estimator." : "Every line priced; the Estimator still verifies it.", tone: "warn" as const, testId: "phase-header-budget" }] : []),
             { labelTestId: dirty || previewFailure ? undefined : "total-caption", label: view.budgetPricing && !final ? "Hand-off figure" : cap.label, value: budget ? rand(budget.totals.subtotalExTax) : "—", note: view.budgetPricing && !final ? handoffFigureNote(view.budgetPricing) : (cap.note ?? undefined), tone: final ? "ok" as const : "warn" as const, testId: "phase-header-total" },
             { label: final ? "Rep-confirmed amount" : "Rep-confirmed", value: q.customer_confirmed_cents == null ? "none yet" : randCents(q.customer_confirmed_cents), note: q.customer_confirmed_cents != null && !final ? "Not an approved price." : undefined, testId: "phase-header-confirmed" },
             ...(budget && !budget.incomplete ? [{ label: "Total (inc VAT)", value: rand(budget.totals.totalIncTax) }] : []),
@@ -1182,7 +1183,7 @@ export default function QuoteEditorPage() {
             <PanelTitle>{STAGE1_STEP_LABEL.submit}</PanelTitle>
             {repFinalStep && !wizard.submitted && (
               <div className="mt-3 space-y-3" data-testid="review-budget-submit">
-                <PricingStatusSummary view={view.budgetPricing} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} />
+                <PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} />
                 <BudgetQuotationPanel quoteId={id} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} embedded onPriced={() => { void reloadQuote(); }} />
               </div>
             )}
@@ -1203,7 +1204,7 @@ export default function QuoteEditorPage() {
                   </div>
                 ) : (
                 <div className="mt-3">
-                  <ConfirmationPanel quoteId={id} amountLabel={totalCents == null ? null : fmtCents(totalCents)} canAct={roles.has("rep") && q.state === "REP_DRAFT"} ready={repReady} indicativeLines={totalIndicative ? awaiting.lines : 0} incompleteText={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? null : (incompleteEstimate?.text ?? null)} basisNote={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? `This is the hand-off figure on the verified basis, NOT the Budget estimate shown above. It leaves out ${view.budgetPricing.counts.provisional} provisional and ${view.budgetPricing.counts.unpriced} unpriced item${view.budgetPricing.counts.unpriced === 1 ? "" : "s"}.` : null} loading={phaseUx ? false : acts.isPending("send")} otherBusy={phaseUx ? isWorking : isWorking && !acts.isPending("send")} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded={false}
+                  <ConfirmationPanel quoteId={id} amountLabel={totalCents == null ? null : fmtCents(totalCents)} canAct={roles.has("rep") && q.state === "REP_DRAFT"} ready={repReady} indicativeLines={totalIndicative ? awaiting.lines : 0} incompleteText={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? null : (incompleteEstimate?.text ?? null)} basisNote={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? `Hand-off figure (verified basis), NOT the Budget estimate above. Leaves out ${view.budgetPricing.counts.provisional} provisional and ${view.budgetPricing.counts.unpriced} unpriced item${view.budgetPricing.counts.unpriced === 1 ? "" : "s"}.` : null} loading={phaseUx ? false : acts.isPending("send")} otherBusy={phaseUx ? isWorking : isWorking && !acts.isPending("send")} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded={false}
                     onConfirm={(c) => act(() => sendGrowerQuoteToEstimatorAction(id, totalCents!, c), "Submitted to the Estimator: the customer's price confirmation is recorded and the Estimator has been notified.", "send", (v) => v.quote.state === "ESTIMATOR_REVIEW", 1, OP.submitToEstimator)} />
                 </div>
                 )}
@@ -1574,7 +1575,7 @@ export default function QuoteEditorPage() {
           </SupportingDetail>
           <Panel>
             <PanelTitle>Manager approval</PanelTitle>
-            <p className="mt-1 text-xs text-slate-600">Final internal commercial approval. The Rep sees the outcome here and by notification; only a Manager can decide.</p>
+            <p className="mt-1 text-xs text-slate-600">Only a Manager can decide.</p>
             {q.state === "ESTIMATOR_REVIEW" && !poc && <ApprovalChecklist items={approvalChecklist} onGoStage={goStage} />}
 
             {approveNotReady && !poc && <div id={`${uid}-approve-notready`}><Alert tone="danger"><span data-testid="approve-not-ready">{rd.state !== "READY" ? <>Cannot approve: {rd.reasons[0] ?? "Open items remain."}{rd.reasons.length > 1 ? ` (+${rd.reasons.length - 1} more)` : ""}</> : null}{approveCostingOpen ? <>{rd.state !== "READY" ? " " : ""}Cannot approve: costing incomplete. {costingReason ?? "Supplier costs are unresolved."}</> : null}{commercial && !commercial.complete ? ` ${commercial.headline}.` : ""} Return it to the Estimator.</span></Alert></div>}
@@ -1602,9 +1603,9 @@ export default function QuoteEditorPage() {
                       )}
                     </>)}
                   </div>
-                  {roles.has("manager") && <p className="text-xs text-slate-700" data-testid="return-owners">Return to rep: the Rep corrects it (new revision), then submits it again. Return to estimator: the Estimator&apos;s sign-off is withdrawn and they review again.</p>}
+                  {roles.has("manager") && <p className="text-xs text-slate-700" data-testid="return-owners">To rep: new revision, resubmitted. To estimator: sign-off withdrawn.</p>}
                   {!poc && bxBlocking.length > 0 && <DisabledReason id={`${uid}-approve-map`}>Approval is unavailable: {bxBlocking.map((b) => b.label).join(", ")} {bxBlocking.length === 1 ? "needs" : "need"} an active library mapping. The Manager exception covers only M75 / penning systems{(view?.baselineException?.items.length ?? 0) > 0 ? ", and is offered only once these are mapped" : ""}.</DisabledReason>}
-                  {!poc && bxRequired && <DisabledReason id={`${uid}-approve-bx`}>Plain approval is unavailable: an approval exception is required (see above). Use &quot;Approve with recorded exception&quot;.</DisabledReason>}
+                  {!poc && bxRequired && <DisabledReason id={`${uid}-approve-bx`}>Plain approval is unavailable: use &quot;Approve with recorded exception&quot;.</DisabledReason>}
                   {isWorking && <DisabledReason id={`${uid}-approve-busy`}>Another action is in progress. Please wait.</DisabledReason>}
                   {roles.has("manager") && <DisabledReason id="return-mgr-why">{returnWhy ? `Return buttons: ${returnWhy.charAt(0).toLowerCase()}${returnWhy.slice(1)}` : undefined}</DisabledReason>}
                   {!roles.has("manager") && <p id={`${uid}-approve-role`} className="text-sm text-slate-700">Final approval needs the Manager role.</p>}
@@ -1626,7 +1627,7 @@ export default function QuoteEditorPage() {
         <HandoverOverview tiles={[
           { id: "approved", title: "Approved quotation", status: final ? "Approved" : "Not approved yet", detail: final && q.accepted_baseline ? `${q.quote_ref} rev ${q.revision} · ${randCents(q.accepted_baseline.contractCents)} ex VAT` : "Approval is the Manager's decision (Phase 3).", tone: final ? "ok" : "wait" },
           { id: "document", title: "Customer document", status: !final ? "Not available yet" : stage4.find((x) => x.id === "send")?.status === "complete" ? "Sent to the customer" : gate.hasDocument ? "PDF issued, not sent" : "Not issued", detail: !final ? "Issued after approval." : gate.hasDocument ? "Issued from the approved quotation." : "A Rep issues and sends it.", tone: !final ? "wait" : stage4.find((x) => x.id === "send")?.status === "complete" ? "ok" : "open" },
-          { id: "acceptance", title: "Customer acceptance", status: !final ? "Not available yet" : !gate.requires ? "Not required" : gate.accepted ? "Accepted" : "Awaiting the customer", detail: !final ? "Recorded against the issued quotation." : !gate.requires ? "Approved before acceptance was introduced." : gate.accepted ? "Verified acceptance recorded." : "Verify the customer's response when it arrives.", tone: !final ? "wait" : !gate.requires || gate.accepted ? "ok" : "open" },
+          { id: "acceptance", title: "Customer acceptance", status: !final ? "Not available yet" : !gate.requires ? "Not required" : gate.accepted ? "Accepted" : gate.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "Verification pending" : "Awaiting the customer", detail: !final ? "Recorded against the issued quotation." : !gate.requires ? "Approved before acceptance was introduced." : gate.accepted ? "Verified acceptance recorded." : gate.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "The customer accepted. A Rep or Manager must verify it." : "Verify the customer's response when it arrives.", tone: !final ? "wait" : !gate.requires || gate.accepted ? "ok" : "open" },
           { id: "handover", title: "Project handover", status: q.project_id ? "Project created" : final && (!gate.requires || gate.accepted) && handoverReadiness.filter((x) => x.id !== "manager").every((x) => x.met) ? "Ready to hand over" : "Not ready", detail: (q.project_id ? "Billing and fulfilment continue in the Project." : final && (!gate.requires || gate.accepted) ? "A Manager creates the Project." : "Needs approval and, where required, acceptance.") + " Nothing is sent to Cin7 from here.", tone: q.project_id ? "ok" : final && (!gate.requires || gate.accepted) ? "open" : "wait" },
         ]} />
       )}
@@ -1726,7 +1727,7 @@ export default function QuoteEditorPage() {
                 ].map(([k, v]) => <div key={k}><dt className="text-xs text-slate-600">{k}</dt><dd className="mt-0.5 break-words font-medium text-slate-900">{v}</dd></div>)}
               </dl>
               <BaselineExceptionsSummary exceptions={q.accepted_baseline.exceptions} />
-              <p className="mt-3 text-xs text-slate-600">Cin7: <strong>NOT SENT TO CIN7</strong> — the push to Cin7 comes later and is not part of the POC.</p>
+              <p className="mt-3 text-xs text-slate-600">Cin7: <strong>NOT SENT TO CIN7</strong> — the push to Cin7 comes later.</p>
 
               <p className="mt-2 text-xs text-slate-600">Customer: {draft.customerName || "—"} · Cin7 customer reference is taken from the latest customer snapshot when the Project is created. Physical SKU mappings are frozen with the baseline; the Project, its billing stages and the Cin7 Sale are managed in the Projects module.</p>
               <div className="mt-5 border-t border-slate-100 pt-5">
@@ -1764,7 +1765,7 @@ export default function QuoteEditorPage() {
       <AuditDetails testId="audit-details" className="mt-6 text-xs text-slate-600">
         <div data-testid="provenance">
           <p className="font-medium text-slate-700">Price source &amp; provenance</p>
-          <p className="mt-1">Grower House Template v1 · {view.viewer.canViewCommercials ? QUOTE_TYPE_LABEL[draft.quoteType] : QUOTE_TYPE_NEUTRAL[draft.quoteType]} · {budget?.priceSource.label ?? "NewQuip Master workbook – POC controlled snapshot"}</p>
+          <p className="mt-1">Grower House Template v1 · {view.viewer.canViewCommercials ? QUOTE_TYPE_LABEL[draft.quoteType] : QUOTE_TYPE_NEUTRAL[draft.quoteType]} · {displayLabel(budget?.priceSource.label ?? "NewQuip Master workbook")}</p>
           {budget && <p className="mt-1">{budget.priceSource.notice} Provenance: {budget.priceSource.provenance}</p>}
         </div>
         {stage === 6 && !hold(6) && final && q.accepted_baseline && (

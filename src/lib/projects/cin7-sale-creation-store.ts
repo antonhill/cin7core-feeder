@@ -163,7 +163,7 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
   } else if (existing && existing.request_fingerprint !== built.fingerprint) fail("The plan no longer matches the original request; refusing to re-send.");
 
   // READ-ONLY validation against Cin7 BEFORE any intent is stored.
-  if (!(await port.customerExists(plan.customer))) fail(`The customer "${plan.customer}" does not exist in Cin7. Create it in Cin7 first (Toolbox never creates customers).`);
+  if (!(await port.customerExists(plan.customer))) fail(`The customer "${plan.customer}" does not exist in Cin7. Create it in Cin7 first (this app never creates customers).`);
   const resolved = await port.resolveProducts(plan.lines.map((l) => l.sku));
   if (resolved.missing.length) fail(`These SKUs do not exist in Cin7: ${resolved.missing.join(", ")}. Nothing was sent.`);
 

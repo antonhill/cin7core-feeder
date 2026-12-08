@@ -27,13 +27,15 @@ export function PhaseHeader({ name, reference, customer, rooms, basis, status, t
           </div>
           <p className="mt-0.5 text-sm text-slate-700" data-testid="phase-header-sub">{reference} · {customer} · {rooms} room{rooms === 1 ? "" : "s"} · {basis}</p>
         </div>
+        <div className="contents max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-2">
         {figures.map((f) => (
           <div key={f.label} className="min-w-0 flex-[0_1_11rem]">
             <p className={`text-xs font-semibold uppercase tracking-wider ${LABEL[f.tone ?? "plain"]}`} data-testid={f.labelTestId}>{f.label}</p>
-            <p className="whitespace-nowrap text-xl font-bold tabular-nums text-slate-900" data-testid={f.testId}>{f.value}</p>
+            <p className="whitespace-nowrap text-xl max-sm:text-base font-bold tabular-nums text-slate-900" data-testid={f.testId}>{f.value}</p>
             {f.note && <p className="text-xs text-slate-700">{f.note}</p>}
           </div>
         ))}
+        </div>
       </div>
       {nextAction && <p className="mt-2 border-t border-slate-100 pt-2 text-sm text-slate-700" data-testid="next-action">{nextAction}</p>}
       {(phases || details) && (

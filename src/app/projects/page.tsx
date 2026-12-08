@@ -53,7 +53,7 @@ export default function ProjectsPage() {
           </Panel>
         )}
         {projects && projects.length > 0 && (
-          <Table>
+          <Table scrollLabel="Projects">
             <THead>
               <tr>
                 <TH>Reference</TH>
@@ -75,8 +75,8 @@ export default function ProjectsPage() {
                       {p.project.project_reference}
                     </Link>
                   </TD>
-                  <TD>{p.project.customer_name}</TD>
-                  <TD>{p.project.name}</TD>
+                  <TD className="min-w-36">{p.project.customer_name}</TD>
+                  <TD className="min-w-48">{p.project.name}</TD>
                   <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(p.commercial.revisedContractCents)}</TD>
                   <TD align="right" className="whitespace-nowrap tabular-nums">
                     <span className="flex items-center justify-end gap-2.5">

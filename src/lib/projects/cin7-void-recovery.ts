@@ -54,7 +54,7 @@ export async function recordVoidedInvoice(
   const documents = mine.map((i) => i.invoiceNumber ?? "?");
   const evidence = withVoid(posting.evidence, { documents, taskIds: mine.map((i) => i.taskId), reason, by: email, at: now.toISOString() });
   const message = recorded
-    ? `Invoice ${documents.join(", ")} is voided in Cin7. Recorded. Toolbox cannot post this claim again.`
+    ? `Invoice ${documents.join(", ")} is voided in Cin7. Recorded. This app cannot post this claim again.`
     : `Invoice ${documents.join(", ")} is voided in Cin7 and no live one exists. A retry is now permitted.`;
   const u = await db.from("project_claim_cin7_postings").update(
     recorded
@@ -89,7 +89,7 @@ export async function recordVoidedSale(
   if (retry && !hasSettled(Date.parse(row.requested_at), now.getTime())) fail(SETTLING_MESSAGE);
   const message = retry
     ? `Sale ${documents.join(", ")} is voided in Cin7 and no live one exists. A new Sales Order may now be created.`
-    : `Sale ${documents.join(", ")} is voided in Cin7. Recorded. Toolbox cannot create a replacement for this project.`;
+    : `Sale ${documents.join(", ")} is voided in Cin7. Recorded. This app cannot create a replacement for this project.`;
   if (row && (retry || row.last_error_code !== "SALE_VOIDED")) {
     const evidence = withVoid(row.evidence, { documents, saleIds: voided.map((s) => s.saleId), reason, by: email, at: now.toISOString() });
     const u = await db.from("project_cin7_sale_creations")

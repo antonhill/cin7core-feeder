@@ -1,5 +1,6 @@
 "use client";
 
+import { displayLabel } from "@/newquip/display-label";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -53,7 +54,7 @@ export function ProjectDetailsPanel({ view, isAdmin, run, working, editable }: {
           ["Originating quote", project.originating_quote_ref ?? "—"], ["Salesperson", project.salesperson ?? "—"],
           ["Project manager", project.project_manager ?? "Not set"], ["Start date", project.start_date ?? "Not set"],
           ["Target completion", project.target_completion_date ?? "Not set"], ["Status", statusText(project.status)],
-          ["Tax", `${project.tax_rule ?? "—"} (${formatBps(project.tax_rate_bps)})`],
+          ["Tax", `${displayLabel(project.tax_rule ?? "—")} (${formatBps(project.tax_rate_bps)})`],
         ].map(([k, v]) => (
           <div key={k}><dt className="text-xs text-slate-600">{k}</dt><dd className="mt-0.5 font-medium text-slate-900">{v}</dd></div>
         ))}

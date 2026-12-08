@@ -30,6 +30,13 @@ const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 /** The operation name for a busy key (ids carry the response they act on). */
 const busyLabel = (b: string): string => b === "revoke" ? OP.revokeLinks : b === "record" ? OP.recordCustomerResponse : b.startsWith("attach-") ? OP.attachEvidence : b.startsWith("v-") || b.startsWith("r-") ? OP.verifyCustomerResponse : OP.loadCustomerResponse;
 
+// While an emailed acceptance awaits verification, recording by hand is secondary: collapsed, with the same form and rules inside.
+function RecordSection({ secondary, children }: { secondary: boolean; children: React.ReactNode }) {
+  const title = "Record a response";
+  if (!secondary) return <><h3 className="mt-5 text-sm font-semibold text-slate-800">{title}</h3>{children}</>;
+  return <details className="mt-5" data-testid="record-secondary"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-800">{title}</summary>{children}</details>;
+}
+
 export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId: string; onGate: (g: DeliveryGate) => void; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh. */ seed?: BundleSeed | null; onSeedUsed?: () => void }) {
   const [init] = useState(() => (seed && seedFresh(seed) && seed.delivery?.ok && seed.delivery.data ? seed.delivery.data : null));
   const seededOnce = useRef(false);
@@ -148,7 +155,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
         </div>
       ))}
 
-      <h3 className="mt-5 text-sm font-semibold text-slate-800">Record a response</h3>
+      <RecordSection secondary={pending.length > 0}>
       {d.canRecord && !d.accepted ? (
         <div className="mt-2 space-y-3" data-testid="record-form">
           <div className="flex flex-wrap items-end gap-2">
@@ -189,6 +196,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
           {needsFile && files.length === 0 && <p className="text-xs text-amber-700">Attach the evidence (for example the signed quotation or the customer&apos;s confirming email) to record an acceptance.</p>}
         </div>
       ) : <p className="mt-2 text-sm text-slate-600">{d.accepted ? "Accepted: this acceptance is final." : "A response can be recorded once the quotation has been issued. Only a Rep or Manager can record it."}</p>}
+      </RecordSection>
 
       <h3 className="mt-5 text-sm font-semibold text-slate-800">Response history</h3>
       {d.responses.length === 0 ? <p className="mt-2 text-sm text-slate-600">No response has been received yet.</p> : (

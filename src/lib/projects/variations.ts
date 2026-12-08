@@ -111,7 +111,7 @@ export function redactVariationCosts<T extends { variations: VariationRow[] }>(v
  * negative invoice line - a reduction in scope is handled by a manager in Cin7 and is not represented here.
  */
 export const NEGATIVE_VARIATION_UNSUPPORTED =
-  "Negative variations (credits, omissions, cancellations) are not supported. Toolbox will not create a credit note or a negative Sale; handle a reduction in scope manually in Cin7.";
+  "Negative variations (credits, omissions, cancellations) are not supported. This app will not create a credit note or a negative Sale; handle a reduction in scope manually in Cin7.";
 
 /** True when user-entered money text is negative (a leading minus, or brackets as accountants write it). */
 export const isNegativeAmountInput = (input: string): boolean => /^\s*(-|\()/.test(input);

@@ -119,7 +119,7 @@ describe("Sale creation is pinned to the expected NewQuip POC Cin7 instance", ()
   it("refuses, before any Cin7 call, when the organisation's single active instance is not the expected one", async () => {
     vi.mocked(singleActiveInstanceId).mockResolvedValueOnce("some-other-cin7-instance");
     const r = await actions.createCin7SaleAction("p", input);
-    expect(r.ok).toBe(false); expect(r.error).toMatch(/expected NewQuip POC Cin7 instance/);
+    expect(r.ok).toBe(false); expect(r.error).toMatch(/expected NewQuip Cin7 instance/);
     expect(saleStore.createSaleForProject).not.toHaveBeenCalled();
   });
   it("proceeds to the store (which applies the write gates) only for the expected instance", async () => {
