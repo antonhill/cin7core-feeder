@@ -642,7 +642,10 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
         // Search from the ORIGINAL attempt (less an hour for clock skew), however late this retry is.
         const attemptedAt = await quoteAttemptedAt(db, orgId, instanceId, quoteId);
         if (attemptedAt === null) return { ok: false, error: "Couldn't read the earlier attempt — please try again in a moment." };
-        const found = await findSaleByExternalId(creds, q.customer_name, externalId, new Date(attemptedAt - 60 * 60 * 1000).toISOString());
+        const found = await findSaleByExternalId(creds, q.customer_name, externalId, new Date(Date.parse(attemptedAt) - 60 * 60 * 1000).toISOString(), new Date(attemptedAt).toISOString().slice(0, 10));
+        if (found === "incomplete") {
+          return { ok: false, error: `Too many sales to check automatically, so nothing was re-sent. Check Cin7 for reference ${externalId} before doing anything else.` };
+        }
         if (found) {
           const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, found.saleId, found.quoteNumber);
           if (!settled) await markQuoteCreationAmbiguous(db, orgId, instanceId, quoteId);
@@ -656,9 +659,11 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
             },
           };
         }
-        if (!hasSettled(attemptedAt)) return { ok: false, error: SETTLING_MESSAGE };
+        if (!hasSettled(Date.parse(attemptedAt))) return { ok: false, error: SETTLING_MESSAGE };
         // No sale exists → discard the ambiguous claim and re-claim to create fresh.
-        await discardQuoteClaim(db, orgId, instanceId, quoteId);
+        if (!(await discardQuoteClaim(db, orgId, instanceId, quoteId, attemptedAt))) {
+          return { ok: false, error: "Another retry is already handling this quote — reload it in a moment." };
+        }
         claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
         if (!claim.claimed) return { ok: false, error: "Couldn't secure the submit guard — please try again." };
       } else {

@@ -222,22 +222,31 @@ export async function createSaleQuote(
   }
 }
 
+const RECOVERY_MAX_DETAIL_READS = 40;
+const RECOVERY_TIME_BUDGET_MS = 30_000;
+
 /**
- * Reconcile an ambiguous create: find the sale we (maybe) created by its ExternalID. Lists sales
- * updated since `sinceIso` (bounded to at most the claim TTL ago), narrows by customer name, then
- * confirms the exact ExternalID via a detail fetch — an EXACT match on our own key, not a heuristic.
- * Returns null if no sale carries our ExternalID (so it was not created; safe to retry fresh).
+ * Reconcile an ambiguous create: find the sale we (maybe) created by its ExternalID. Lists sales updated since `sinceIso`, narrows by customer
+ * name, then confirms the exact ExternalID via a detail fetch. Detail reads are bounded, dated nearest `attemptDate` first (that is the order date
+ * we sent). Returns null only when EVERY candidate was checked, and "incomplete" when the limit stopped the search: that proves nothing.
  */
 export async function findSaleByExternalId(
   creds: Cin7Credentials,
   customerName: string,
   externalId: string,
   sinceIso: string,
-): Promise<{ saleId: string; quoteNumber: string | null } | null> {
+  attemptDate: string,
+): Promise<{ saleId: string; quoteNumber: string | null } | "incomplete" | null> {
   const list = await fetchAllSalesList(creds, sinceIso);
-  const candidates = list.filter((s) => s.Customer === customerName);
-  for (const s of candidates) {
-    if (!s.SaleID) continue;
+  const target = Date.parse(attemptDate);
+  const distance = (orderDate?: string) => {
+    const at = Date.parse((orderDate ?? "").slice(0, 10));
+    return Number.isFinite(at) ? Math.abs(at - target) : 0; // undated: check early
+  };
+  const candidates = list.filter((s) => s.Customer === customerName && s.SaleID).sort((a, b) => distance(a.OrderDate) - distance(b.OrderDate));
+  const deadline = Date.now() + RECOVERY_TIME_BUDGET_MS;
+  for (const [i, s] of candidates.entries()) {
+    if (i >= RECOVERY_MAX_DETAIL_READS || Date.now() >= deadline) return "incomplete";
     const detail = await cin7Request<{ ID?: string; ExternalID?: string; Order?: { SaleOrderNumber?: string } }>(creds, "/sale", {
       query: { ID: s.SaleID },
     });

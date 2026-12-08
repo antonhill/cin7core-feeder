@@ -45,8 +45,8 @@ export async function claimQuoteCreation(db: Db, orgId: string, instanceId: stri
   };
 }
 
-/** When the claim's create attempt started (epoch ms), or null if it cannot be read. */
-export async function quoteAttemptedAt(db: Db, orgId: string, instanceId: string, key: string): Promise<number | null> {
+/** When the claim's create attempt started (the stored timestamp, verbatim), or null if it cannot be read. */
+export async function quoteAttemptedAt(db: Db, orgId: string, instanceId: string, key: string): Promise<string | null> {
   const { data, error } = await db
     .from("quote_creation_claims")
     .select("created_at")
@@ -54,8 +54,8 @@ export async function quoteAttemptedAt(db: Db, orgId: string, instanceId: string
     .eq("instance_id", instanceId)
     .eq("idempotency_key", key)
     .maybeSingle();
-  const at = Date.parse((data as { created_at?: string } | null)?.created_at ?? "");
-  if (error || !Number.isFinite(at)) return null;
+  const at = (data as { created_at?: string } | null)?.created_at ?? "";
+  if (error || !Number.isFinite(Date.parse(at))) return null;
   return at;
 }
 
@@ -99,18 +99,21 @@ export async function releaseQuoteCreation(db: Db, orgId: string, instanceId: st
 }
 
 /**
- * Delete a claim UNCONDITIONALLY — used only after an ambiguous claim has been reconciled and found
- * NOT to have created a sale (findSaleByExternalId returned null), so a fresh submit can proceed.
- * Safe precisely because reconciliation has just proven no Cin7 sale exists for this quote.
+ * Delete the ambiguous claim just reconciled and found NOT to have created a sale. Conditional on it still being ambiguous AND being the same
+ * attempt, so a concurrent retry's newer claim is never removed. Returns false when nothing was deleted (the caller must not create).
  */
-export async function discardQuoteClaim(db: Db, orgId: string, instanceId: string, key: string): Promise<void> {
-  const { error } = await db
+export async function discardQuoteClaim(db: Db, orgId: string, instanceId: string, key: string, attemptedAt: string): Promise<boolean> {
+  const { data, error } = await db
     .from("quote_creation_claims")
     .delete()
     .eq("org_id", orgId)
     .eq("instance_id", instanceId)
-    .eq("idempotency_key", key);
+    .eq("idempotency_key", key)
+    .eq("status", "ambiguous")
+    .eq("created_at", attemptedAt)
+    .select("idempotency_key");
   if (error) console.error("discardQuoteClaim failed:", error.message);
+  return !error && (data?.length ?? 0) > 0;
 }
 
 /**
