@@ -199,9 +199,8 @@ describe("invoice faults and recovery", () => {
     expect(invoices().map((i) => i.Status)).toEqual(["VOIDED", "DRAFT"]);
   });
 
-  // DEFECT (assuming POST /sale/invoice echoes voided invoices, as GET /sale does): createSaleProgressInvoice (src/cin7/sale-invoice-write.ts)
-  // counts every invoice carrying the memo, voided ones included, so a successful replacement is recorded FAILED_UNCERTAIN.
-  it.skip("a successful replacement for a voided invoice is recorded as CREATED", async () => {
+  // Assumes POST /sale/invoice echoes voided invoices, as GET /sale does (unproven).
+  it("a successful replacement for a voided invoice is recorded as CREATED", async () => {
     expect(await replaceVoided()).toMatchObject({ state: "CREATED" });
   });
 });

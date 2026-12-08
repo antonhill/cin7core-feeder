@@ -126,7 +126,7 @@ export async function createSaleProgressInvoice(creds: Cin7Credentials, input: P
       nonIdempotentCreate: true,
       body: buildProgressInvoiceBody(input),
     });
-    const mine = (res.Invoices ?? []).filter((inv) => inv.Memo === input.memo);
+    const mine = (res.Invoices ?? []).filter((inv) => inv.Memo === input.memo && (inv.Status ?? "").trim().toUpperCase() !== "VOIDED"); // a voided predecessor keeps the memo
     if (mine.length !== 1 || !mine[0].InvoiceNumber || !mine[0].TaskID) {
       return { kind: "uncertain", reason: `Cin7 answered 200 but returned ${mine.length} invoice(s) carrying the memo; creation is not proven.` };
     }

@@ -46,7 +46,7 @@ There is no blanket block. Readiness gates producing or sending a customer docum
 
 ## 3. Design: save versus Cin7 submit (Toolbox Quotes module)
 
-**Scope.** `src/app/quotes`, not the NewQuip quotation flow. The window already exists on `main`; RC-2 narrows it. For the NewQuip organisation, production submit is switched off.
+**Scope.** `src/app/quotes`, not the NewQuip quotation flow. The window already exists on `main`; RC-2 narrows it. For the NewQuip organisation, production submit is controlled by `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED`; check its production value before relying on it being off.
 
 **Remaining window.** A save passes its "still draft" check, the submit then claims and re-reads, and the save then replaces the lines. Cin7 receives the old lines while the app shows the new ones.
 
@@ -102,7 +102,7 @@ There is no blanket block. Readiness gates producing or sending a customer docum
 
 **Disposable records** (all prefixed `ZZ-RC2`): one customer; one quotation taken through to a Project; one claim on the first stage. Before starting, record the stock figures for every SKU on the Sale, and confirm that no accounting export picks up draft documents.
 
-The in-app pre-flight checklist cannot be used here: it refuses to run on a production-type deployment or with writes on.
+The in-app pre-flight checklist cannot be used here: on a production-type deployment it reads nothing from Cin7 and fails.
 
 **Steps and expected effects**
 
