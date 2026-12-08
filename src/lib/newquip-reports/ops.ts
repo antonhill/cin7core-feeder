@@ -119,6 +119,7 @@ export function classify(q: ReportQuote, ix: Index, d: Pick<ReportData, "evidenc
   const lastResp = mine[0];
   if (lastResp) {
     const st = standingOf(stored(lastResp), rv, d.evidence);
+    if (lastResp.response === "ACCEPTED" && st === "EVIDENCE_MISSING") return make("ACCEPTANCE_VERIFICATION", { stage: "Customer response", status: "Acceptance recorded, evidence missing", nextAction: "Attach the evidence of the acceptance", waitingOn: "Rep or Manager", waitingOnLabel: "Rep or Manager", since: lastResp.created_at, sinceSource: "Customer acceptance received", customerResponse: resp });
     if (lastResp.response === "ACCEPTED" && (st === "PENDING_VERIFICATION" || st === "EVIDENCE_MISSING")) return make("ACCEPTANCE_VERIFICATION", { stage: "Customer response", status: "Accepted by customer, not yet verified", nextAction: "Verify the customer's identity and authority", waitingOn: "Rep or Manager", waitingOnLabel: "Rep or Manager", since: lastResp.created_at, sinceSource: "Customer acceptance received", customerResponse: resp });
     if (lastResp.response === "ACCEPTED" && st === "REJECTED") return make("ACCEPTANCE_REJECTED", { stage: "Customer response", status: "Acceptance rejected on verification", nextAction: "Follow up with the customer", waitingOn: "Rep", waitingOnLabel: "Rep", since: lastResp.created_at, sinceSource: "Customer response received", customerResponse: resp });
     if (lastResp.response === "DECLINED") return make("CUSTOMER_DECLINED", { stage: "Customer response", status: "Declined by customer", nextAction: "Follow up or close", waitingOn: "Rep", waitingOnLabel: "Rep", since: lastResp.created_at, sinceSource: "Customer response received", customerResponse: resp });
@@ -139,6 +140,7 @@ function customerResponseOf(q: ReportQuote, doc: ReportDocument | null, sends: r
   const l = mine[0];
   if (l) {
     const st = standingOf(stored(l), rv, evidence);
+    if (l.response === "ACCEPTED" && st === "EVIDENCE_MISSING") return "Accepted, evidence missing";
     if (l.response === "ACCEPTED" && (st === "PENDING_VERIFICATION" || st === "EVIDENCE_MISSING")) return "Accepted, verification pending";
     if (l.response === "ACCEPTED") return "Acceptance rejected";
     return l.response === "DECLINED" ? "Declined" : "Changes requested";

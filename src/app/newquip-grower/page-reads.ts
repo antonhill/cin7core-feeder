@@ -45,9 +45,10 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
   const until = latest ? effectiveValidUntil(latest, extensions) : null;
   const expired = expiredOn(until, sastDate());
   const validity = latest && until ? { until, expired, canExtend: current && a.roles.has("manager") && !a.demo && status !== "CUSTOMER_ACCEPTED", extensions: extensions.filter((x) => x.documentId === latest.id).map((x) => ({ until: x.until, reason: x.reason, by: x.by, at: x.at })) } : null;
+  const evidenceNeeded = status === "ACCEPTANCE_PENDING_VERIFICATION" && !!latest && responses.filter((r) => r.document_id === latest.id).slice(0, 1).some((r) => standingOf(r, reviews, evidence) === "EVIDENCE_MISSING");
   return {
     validity,
-    available: true, evidenceNeeded: status === "ACCEPTANCE_PENDING_VERIFICATION" && !!latest && responses.filter((r) => r.document_id === latest.id).slice(0, 1).some((r) => standingOf(r, reviews, evidence) === "EVIDENCE_MISSING"), status, statusLabel: COMMERCIAL_STATUS_LABEL[status], requiresAcceptance: requiresAcceptance(q), accepted: status === "CUSTOMER_ACCEPTED",
+    available: true, evidenceNeeded, status, statusLabel: evidenceNeeded ? "Acceptance recorded: evidence needed" : COMMERCIAL_STATUS_LABEL[status], requiresAcceptance: requiresAcceptance(q), accepted: status === "CUSTOMER_ACCEPTED",
     latestDocumentId: latest?.id ?? null, defaultTo: latest?.content.customer.contactEmail ?? null,
     sends: sends.map((s) => ({ id: s.id, documentId: s.document_id, status: s.status, to: s.to_emails, cc: s.cc_emails, suppressed: s.suppressed_emails, alternatives: s.alternative_recipients ?? [], alternativeReason: s.alternative_reason, subject: s.subject, sentBy: s.sent_by_email, at: s.attempted_at ?? s.created_at, providerMessageId: s.provider_message_id, error: s.last_error, resendOf: s.resend_of, resendReason: s.resend_reason })),
     responses: responses.map((r) => {
