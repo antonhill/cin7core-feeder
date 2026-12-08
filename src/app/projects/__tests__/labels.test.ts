@@ -37,8 +37,8 @@ describe("Projects terminology", () => {
     expect(detail).toContain('perm === "admin"');
     expect(detail).toContain('perm === "member"');
     expect(detail).not.toContain("canApprove}"); // no boolean default that could flash admin controls
-    expect(list).toContain("useState<boolean | null>(null)");
-    expect(list).toContain("canAdmin === true");
+    // The list screen carries no privileged control, and no test-data or proof-of-concept wording.
+    expect(list).not.toMatch(/seedGoldenProjectAction|fixture|proof of concept/i);
   });
   it("progress forms clear only after a confirmed save", () => {
     expect(detail).toMatch(/if \(await save\) \{\s*setComment\(""\)/);
