@@ -27,7 +27,7 @@ export function PhysicalPanel({ view }: { view: ProjectView }) {
           <PanelTitle>Products &amp; fulfilment</PanelTitle>
           <Button size="sm" variant="secondary" disabled={busy} onClick={load}>{busy ? "Reading Cin7…" : res ? "Refresh from Cin7" : "Read from Cin7"}</Button>
         </div>
-        <p className="mt-1 text-xs text-slate-600">Quoted = the approved scope. Ordered, Invoiced (non-voided invoices), Shipped, Available and Assembled come from Cin7 and are read-only. Available and Assembled are account-wide for the SKU, not attributable to this Sale; the shortfall is an estimate. &quot;?&quot; means unknown, never zero.</p>
+        <p className="mt-1 text-xs text-slate-600">Read-only from Cin7. Available and Assembled are account-wide; shortfall is an estimate. &quot;?&quot; means unknown, never zero.</p>
         {res && !res.ok && <Alert tone="danger">{res.error}</Alert>}
         {res?.ok && res.data?.sections.map((sec) => (
           <div key={sec.label} className="mt-5">

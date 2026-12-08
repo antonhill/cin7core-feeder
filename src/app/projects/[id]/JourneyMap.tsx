@@ -80,7 +80,7 @@ export function JourneyMap({ journey, onOpenTab }: { journey: Journey; onOpenTab
     <section aria-labelledby="ov-journey" className="space-y-3" data-testid="journey">
       <div>
         <h2 id="ov-journey" className="text-sm font-semibold text-slate-800">Project journey</h2>
-        <p className="text-xs text-slate-600">Where each workflow stands. These run in parallel; none has to be finished before another, and nothing here blocks you from working.</p>
+        <p className="text-xs text-slate-600">Workflows run in parallel.</p>
         <p className="mt-1 text-xs font-medium text-slate-800" data-testid="journey-total">{needing === 0 ? `No station needs attention.${unknownN > 0 ? ` ${unknownN} not verified or not read yet.` : ""}` : `${needing} station${needing === 1 ? "" : "s"} need${needing === 1 ? "s" : ""} attention or ${needing === 1 ? "is" : "are"} blocked.`}</p>
       </div>
       <div className="min-[701px]:hidden">

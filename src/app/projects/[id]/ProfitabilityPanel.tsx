@@ -98,10 +98,10 @@ function CostLedger({ projectId }: { projectId: string }) {
         <PanelTitle>Non-stock project costs (internal)</PanelTitle>
         <Button size="sm" variant="secondary" disabled={busy} onClick={load}>{d ? "Refresh" : "Open cost ledger"}</Button>
       </div>
-      <p className="mt-1 text-xs text-slate-600">Installation labour, transport, subcontractors, site and other direct costs that Cin7 stock/assembly valuation does not carry (ex VAT). Committed = expected; incurred = actual. Tick &quot;already in Cin7 valuation&quot; for a cost Cin7 already carries - it is shown but never added again. Entries are never deleted; void with a reason.</p>
+      <p className="mt-1 text-xs text-slate-600">Direct costs outside Cin7 valuation (ex VAT). Tick &quot;already in Cin7 valuation&quot; to avoid double counting. Void with a reason; nothing is deleted.</p>
       {res && !res.ok && <Alert tone="danger">{res.error}</Alert>}
       {msg && <div className="mt-2 text-sm text-slate-700">{msg}</div>}
-      {d && !d.available && <Alert tone="warning">The cost ledger is not available yet (database migration pending). Non-stock costs are reported as unknown, not zero.</Alert>}
+      {d && !d.available && <Alert tone="warning">Cost ledger not available yet. Non-stock costs are unknown, not zero.</Alert>}
       {d?.available && (
         <div className="mt-3 space-y-4 text-sm">
           {d.totals && <p className="tabular-nums">Incurred {formatCents(d.totals.incurredCents)} · Committed {formatCents(d.totals.committedCents)}{d.totals.excludedCents > 0 ? ` · Excluded (already in Cin7 valuation) ${formatCents(d.totals.excludedCents)}` : ""}</p>}

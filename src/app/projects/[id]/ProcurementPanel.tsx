@@ -60,7 +60,7 @@ export function ProcurementPanel({ view }: { view: ProjectView }) {
           <PanelTitle>Procurement / cost targets</PanelTitle>
           <Button size="sm" variant="secondary" disabled={busy} onClick={load}>{busy ? "Reading Cin7…" : d ? "Refresh from Cin7" : "Read from Cin7"}</Button>
         </div>
-        <p className="mt-1 text-xs text-slate-600">Read-only. Required quantities come from the approved quotation&apos;s scope; stock and today&apos;s cost are read from Cin7 just now. The allowed cost is frozen with the approval and never changes when Cin7 costs do.</p>
+        <p className="mt-1 text-xs text-slate-600">Read-only. Stock and cost are live from Cin7; allowed cost is frozen at approval.</p>
         {res && !res.ok && <div className="mt-2"><Alert tone="danger">{res.error}</Alert></div>}
         {d && (
           <>

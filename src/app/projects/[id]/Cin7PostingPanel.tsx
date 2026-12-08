@@ -104,7 +104,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
         <PanelTitle>Cin7 Core</PanelTitle>
         <Status tone={gates.writesEnabled ? "warning" : "neutral"}>{gates.writesEnabled ? "Cin7 writes ENABLED" : "Cin7 writes OFF"}</Status>
       </div>
-      <p className="mt-1 text-sm text-slate-600">Each Project has one Cin7 Sales Order, and each approved claim becomes one draft invoice on it. Posting never ships goods or moves stock.</p>
+      <p className="mt-1 text-sm text-slate-600">One Sales Order per Project; one draft invoice per approved claim. Never ships or moves stock.</p>
 
       <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">

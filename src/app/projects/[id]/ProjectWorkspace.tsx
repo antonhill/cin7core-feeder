@@ -637,7 +637,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <PanelTitle>Create progress claim</PanelTitle>
-                <p className="mt-1 text-sm text-slate-600">Preview first. Creating a claim saves a local draft only — it does not create anything in Cin7.</p>
+                <p className="mt-1 text-sm text-slate-600">Creating a claim saves a local draft only; nothing in Cin7.</p>
               </div>
               <span className="whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600">Not sent to Cin7</span>
             </div>

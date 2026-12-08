@@ -89,7 +89,7 @@ export function VariationsPanel({ view, isAdmin, run, working }: { view: Project
             </div>
           ))}
         </dl>
-        <p className="mt-1 text-xs text-slate-600">Post-acceptance material scope changes are always Variations. The estimator raises and prices; the manager approves or rejects. A decision is final.</p>
+        <p className="mt-1 text-xs text-slate-600">Estimator prices; Manager decides. Decisions are final.</p>
       </section>
 
       {view.variations.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">No variations yet.</p>}

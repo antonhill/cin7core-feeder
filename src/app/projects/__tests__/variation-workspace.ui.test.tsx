@@ -222,7 +222,7 @@ describe("Variation workspace (P3)", () => {
     h.responses.getVariationBillingAction = { ok: true, data: { ...billing({}).data, schedules: {}, billingProjectByVariation: {} } };
     await openVariations();
     const rec = await record("V001");
-    expect(await within(rec).findByText(/approved before billing schedules existed/)).toBeTruthy();
+    expect(await within(rec).findByText(/No billing schedule\. A Manager must set one/)).toBeTruthy();
     expect((within(rec).getByText("Billing schedule").closest("details") as HTMLDetailsElement).open).toBe(true);
   });
   it("with no variations the billing panel stays out of the way: no read, no duplicate message", async () => {
