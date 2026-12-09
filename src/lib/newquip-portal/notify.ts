@@ -2,6 +2,7 @@
 // Deliberately lean: it only INSERTS outbox rows (deduplicated by key). Delivery is the internal outbox's job (see src/lib/newquip-quotes/response-notify.ts), so the public portal
 // needs no email-provider credentials. Rows hang off the QUOTATION (migration 0117 quote_id); the latest approval request is attached when one exists, but none is invented.
 // No financial figures are included. Preview recipients are filtered by the delivery policy, not here.
+import { insertWithOrigin } from "@/lib/approvals/origin-insert";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { formatSast } from "@/lib/approvals/time";
 import type { StoredResponse } from "./core";
@@ -85,10 +86,10 @@ export async function queueResponseNotifications(db: Db, p: NotifyParams): Promi
   for (const recipient of to) {
     for (const channel of ["IN_APP", "EMAIL"] as const) {
       const dedupe = `${kind}:${requestId ?? p.quoteId}:${recipient}:${channel}:${r.id}`;
-      const ins = await db.from("approval_notifications").insert({
-        org_id: p.orgId, request_id: requestId, quote_id: p.quoteId, kind, recipient_email: recipient, channel, subject, body, dedupe_key: dedupe,
+      const ins = await insertWithOrigin((tag) => db.from("approval_notifications").insert({
+        org_id: p.orgId, request_id: requestId, quote_id: p.quoteId, kind, recipient_email: recipient, channel, subject, body, dedupe_key: dedupe, ...tag,
         ...(channel === "IN_APP" ? { status: "SENT", sent_at: new Date().toISOString() } : { status: "PENDING" }),
-      });
+      }));
       if (!ins.error && channel === "IN_APP") notified++; // a duplicate-key error means this exact notification already exists
     }
   }

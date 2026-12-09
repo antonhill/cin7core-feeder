@@ -6,13 +6,14 @@ import "server-only";
 //    SUPPRESSED, never redirected - and the subject is marked [PREVIEW];
 //  - one logical send per (document, idempotency key); a repeat click returns the same send. A second send of a document that was already accepted needs an audited re-send;
 //  - the provider result is recorded as ACCEPTED (provider accepted it - NOT proof of inbox delivery or customer receipt) or FAILED; only FAILED can be retried, once at a time.
+import { insertWithOrigin } from "@/lib/approvals/origin-insert";
 import { basisOfBaseline, customerDocumentRefusal } from "./commercial-readiness";
 import { applyDemoTerms, DEMO_TERMS } from "./demo-terms";
 import { pocDocumentMarked } from "./poc-presentation";
 import { effectiveValidUntil, isCurrentDocument, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { sendEmail as resendSend, type SendEmailInput, type SendEmailResult } from "@/lib/email/resend";
-import { applyEmailPolicy, isRestricted, PREVIEW_BODY_BANNER, PREVIEW_SUBJECT_PREFIX, PRODUCTION_EMAIL_OFF, productionEmailBlocked, type EmailEnv } from "@/lib/approvals/email-policy";
+import { applyEmailPolicy, isRestricted, originAllows, PREVIEW_BODY_BANNER, PREVIEW_SUBJECT_PREFIX, PRODUCTION_EMAIL_OFF, productionEmailBlocked, type EmailEnv } from "@/lib/approvals/email-policy";
 import { loadQuote, verifySealedQuotePin } from "./quote-store";
 import { messageLeaksInternal } from "./customer-document";
 import { isValidEmail } from "./customer-snapshot";
@@ -29,6 +30,7 @@ export const defaultSend: SendFn = resendSend;
 export interface StoredSend {
   id: string; org_id: string; quote_id: string; document_id: string; idempotency_key: string; resend_of: string | null; resend_reason: string | null; to_emails: string[]; cc_emails: string[];
   suppressed_emails: string[]; alternative_recipients: string[]; alternative_reason: string | null; subject: string; message: string; status: "QUEUED" | "ACCEPTED" | "FAILED" | "SUPPRESSED"; provider_message_id: string | null; last_error: string | null;
+  /** Environment that queued the send (migration 0145). undefined = column not present yet; null = untagged. */ origin_env?: string | null;
   sent_by_email: string; sent_by_owner_email: string | null; created_at: string; attempted_at: string | null;
 }
 export interface SendRequest { documentId: string; to: string[]; cc?: string[]; message: string; idempotencyKey: string; resendOfId?: string; resendReason?: string; /** Production: required for any address that is not a Cin7 contact of the customer. */ alternativeReason?: string }
@@ -188,10 +190,11 @@ export async function sendQuotationToCustomer(
   const first = decide(sendTo[0] ?? to[0]);
   const subject = first.action === "SEND" ? first.subject : subjectBase; const text = first.action === "SEND" ? first.text : body;
 
-  const ins = await db.from("newquip_quote_sends").insert({
+  const ins = await insertWithOrigin((tag) => db.from("newquip_quote_sends").insert({
     org_id: orgId, quote_id: quoteId, document_id: doc.id, idempotency_key: req.idempotencyKey, resend_of: req.resendOfId ?? null, resend_reason: req.resendOfId ? (req.resendReason ?? "").trim() : null,
     to_emails: to, cc_emails: cc, suppressed_emails: suppressed, alternative_recipients: alternatives, alternative_reason: alternatives.length ? (req.alternativeReason ?? "").trim() : null, subject, message, status: sendTo.length === 0 ? "SUPPRESSED" : "QUEUED", sent_by_email: who.email, sent_by_owner_email: who.ownerEmail ?? null,
-  }).select("*").single();
+    ...tag,
+  }).select("*").single(), env);
   if (ins.error || !ins.data) {
     if (/duplicate key|unique/i.test(ins.error?.message ?? "")) { const again = (await listSends(db, orgId, quoteId)).find((s) => s.document_id === doc.id && s.idempotency_key === req.idempotencyKey); if (again) return { send: again, reused: true }; }
     throw new Error(`Could not record the send: ${ins.error?.message ?? "no row"}`);
@@ -212,8 +215,10 @@ export async function sendQuotationToCustomer(
  */
 async function assertRetryAllowedHere(db: Db, orgId: string, row: StoredSend, env: EmailEnv): Promise<void> {
   if (productionEmailBlocked(env)) throw new Error(PRODUCTION_EMAIL_OFF);
-  if (isRestricted(env)) return;
+  const origin = originAllows(row.origin_env, env);
+  if (isRestricted(env)) { if (!origin.ok) throw new Error(origin.reason); return; }
   if (row.subject.startsWith(PREVIEW_SUBJECT_PREFIX) || (row.suppressed_emails ?? []).length > 0) throw new Error("This send was prepared in a test (Preview) environment, so it cannot be retried from Production. Send the quotation again from here.");
+  if (!origin.ok) throw new Error(origin.reason); // the tag is the proof; the subject/suppression heuristic above stays as the second line for untagged history
   const snap = (await latestSnapshot(db, orgId, row.quote_id))?.snapshot;
   const contacts = [...(snap?.contacts ?? []).map((c) => (c.email.state === "present" ? c.email.value.toLowerCase() : "")), snap?.chosenContact?.email.toLowerCase() ?? ""].filter(Boolean);
   const approvedAlternatives = (row.alternative_recipients ?? []).map((a) => a.toLowerCase());

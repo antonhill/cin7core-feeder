@@ -9,7 +9,7 @@ import "server-only";
 // document changed, retrying the same decision reconciles (the document is already in the target state and the digest still matches).
 import type { createServiceRoleClient } from "@/supabase/server";
 import { sendEmail } from "@/lib/email/resend";
-import { applyEmailPolicy, approvalBaseUrl, SUPPRESSED_MARK, type EmailEnv } from "./email-policy";
+import { applyEmailPolicy, approvalBaseUrl, originAllows, SUPPRESSED_MARK, type EmailEnv } from "./email-policy";
 import { evaluationContext } from "@/lib/newquip-quotes/context";
 import type { BaselineExceptionRequest } from "@/newquip/quote/baseline-exception";
 import { managerApprove, returnToRep, returnToEstimator, estimatorSignOff, loadQuote } from "@/lib/newquip-quotes/quote-store";
@@ -352,6 +352,9 @@ async function deliverRows(db: Db, rows: ApprovalNotificationRow[], send: typeof
   for (const row of rows) {
     const n = { ...row }; // work on a copy: the attempt counter we compare-and-set against must not move under us
     if (n.attempts >= MAX_EMAIL_ATTEMPTS) continue;
+    // a row queued by another environment (or untagged, in an unrestricted Production) never leaves from here
+    const origin = originAllows(n.origin_env, env);
+    if (!origin.ok) { if (await markSuppressed(db, n.id, origin.reason, statuses)) suppressed += 1; continue; }
     // the outbound policy is decided BEFORE an attempt is claimed: a suppressed email costs no attempt and reaches no provider
     const decision = applyEmailPolicy(env, { to: n.recipient_email, subject: n.subject, text: n.body });
     if (decision.action === "SUPPRESS") { if (await markSuppressed(db, n.id, decision.reason, statuses)) suppressed += 1; continue; }
