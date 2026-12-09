@@ -197,6 +197,9 @@ export async function reviewResponse(
   }
   if (input.decision === "VERIFIED" && doc && expiredOn(effectiveValidUntil(doc, (await latestGovernance(db, orgId)).extensions), sastDate(new Date(resp.created_at)))) throw new Error("That acceptance was given after the quotation expired, so it cannot be verified. Reject it, or have a Manager extend the validity first.");
   if (input.decision === "VERIFIED" && responses.some((r) => r.id !== resp.id && countsAsAcceptance(r, reviews, evidence))) throw new Error("This quotation already has a formal acceptance.");
+  if (input.decision === "VERIFIED" && responses.some((r) => r.id !== resp.id && r.document_id === resp.document_id && r.response === "ACCEPTED" && standingOf(r, reviews, evidence) === "EVIDENCE_MISSING")) {
+    throw new Error("A staff-recorded acceptance of this quotation is still waiting for its evidence file. Attach the evidence or reject that acceptance first, so two acceptances cannot compete.");
+  }
   if (input.decision === "VERIFIED") { // separation of duties: the person who prepared, sent or recorded this cannot also verify it
     const [sends, links] = await Promise.all([listSends(db, orgId, quoteId), listLinks(db, orgId, quoteId)]);
     const conflict = verificationConflict(who, { quote: q, sends, links, response: resp });

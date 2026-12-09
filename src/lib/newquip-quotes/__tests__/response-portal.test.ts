@@ -308,6 +308,12 @@ describe("internal verification of an emailed acceptance", () => {
     const resp = (await listResponses(w.db as never, ORG, w.id))[0];
     return { w, doc, s, resp };
   };
+  it("a staff acceptance still missing its evidence blocks verifying a competing emailed acceptance", async () => {
+    const { w, doc, resp } = await accepted();
+    w.db.rows("newquip_quote_responses").push({ id: "staff-noevidence", org_id: ORG, quote_id: w.id, document_id: doc.id, response: "ACCEPTED", origin: "STAFF", contact_source: "DELIVERY_CONTACT", contact_name: "Piet", responded_on: TODAY, evidence_ref: "x", created_at: new Date().toISOString(), recorded_by_email: "rep@nq" });
+    expect(await err(reviewResponse(w.db as never, ORG, w.id, { email: "verifier@nq" }, { responseId: resp.id, decision: "VERIFIED", note: "" }))).toMatch(/still waiting for its evidence/);
+    expect((await reviewResponse(w.db as never, ORG, w.id, { email: "verifier@nq" }, { responseId: resp.id, decision: "REJECTED", note: "competing" })).created).toBe(true);
+  });
   it("the person who created, handed off or sent the quotation cannot verify its acceptance, but can reject it", async () => {
     const { w, resp } = await accepted();
     for (const who of [{ email: "rep@nq" }, { email: "rep@sparkconsulting.co.za" }, { email: "somebody@nq", ownerEmail: "REP@nq" }]) {
