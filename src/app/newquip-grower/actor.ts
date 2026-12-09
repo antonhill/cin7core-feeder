@@ -12,6 +12,8 @@ import { toQuoteRoles } from "@/lib/approvals/roles";
 import { canSeeCosts, resolveRoles } from "@/lib/approvals/role-store";
 import { narrowTier, resolveSwitchState } from "@/lib/approvals/role-switch-store";
 import type { SwitchRole } from "@/lib/approvals/active-role";
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
+import type { QuoteAccessActor } from "@/lib/newquip-quotes/quote-access";
 import { demoAuditDetail, resolveActing, type DemoInfo } from "@/lib/demo-mode/context";
 
 export interface Actor {
@@ -57,3 +59,8 @@ export async function currentSwitchState(orgId: string, userId: string) {
 }
 
 export const errText = (e: unknown): string => (e instanceof Error ? e.message : "Unexpected error");
+
+/** Rep isolation (see src/lib/newquip-quotes/quote-access.ts): the effective actor may act on this quotation, or it is "not found". Call inside EVERY action that takes a quotation id. */
+export async function assertQuoteAccessFor(a: QuoteAccessActor, quoteId: string): Promise<void> {
+  await assertQuoteAccess(createServiceRoleClient(), a, quoteId);
+}

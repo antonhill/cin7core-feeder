@@ -8,6 +8,7 @@ import type { createServiceRoleClient } from "@/supabase/server";
 import { baselineMatchesHash, hashOf } from "@/newquip/quote/baseline";
 import type { ScheduleStageTemplate } from "@/newquip/quote/billing-schedule";
 import type { ScheduleSource } from "@/newquip/quote/project-template";
+import { storePdfCopy } from "./document-pdf-copy";
 import { loadQuote, verifySealedQuotePin } from "./quote-store";
 import { latestSnapshot } from "./customer-store";
 import { fieldValue, snapshotIssues } from "./customer-snapshot";
@@ -207,6 +208,7 @@ export async function issueQuotationDocument(
     if (/duplicate key|unique/i.test(ins.error?.message ?? "")) { const again = (await listDocuments(db, orgId, quoteId))[0]; if (again) return { document: again, created: false }; }
     throw new Error(`Could not record the issued quotation: ${ins.error?.message ?? "no row"}`);
   }
+  await storePdfCopy(db, orgId, (ins.data as StoredDocument).id, bytes).catch(() => undefined); // for the portal's rpc mode (migration 0148); never blocks issuing
   return { document: ins.data as StoredDocument, created: true };
 }
 

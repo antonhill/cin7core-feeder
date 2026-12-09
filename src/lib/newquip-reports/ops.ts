@@ -104,7 +104,7 @@ export function classify(q: ReportQuote, ix: Index, d: Pick<ReportData, "evidenc
     return make("MANAGER_APPROVAL", { stage: "Manager approval", status: p ? "Approval requested" : "Signed off by the Estimator", nextAction: "Verify costs and approve or return", waitingOn: "Manager", assignedTo: p?.assigned_to_email ?? null, waitingOnLabel: p?.assigned_to_email ?? "Any eligible Manager", since, sinceSource: p ? "Approval requested" : q.estimator_signoff_at ? "Estimator sign-off" : "Not recorded" });
   }
   // MANAGER_APPROVED_FINAL: the customer stage, using the same standing rules as the quotation page.
-  if (q.project_id) return make("COMPLETE", { stage: "Project", status: "Converted to a Project", nextAction: "None", waitingOn: "None", waitingOnLabel: "None", since: null, sinceSource: "Not applicable", customerResponse: customerResponseOf(q, docs[0] ?? null, sends, responses, reviews, d.evidence) });
+  if (q.project_id) return make("COMPLETE", { stage: "Project", status: "Converted to a Project", nextAction: "None", waitingOn: "None", waitingOnLabel: "None", since: null, sinceSource: "Not applicable", customerResponse: customerResponseOf(q, docs.find((x) => x.testOnly !== true) ?? docs[0] ?? null, sends, responses, reviews, d.evidence) });
   const doc = docs.find((d) => d.testOnly !== true) ?? docs[0] ?? null; // a later UAT test PDF never supersedes the real one
   const resp = customerResponseOf(q, doc, sends, responses, reviews, d.evidence);
   const approvedAt = q.approved_at;

@@ -1,5 +1,6 @@
 // Authenticated, organisation-checked download of an ISSUED customer quotation PDF. There is no public or permanent URL: every request re-authenticates, resolves the
 // caller's organisation, loads the document only within it, re-verifies the stored SHA-256 and answers with private, no-store headers.
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
 import { authoriseActor, auditActor } from "@/app/newquip-grower/actor";
 import { createServiceRoleClient } from "@/supabase/server";
 import { defaultDeps, readDocumentBytes } from "@/lib/newquip-quotes/document-store";
@@ -14,6 +15,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     const db = createServiceRoleClient();
     const { doc, bytes } = await readDocumentBytes(db, actor.orgId, id, defaultDeps(db));
+    await assertQuoteAccess(db, actor, doc.quote_id);
     await auditActor(db, actor, { action: "newquip.quote_document_downloaded", summary: "Opened an issued customer quotation PDF", detail: { documentId: doc.id, quoteId: doc.quote_id, version: doc.version } }).catch(() => undefined);
     return new Response(Buffer.from(bytes), { status: 200, headers: {
       "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${doc.quote_ref}-r${doc.revision}-v${doc.version}.pdf"`,

@@ -14,6 +14,7 @@ import { canAcceptIncompleteCosting, canMutateCosting, COSTING_DENIED, WAIVER_DE
 import { logActivity, logActivityStrict } from "@/lib/activity-log";
 import { createServiceRoleClient } from "@/supabase/server";
 import { QUOTES_MODULE } from "@/app/module-nav";
+import { assertQuoteAccessFor } from "./actor";
 import { requireNewquipPocOrg } from "@/newquip/require-newquip-poc-org";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
@@ -55,7 +56,7 @@ async function actor(need: "view" | "costing" | "waiver" = "view") {
   const who = { roles, canSeeCost: true };
   if (need === "costing" && !canMutateCosting(who)) throw new Error(COSTING_DENIED);
   if (need === "waiver" && !canAcceptIncompleteCosting(who)) throw new Error(WAIVER_DENIED);
-  return { orgId, userId: access.userId, email: access.email ?? "unknown", roles };
+  return { orgId, userId: access.userId, email: access.email ?? "unknown", roles, tier: admin ? ("admin" as const) : ("member" as const) };
 }
 type Actor = Awaited<ReturnType<typeof actor>>;
 
@@ -93,7 +94,7 @@ const sameCost = (a: CostEntry, b: CostEntry) => a.unitCostCents === b.unitCostC
 
 export async function getQuoteCostEstimateAction(quoteId: string, unsavedDraft?: QuoteDraft): Promise<CostActionResult<QuoteCostView>> {
   try {
-    const a = await actor();
+    const a = await actor(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) throw new Error("Quote not found.");
@@ -153,7 +154,7 @@ async function writeDraftCosts(db: Db, a: Actor, quoteId: string, next: { physic
  */
 export async function captureLatestCostsAction(quoteId: string, opts: { replaceSelections?: boolean } = {}): Promise<CostActionResult<{ captured: number; missing: string[]; needsChoice: string[] }>> {
   try {
-    const a = await actor("costing");
+    const a = await actor("costing"); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const { q, eff } = await currentScope(db, a.orgId, quoteId);
     if (eff.lines.length > MAX_SKUS) throw new Error(`This quotation expands to ${eff.lines.length} SKUs; capture is limited to ${MAX_SKUS} per run.`);
@@ -174,7 +175,7 @@ export async function captureLatestCostsAction(quoteId: string, opts: { replaceS
 /** The estimator chooses the supplier among the options already captured. Only stored, currently usable options can be chosen; changing a choice, or choosing against the preference, needs a reason. */
 export async function selectSupplierAction(quoteId: string, sku: string, supplier: { supplierId: string | null; supplierName: string | null }, reason?: string): Promise<CostActionResult<null>> {
   try {
-    const a = await actor("costing");
+    const a = await actor("costing"); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) throw new Error("Quote not found.");
@@ -198,7 +199,7 @@ export async function selectSupplierAction(quoteId: string, sku: string, supplie
 /** Re-evaluates every captured option under today's exchange rates and declarations (no Cin7 read), keeping deliberate selections that are still usable. */
 export async function recalculateCostsAction(quoteId: string): Promise<CostActionResult<null>> {
   try {
-    const a = await actor("costing");
+    const a = await actor("costing"); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) throw new Error("Quote not found.");
@@ -225,7 +226,7 @@ export async function recordFxRateAction(currency: string, rate: string, source:
 /** The estimator declares that NewQuip's Cin7 supplier prices are per stock unit (Cin7 does not state a purchase unit). Audited; prices stay unusable until someone declares it. */
 export async function confirmUnitBasisAction(quoteId: string, reason: string): Promise<CostActionResult<null>> {
   try {
-    const a = await actor("costing");
+    const a = await actor("costing"); await assertQuoteAccessFor(a, quoteId);
     if (reason.trim().length < 10) throw new Error("Explain how you know the supplier prices are per stock unit (at least a short sentence).");
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
@@ -243,7 +244,7 @@ export async function confirmUnitBasisAction(quoteId: string, reason: string): P
 /** An authorised exception: lets a quotation with an incomplete cost estimate be approved. Reasoned, audited, and frozen with the approval. */
 export async function acceptIncompleteCostsAction(quoteId: string, reason: string): Promise<CostActionResult<null>> {
   try {
-    const a = await actor("waiver");
+    const a = await actor("waiver"); await assertQuoteAccessFor(a, quoteId);
     if (reason.trim().length < WAIVER_REASON_MIN) throw new Error("An exception needs a written reason (at least a short sentence).");
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
@@ -257,7 +258,7 @@ export async function acceptIncompleteCostsAction(quoteId: string, reason: strin
 /** An audited manual cost estimate for ONE SKU (reason required). It stands in for a missing Cin7 cost and is shown as MANUAL, never as a Cin7 cost. */
 export async function setManualCostEstimateAction(quoteId: string, sku: string, unitCostCents: number, reason: string): Promise<CostActionResult<null>> {
   try {
-    const a = await actor("costing");
+    const a = await actor("costing"); await assertQuoteAccessFor(a, quoteId);
     const bad = validateManualEstimate(unitCostCents, reason);
     if (bad) throw new Error(bad);
     const db = createServiceRoleClient();
@@ -273,7 +274,7 @@ export async function setManualCostEstimateAction(quoteId: string, sku: string, 
 /** Removes a manual estimate (the SKU is then missing a cost again until Cin7 is re-read). */
 export async function clearManualCostEstimateAction(quoteId: string, sku: string): Promise<CostActionResult<null>> {
   try {
-    const a = await actor("costing");
+    const a = await actor("costing"); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) throw new Error("Quote not found.");

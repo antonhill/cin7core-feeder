@@ -4,7 +4,7 @@ import { testPdfEmailEnabled } from "@/lib/newquip-quotes/test-pdf-email";
 // page bundle (getQuotePageBundleAction) without ever becoming callable from the browser themselves. Every caller passes the database client and an Actor it has just authorised: nothing in here
 // authorises, writes, or reaches Cin7.
 import type { Actor, Db } from "./actor";
-import { loadQuote } from "@/lib/newquip-quotes/quote-store";
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
 import { documentsAvailable, latestGovernance, latestProfile, listDocuments } from "@/lib/newquip-quotes/document-store";
 import { readinessFor } from "@/lib/newquip-quotes/governance";
 import { readinessRefusal } from "@/lib/newquip-quotes/commercial-readiness";
@@ -25,8 +25,7 @@ import type { QuoteDocumentsView } from "./document-actions";
 const canRecordRole = (a: Actor) => a.roles.has("rep") || a.roles.has("manager");
 
 export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise<DeliveryView> {
-  const q = await loadQuote(db, a.orgId, quoteId);
-  if (!q) throw new Error("Quote not found.");
+  const q = await assertQuoteAccess(db, a, quoteId);
   const restricted = isRestricted(process.env);
   const policy = { restricted, production: !restricted, allowlist: restricted ? [...PREVIEW_EMAIL_ALLOWLIST] : [], emailConfigured: emailConfigStatus().configured, productionEmailOff: productionEmailBlocked(process.env) };
   if (!(await documentsAvailable(db))) return { available: false, status: "NOT_APPROVED", statusLabel: "", requiresAcceptance: false, accepted: false, latestDocumentId: null, defaultTo: null, sends: [], responses: [], canSend: false, canRecord: false, portal: false, responseContacts: [], deliveryContact: null, canReview: false, links: { state: "NONE", expiresOn: null }, contactEmails: [], policy };
@@ -72,8 +71,7 @@ export async function deliveryViewOf(db: Db, a: Actor, quoteId: string): Promise
 
 /** The issued documents of a quotation and what blocks issuing another (the body of getQuoteDocumentsAction). */
 export async function documentsViewOf(db: Db, a: Actor, quoteId: string): Promise<QuoteDocumentsView> {
-  const q = await loadQuote(db, a.orgId, quoteId);
-  if (!q) throw new Error("Quote not found.");
+  const q = await assertQuoteAccess(db, a, quoteId);
   if (!(await documentsAvailable(db))) return { available: false, documents: [], blockers: [], previewAvailable: false, canIssue: false };
   const docs = await listDocuments(db, a.orgId, quoteId);
   const blockers: string[] = [];

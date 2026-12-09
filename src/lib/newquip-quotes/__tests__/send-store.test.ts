@@ -188,9 +188,17 @@ describe("duplicate prevention, resend and retry", () => {
     });
     it("refuses an address that is neither a Cin7 contact of the customer nor an approved alternative", async () => {
       const w = await world(); const r = await go(w, bad(), { to: ["rep@sparkconsulting.co.za"] });
-      const row = w.db.rows("newquip_quote_sends")[0] as Record<string, unknown>; row.subject = "Quotation NQ-Q-0009 (revision 1) from X"; row.suppressed_emails = [];   // as if prepared outside Preview
+      const row = w.db.rows("newquip_quote_sends")[0] as Record<string, unknown>; row.subject = "Quotation NQ-Q-0009 (revision 1) from X"; row.suppressed_emails = []; row.origin_env = "production";   // as if prepared in Production
       const good = ok();
       await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PROD, good)).rejects.toThrow(/not a Cin7 contact/);
+      expect(good).not.toHaveBeenCalled(); expect(row.status).toBe("FAILED");
+    });
+    it("refuses a send tagged by another environment, and an untagged one, even when its subject and recipients look Production-like", async () => {
+      const w = await world(); const r = await go(w, bad(), { to: ["piet@boerdery.example"] }, PROD);
+      const row = w.db.rows("newquip_quote_sends")[0] as Record<string, unknown>; expect(row.origin_env).toBe("production");   // stamped at creation from the deployment's own environment
+      const good = ok();
+      row.origin_env = "uat"; await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PROD, good)).rejects.toThrow(/queued by the uat environment/);
+      row.origin_env = null; await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PROD, good)).rejects.toThrow(/no environment tag/);
       expect(good).not.toHaveBeenCalled(); expect(row.status).toBe("FAILED");
     });
     it("allows a Production-prepared send to the customer's own Cin7 contact", async () => {

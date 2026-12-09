@@ -4,7 +4,7 @@ import path from "node:path";
 export default defineConfig({
   test: {
     // Freezes Date for the NewQuip pricing tests only (see the file header).
-    setupFiles: ["./src/test/newquip-pricing-clock.ts"],
+    setupFiles: ["./src/test/newquip-pricing-clock.ts", "./src/test/rep-isolation-off.ts"],
   },
   resolve: {
     alias: {

@@ -125,6 +125,9 @@ export async function postClaimToCin7Action(
     const db = createServiceRoleClient();
     const link = await loadSaleLink(db, orgId, projectId);
     if (!link) throw new Error("This project has no linked Cin7 Sale. Link one first.");
+    // Same instance verification as Sale creation: the single active instance AND the linked Sale's instance must both be the pinned one.
+    const instanceId = await singleActiveInstanceId(db, orgId);
+    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID || link.instance_id !== instanceId) throw new Error("An invoice can only be posted on the expected NewQuip Cin7 instance; the active instance or the linked Sale's instance is not it. Nothing was sent.");
     const r = await postClaimToCin7(db, buildCin7Port(db, orgId, link.instance_id), gates, email ?? "unknown", {
       orgId, projectId, claimId, confirmation, ...(physical && physical.lines.length ? { physicalLines: physical.lines, earlyReason: physical.earlyReason, deliveryId: physical.deliveryId } : {}),
     });

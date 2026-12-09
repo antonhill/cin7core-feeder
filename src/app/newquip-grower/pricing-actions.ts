@@ -13,7 +13,7 @@ import { loadQuote } from "@/lib/newquip-quotes/quote-store";
 import { evaluationContext } from "@/lib/newquip-quotes/context";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
 import { reconfirmNote } from "@/newquip/quote/reconfirm-note";
-import { auditActor, authoriseActor, errText as rawErrText, type Actor } from "./actor";
+import { auditActor, authoriseActor, errText as rawErrText, type Actor, assertQuoteAccessFor } from "./actor";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
 import { cin7IdentityLookups } from "@/lib/projects/latest-cost-adapter";
 import { validateSupplierIdentities } from "@/newquip/pricing/estimator/supplier-identity";
@@ -35,6 +35,7 @@ type ApplyResult = ApplyReport & { workspace?: WorkspaceBundle };
 async function run(quoteId: string, submission: PricingSubmission | null, reason: string, base: PricingSubmission | null): Promise<PricingActionResult<ApplyResult>> {
   if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || typeof reason !== "string") throw new TypeError("bad request");
   const a = await pricingActor();
+  await assertQuoteAccessFor(a, quoteId);
   const db = createServiceRoleClient();
   // A NEW or CHANGED supplier cost must name an active Cin7 supplier by id, with its currency from that supplier's Cin7 record (or a reasoned override where Cin7 holds none). Checked here, on the server, against Cin7;
   // an unchanged entry is not re-checked. A failed Cin7 read refuses (it never guesses).
@@ -54,7 +55,7 @@ async function run(quoteId: string, submission: PricingSubmission | null, reason
 
 export async function getEstimatorPricingAction(quoteId: string): Promise<PricingActionResult<WorkspaceBundle>> {
   try {
-    const a = await pricingActor();
+    const a = await pricingActor(); await assertQuoteAccessFor(a, quoteId);
     return { ok: true, data: await loadPricingWorkspace(createServiceRoleClient(), asPricingActor(a), quoteId) };
   } catch (e) { return { ok: false, error: errText(e) }; }
 }
@@ -84,7 +85,7 @@ export async function disableEstimatorPricingAction(quoteId: string, reason: str
 /** An INDEPENDENT review of supplier costs (not the person who entered them). Prices and the customer total do not change. */
 export async function verifyEstimatorCostsAction(quoteId: string, items: Array<{ sku: string; costHash: string }>, evidence: string): Promise<PricingActionResult<{ seq: number; verified: number }>> {
   try {
-    const a = await pricingActor();
+    const a = await pricingActor(); await assertQuoteAccessFor(a, quoteId);
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || !Array.isArray(items) || items.length > 300 || items.some((i) => !i || typeof i.sku !== "string" || typeof i.costHash !== "string") || typeof evidence !== "string") throw new TypeError("bad request");
     const db = createServiceRoleClient();
     const r = await verifyCosts(db, asPricingActor(a), quoteId, items.map((i) => ({ sku: i.sku, costHash: i.costHash })), evidence);
@@ -97,7 +98,7 @@ export async function verifyEstimatorCostsAction(quoteId: string, items: Array<{
 /** An INDEPENDENT attestation of forward-cover rates (not the person who entered them). Prices and the customer total do not change. */
 export async function attestEstimatorRatesAction(quoteId: string, items: Array<{ currency: string; rateHash: string }>, evidence: string): Promise<PricingActionResult<{ seq: number; attested: number }>> {
   try {
-    const a = await pricingActor();
+    const a = await pricingActor(); await assertQuoteAccessFor(a, quoteId);
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || !Array.isArray(items) || items.length > 20 || items.some((i) => !i || typeof i.currency !== "string" || typeof i.rateHash !== "string") || typeof evidence !== "string") throw new TypeError("bad request");
     const db = createServiceRoleClient();
     const r = await attestRates(db, asPricingActor(a), quoteId, items.map((i) => ({ currency: i.currency, rateHash: i.rateHash })), evidence);
@@ -110,7 +111,7 @@ export async function attestEstimatorRatesAction(quoteId: string, items: Array<{
 /** Pricing evidence for SKU-less manual items (M75, LED lighting, penning, any manual item). The server binds each note to the item's current price; no price changes. */
 export async function recordManualPriceEvidenceAction(quoteId: string, items: Array<{ itemKey: string; note: string; reference?: string }>): Promise<PricingActionResult<{ seq: number; recorded: number }>> {
   try {
-    const a = await pricingActor();
+    const a = await pricingActor(); await assertQuoteAccessFor(a, quoteId);
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || !Array.isArray(items) || items.length > 100 || items.some((i) => !i || typeof i.itemKey !== "string" || typeof i.note !== "string" || (i.reference !== undefined && typeof i.reference !== "string"))) throw new TypeError("bad request");
     const db = createServiceRoleClient();
     const r = await recordManualEvidence(db, asPricingActor(a), quoteId, items.map((i) => ({ itemKey: i.itemKey, note: i.note, ...(i.reference !== undefined ? { reference: i.reference } : {}) })));
@@ -127,7 +128,7 @@ export async function recordManualPriceEvidenceAction(quoteId: string, items: Ar
 export async function priceFromCin7Action(quoteId: string): Promise<PricingActionResult<{ status: string; message: string; added: number; stillUnpriced: number; workspace?: WorkspaceBundle }>> {
   try {
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64) throw new TypeError("bad request");
-    const a = await pricingActor();
+    const a = await pricingActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("estimator") || !a.canSeeCost) return { ok: false, error: "Only an Estimator who can see costs can price from Cin7." };
     const db = createServiceRoleClient();
     const o = await runAutoPricingTopUp(db, { orgId: a.orgId, userId: a.userId, roles: a.roles, demo: false, canSeeCost: a.canSeeCost }, quoteId);

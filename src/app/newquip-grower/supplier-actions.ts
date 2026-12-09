@@ -7,8 +7,9 @@ import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
 import { formatCost7 } from "@/newquip/pricing/estimator";
 import { costToE7 } from "@/newquip/pricing/estimator/supplier-identity";
 import { listCin7Suppliers, readProductSuppliers } from "@/lib/projects/latest-cost-adapter";
+import { canAccessQuote } from "@/lib/newquip-quotes/quote-access";
 import { loadQuote } from "@/lib/newquip-quotes/quote-store";
-import { authoriseActor, errText } from "./actor";
+import { authoriseActor, errText, assertQuoteAccessFor } from "./actor";
 
 export interface SupplierActionResult<T> { ok: boolean; error?: string; data?: T }
 /** One supplier Cin7 already lists for the product (the likely choices). `cost` is Cin7's latest price as exact decimal text; `lastSupplied` is Cin7's date or null when Cin7 holds none. */
@@ -50,7 +51,8 @@ export async function getSkuCostContextAction(quoteId: string, sku: string): Pro
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || typeof sku !== "string" || !/^[A-Za-z0-9._\-/ ]{1,64}$/.test(sku)) throw new TypeError("bad request");
     const a = await costActor();
     const db = createServiceRoleClient();
-    if (!(await loadQuote(db, a.orgId, quoteId))) throw new Refusal("That quotation could not be found.");
+    const own = await loadQuote(db, a.orgId, quoteId); // Rep isolation: a quotation the person may not see is "not found", exactly like one that does not exist
+    if (!own || !canAccessQuote(a, own)) throw new Refusal("That quotation could not be found.");
     const [read, directory] = await Promise.all([readProductSuppliers(db, a.orgId, NEWQUIP_POC_CIN7_INSTANCE_ID, sku), listCin7Suppliers(db, a.orgId, NEWQUIP_POC_CIN7_INSTANCE_ID)]); // the supplier catalogue is essential: if it cannot be read the whole call fails (no currency is ever guessed)
     const byId = new Map(directory.map((s) => [s.id, s]));
     const suppliers: SkuSupplierRecord[] = read.suppliers.map((r) => {
@@ -66,7 +68,8 @@ export async function searchCin7SuppliersAction(quoteId: string, query: string):
   try {
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || typeof query !== "string" || query.length > 80) throw new TypeError("bad request");
     const a = await costActor();
-    if (!(await loadQuote(createServiceRoleClient(), a.orgId, quoteId))) throw new Refusal("That quotation could not be found.");
+    const own = await loadQuote(createServiceRoleClient(), a.orgId, quoteId);
+    if (!own || !canAccessQuote(a, own)) throw new Refusal("That quotation could not be found.");
     const q = query.trim().toLowerCase();
     if (q.length < 2) return { ok: true, data: { hits: [], total: 0, truncated: false } };
     const all = await listCin7Suppliers(createServiceRoleClient(), a.orgId, NEWQUIP_POC_CIN7_INSTANCE_ID);

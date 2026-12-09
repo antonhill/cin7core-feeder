@@ -155,6 +155,8 @@ export default function QuotesPage() {
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<EditorLine[]>([]);
   const [editorError, setEditorError] = useState<string | null>(null);
+  // Production Cin7 write for NewQuip: the single-use code a DIFFERENT Manager gave for this exact quotation (shown only when the server asks for one).
+  const [prodConfirmation, setProdConfirmation] = useState("");
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
   const [isLoadingQuote, startQuoteTransition] = useTransition();
@@ -482,7 +484,7 @@ export default function QuotesPage() {
         return;
       }
       setQuoteId(saved.data.quoteId);
-      const res = await submitQuoteAction(saved.data.quoteId);
+      const res = await submitQuoteAction(saved.data.quoteId, prodConfirmation.trim() || undefined);
       loadList();
       if (!res.ok || !res.data) {
         setEditorError(res.error ?? "Submit to Cin7 failed.");
@@ -503,7 +505,7 @@ export default function QuotesPage() {
     setEditorError(null);
     setSaveMsg(null);
     startSubmitTransition(async () => {
-      const res = await submitQuoteAction(quoteId);
+      const res = await submitQuoteAction(quoteId, prodConfirmation.trim() || undefined);
       loadList();
       if (!res.ok || !res.data) {
         setEditorError(res.error ?? "Could not check Cin7.");
@@ -805,6 +807,13 @@ export default function QuotesPage() {
           </Panel>
 
           {editorError && <Alert tone="danger">{editorError}</Alert>}
+          {editorError && /confirmation/i.test(editorError) && (
+            <div className="mt-2 text-sm">
+              <label className="block font-medium text-slate-900" htmlFor="prod-confirmation">Manager confirmation code</label>
+              <input id="prod-confirmation" className="mt-1 w-full max-w-md rounded border border-slate-300 p-2 font-mono" value={prodConfirmation} onChange={(e) => setProdConfirmation(e.target.value)} autoComplete="off" spellCheck={false} />
+              <p className="mt-1 text-slate-600">A different Manager creates this under Settings, Production write confirmations. It is single use and works for 10 minutes, for the quotation as it is now.</p>
+            </div>
+          )}
           {saveMsg && <Alert tone="success">{saveMsg}</Alert>}
 
           {(status === "failed" || status === "submitting") && (

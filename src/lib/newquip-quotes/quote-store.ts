@@ -1,4 +1,5 @@
 import { keepServerOwnedTemplateRevision, stampNewQuotationRevision } from "./template-revision";
+import { canAccessQuote, QUOTE_NOT_FOUND, type QuoteAccessActor } from "./quote-access";
 import { approvedInPocMode, excludeUnverifiedScope, isPocQuote, keepServerOwnedPocFlag, pocPresentationEnabled } from "./poc-presentation";
 import "server-only";
 // NewQuip quotes — persistence orchestration. LOCAL ONLY: this module imports nothing from src/cin7 and never calls fetch
@@ -470,4 +471,11 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
     }
   }
   return await linkProject(projectId, created);
+}
+
+/** Rep isolation gate for a quotation by id: loads it inside the actor's organisation and refuses (as "not found") unless the actor may see it. Returns the record. */
+export async function assertQuoteAccess(db: Db, actor: QuoteAccessActor, quoteId: string): Promise<QuoteRecord> {
+  const q = await loadQuote(db, actor.orgId, quoteId);
+  if (!q || !canAccessQuote(actor, q)) throw new Error(QUOTE_NOT_FOUND);
+  return q;
 }

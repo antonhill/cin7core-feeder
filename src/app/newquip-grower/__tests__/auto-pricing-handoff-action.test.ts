@@ -27,6 +27,7 @@ import { sendGrowerQuoteUnpricedToEstimatorAction } from "../actions";
 const outcome = (o: Partial<{ status: string; added: number; pending: string[]; pendingCount: number }> = {}) => ({ status: "applied", added: 0, pending: [], pendingCount: 0, internal: [], ...o });
 beforeEach(() => {
   db = new FakeDb(); seedGoldenCatalogue(db as never, "org-nq"); order.length = 0;
+  db.rows("newquip_quotes").push({ id: "q1", org_id: "org-nq", state: "REP_DRAFT", created_by_email: "rep@a" } as never);
   vi.mocked(runAutoPricing).mockReset().mockImplementation(async () => { order.push("auto"); return outcome({ added: 2 }) as never; });
   vi.mocked(sendToEstimatorUnpriced).mockReset().mockImplementation(async () => { order.push("send"); });
 });

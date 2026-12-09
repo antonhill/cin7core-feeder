@@ -35,7 +35,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "feature/newquip-rc2-integration": false
+      "feature/newquip-rc2-integration": false,
+      "feature/newquip-hardening": false
     }
   }
 }
