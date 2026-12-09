@@ -1,9 +1,9 @@
--- LOCAL rehearsal database only, after 0146 is applied (run claim-approval-race.sh first: it creates org "race-test"). Never run against a hosted database.
-\set ON_ERROR_STOP 1
+-- Transactional test for migration 0146 (single-use Production write confirmations). BEGIN/ROLLBACK: leaves no rows.
+begin;
 do $$
 declare o uuid; c uuid; n int;
 begin
-  select id into o from organizations where name = 'race-test';
+  insert into organizations (name) values ('write-confirmation-test') returning id into o;
   insert into newquip_write_confirmations (org_id, instance_id, action, payload_hash, confirmed_by_email, reason, expires_at)
     values (o, gen_random_uuid(), 'quote.submit', repeat('a', 64), 'mgr@x.test', 'Approved by the owner for the pilot', clock_timestamp() + interval '10 minutes') returning id into c;
   -- a reason that is too short, a bad hash and a 31-minute lifetime are refused
@@ -21,4 +21,7 @@ begin
   begin update newquip_write_confirmations set consumed_by_email = 'other@x.test' where id = c; raise exception 'consumed row changed'; exception when raise_exception then if sqlerrm like 'consumed row changed' then raise; end if; end;
   raise notice 'write confirmations: all checks passed';
 end $$;
-select 'anon/authenticated grants: ' || count(*) from information_schema.role_table_grants where table_name = 'newquip_write_confirmations' and grantee in ('anon', 'authenticated');
+do $$ declare n int; begin
+  select count(*) into n from information_schema.role_table_grants where table_name = 'newquip_write_confirmations' and grantee in ('anon', 'authenticated'); if n <> 0 then raise exception 'client roles hold % grants on the confirmations table', n; end if;
+end $$;
+rollback;

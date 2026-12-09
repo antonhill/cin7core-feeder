@@ -17,19 +17,32 @@ export async function storePdfCopy(db: Db, orgId: string, documentId: string, by
   return missingTable(m) ? "unavailable" : "failed";
 }
 
-/** Copies every issued document that has no copy yet, verifying each file against the SHA-256 recorded at issue. OWNER-APPROVED OPERATION ONLY. Returns counts; a mismatching file is skipped and reported. */
-export async function backfillDocumentPdfCopies(db: Db, orgId: string, download: (path: string) => Promise<Uint8Array>): Promise<{ copied: number; already: number; mismatched: string[]; failed: string[] }> {
+/** Copies issued documents that have no copy yet, verifying each file against the SHA-256 recorded at issue. OWNER-APPROVED OPERATION ONLY (scripts/newquip-pdf-backfill.ts).
+ *  - `onlyLinked` (default true): only documents that an emailed response link points at, because those are the only documents the portal can ever serve. Superseded or test-only documents nobody was sent are left alone.
+ *  - `dryRun`: reads and verifies every file but writes NOTHING; `copied` then counts the copies that WOULD be written. */
+export async function backfillDocumentPdfCopies(
+  db: Db, orgId: string, download: (path: string) => Promise<Uint8Array>, opts: { dryRun?: boolean; onlyLinked?: boolean } = {},
+): Promise<{ copied: number; already: number; mismatched: string[]; failed: string[]; skippedUnlinked: number; dryRun: boolean }> {
+  const dryRun = opts.dryRun === true; const onlyLinked = opts.onlyLinked !== false;
   const docs = await db.from("newquip_quote_documents").select("id, storage_path, content_hash").eq("org_id", orgId);
   if (docs.error) throw new Error(`backfill: ${docs.error.message}`);
   const have = await db.from(TABLE).select("document_id").eq("org_id", orgId);
   if (have.error) throw new Error(`backfill: ${have.error.message}`);
   const done = new Set(((have.data ?? []) as Array<{ document_id: string }>).map((x) => x.document_id));
-  const out = { copied: 0, already: 0, mismatched: [] as string[], failed: [] as string[] };
+  let linked: Set<string> | null = null;
+  if (onlyLinked) {
+    const l = await db.from("newquip_response_links").select("document_id").eq("org_id", orgId);
+    if (l.error) throw new Error(`backfill: ${l.error.message}`);
+    linked = new Set(((l.data ?? []) as Array<{ document_id: string }>).map((x) => x.document_id));
+  }
+  const out = { copied: 0, already: 0, mismatched: [] as string[], failed: [] as string[], skippedUnlinked: 0, dryRun };
   for (const d of (docs.data ?? []) as Array<{ id: string; storage_path: string; content_hash: string }>) {
     if (done.has(d.id)) { out.already += 1; continue; }
+    if (linked && !linked.has(d.id)) { out.skippedUnlinked += 1; continue; }
     try {
       const bytes = await download(d.storage_path);
       if (createHash("sha256").update(bytes).digest("hex") !== d.content_hash) { out.mismatched.push(d.id); continue; }
+      if (dryRun) { out.copied += 1; continue; }
       const s = await storePdfCopy(db, orgId, d.id, bytes);
       if (s === "stored" || s === "exists") out.copied += s === "stored" ? 1 : 0; else out.failed.push(d.id);
     } catch { out.failed.push(d.id); }

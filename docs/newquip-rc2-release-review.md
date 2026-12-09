@@ -151,8 +151,9 @@ Nothing in this section is applied, deployed or enabled anywhere. Every new data
 | 0145 | `origin_env` on the notification and send outboxes; write-once; `approval_enqueue` stores it. | 0110 (0117 for sends) | Nullable. Existing rows stay untagged. The application works before and after it. |
 | 0146 | Single-use Manager confirmations for Production Cin7 writes. | organisations | Service role only. |
 | 0147 | Three token-verified functions for the public portal. The recording function re-checks the quotation state, revision, baseline, current document, validity, existing acceptances and contact details itself, and builds recipients (staff on the quotation), notification kind, audit entry and tag in SQL. | 0117, 0110, 0145 | The portal uses them only with `NEWQUIP_PORTAL_DB_MODE=rpc`. |
+| 0148 | A write-once database copy of each issued PDF and `portal_link_pdf` (secret-verified, bound to the link's own current document), so the rpc portal needs no Storage credential. | 0147, 0141 | `service_role` may insert and select only. Older documents need the owner-approved backfill. |
 
-All four apply on a database without 0135 to 0141 and still apply when 0135 to 0141 follow (checked locally in both orders). They are written for 0141's rules: no `anon` or `authenticated` table grants; each function lists its grants.
+All five apply on a database without 0135 to 0141 and still apply when 0135 to 0141 follow (checked locally in both orders). They are written for 0141's rules: no `anon` or `authenticated` table grants; each function lists its grants.
 
 **Switches (all default OFF or unchanged; none is set anywhere)**
 
@@ -171,7 +172,7 @@ select channel, status, count(*) from approval_notifications where origin_env is
 select status, count(*) from newquip_quote_sends where origin_env is null group by 1 order by 1;
 ```
 
-**Deploy order when approved.** (1) Application code, which works without the migrations. (2) 0144 and 0145, then check that new notifications carry a tag. (3) 0146 with the control still OFF. (4) 0147, then separately switch the portal with `NEWQUIP_PORTAL_DB_MODE=rpc` on a preview first. Stored PDFs are read from Storage, so the portal project still holds a storage-capable credential until the issued PDF is made available some other way.
+**Deploy order when approved.** See `docs/newquip-rc3-migration-rehearsal.md` (production-shaped rehearsal, rollback script, order rule) and `docs/newquip-rc3-pdf-backfill-plan.md`. In short: migrations 0144 to 0148 in numeric order on top of production's current state (0141 already applied; 0134 to 0140 still pending), then the application, then nothing else: every switch stays as it is. `NEWQUIP_PORTAL_DB_MODE=rpc` is a separate later decision after the PDF backfill and a preview test.
 
 ### 6.1 Completion of the release blockers (same branch)
 
@@ -185,7 +186,7 @@ select status, count(*) from newquip_quote_sends where origin_env is null group 
 | Independent approval restriction | See 6.3. | Owner confirmation. |
 | Untagged queued emails | Left exactly as they are: nothing marks, releases, suppresses or re-queues them. An unrestricted Production does not send them; Preview and UAT now also leave other environments' rows untouched. | Owner decides later. |
 
-**Order matters.** Apply migrations in numeric order. 0141 revokes `anon` EXECUTE on every function present when it runs, so applying 0141 after 0147 or 0148 would silently disable the portal functions (they fail closed).
+**Order matters.** 0141 revokes `anon` EXECUTE on every function present when it runs, so applying 0141 after 0147 or 0148 would silently disable the portal functions (they fail closed). Production already has 0141 and lacks 0134 to 0140; that exact shape was rehearsed (`docs/newquip-rc3-migration-rehearsal.md`).
 
 ### 6.2 `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED` (inspected, not changed)
 
@@ -203,3 +204,17 @@ So the setting exists but its value cannot be read by anyone, including the owne
 Scope, from the code: the verification rule (nobody who created, handed off, sent, issued a link for or recorded an acceptance may verify it) is in the NewQuip quotation module, which no other customer uses. The "preparer cannot approve" rule on the direct (non-engine) paths applies to NewQuip quotations and variations (NewQuip-only actions) and, after this change, to claims only for NewQuip organisations; every other organisation keeps its previous behaviour. The direct paths run only when the approvals engine is off or its migration is missing; with the engine on, the engine's own rules apply as before, including its audited override.
 
 One-person organisations: with the engine on, a single person can still approve with the engine's audited override. With the engine off, the direct path has no override, so a one-person NewQuip organisation cannot approve its own claim, variation or quotation. A one-person organisation can never verify its own customer acceptance (no override exists). That is deliberate for a commercial control, but it is **your decision to confirm**: the alternative is an audited override for verification, reason recorded, Manager only.
+
+### 6.4 RC-3 integration gate (what was verified, and exact limitations)
+
+Added in this gate: the review's should-fix items on 0147/0148 and the dashboard approvals count; the SQL tests for 0145, 0146 and 0147/0148 are now transactional CI tests (order-independent, proven by five orderings and a before/after schema fingerprint); a production-shaped migration rehearsal with a tested rollback script (`docs/newquip-rc3-migration-rehearsal.md`); a dry-run-first, count-guarded PDF backfill script and plan (`docs/newquip-rc3-pdf-backfill-plan.md`); claim separation scoped to NewQuip organisations; a test of the one-person-organisation consequences.
+
+Controls confirmed OFF (nothing was changed): the Production Cin7 write switch and allowlist are unset (code default: every NewQuip write refused in an unrestricted Production, tests `production-write-control` and `write-confirmation`); `NEWQUIP_PRODUCTION_EMAIL_ENABLED` is unset, so Production sends no application email; `NEWQUIP_PORTAL_DB_MODE` is unset in the portal project, so the portal uses the existing service path and no migration or function is in use; `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED` exists as a write-only value and stays UNKNOWN (section 6.2). The queued-email rows that pre-date 0145 are not touched by any code or migration (the rehearsal carried one through rollback and roll-forward unchanged).
+
+**Exact limitations that remain.**
+* Rep isolation is quotation-scoped. Projects, claims and variations are not Rep-scoped, there is no reassignment feature, and quotations with no recorded creator are visible to Managers only.
+* The Manager confirmation screen covers Toolbox quotation submits only. Sale creation and invoice posting for Projects are protected by the gateway guard but have no confirmation flow, and do not run in Production.
+* rpc portal mode removes the Storage credential only after the PDF backfill; until then rpc mode shows "PDF unavailable" for older documents. The key stays in the portal project until a separate approval.
+* `claim-approval-race.sh` and the two-session race it proves are not in CI.
+* The one-person-organisation consequence (sections 6.3) needs the owner's confirmation.
+* Migrations 0134 to 0140 (builder) are not part of this PR and are still pending in production; 0144 to 0148 were rehearsed on top of them.

@@ -1,7 +1,6 @@
--- LOCAL rehearsal database only, after 0145 and 0147 are applied. Builds two throwaway organisations with a quotation, issued document and emailed link each, then proves what the three
+-- Transactional test for migrations 0145, 0147 and 0148 (BEGIN/ROLLBACK: leaves no rows, so it is order-independent). Builds two throwaway organisations with a quotation, issued document and emailed link each, then proves what the three
 -- portal functions allow and refuse, including calling them as the anon role. Never run against a hosted database.
-\set ON_ERROR_STOP 1
-delete from organizations where name in ('portal-test-a', 'portal-test-b');
+begin;
 -- fixture only: the state-machine guards would force a quotation through every approval step, which is not what is under test here
 alter table newquip_quotes disable trigger newquip_quotes_guard_trg;
 alter table newquip_quote_documents disable trigger newquip_quote_documents_guard_trg;
@@ -171,10 +170,15 @@ begin
 end $$;
 reset role;
 
-select 'responses for A: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'oa')::uuid;
-select 'responses for B: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'ob')::uuid;
-select 'notifications (IN_APP SENT / EMAIL PENDING tagged / disallowed kind skipped): ' || string_agg(channel || ':' || status || ':' || coalesce(origin_env, 'null'), ', ' order by channel) from approval_notifications where dedupe_key in ('dk-1', 'dk-2', 'dk-3');
-select 'activity rows: ' || count(*) from activity_log where action = 'newquip.customer_link_accepted' and org_id = (select v from portal_fx where k = 'oa')::uuid;
-select 'anon can execute: ' || string_agg(p.proname, ', ' order by p.proname) from pg_proc p where p.proname like 'portal\_%' and has_function_privilege('anon', p.oid, 'execute');
-select 'public can execute: ' || count(*) from pg_proc p where p.proname like 'portal\_%' and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0 and a.privilege_type = 'EXECUTE');
-select 'portal scoped access: all checks passed';
+do $$
+declare oa uuid := (select v from portal_fx where k = 'oa')::uuid; ob uuid := (select v from portal_fx where k = 'ob')::uuid; n int; fns text;
+begin
+  select count(*) into n from newquip_quote_responses where org_id = oa; if n <> 1 then raise exception 'responses for A: expected 1, got %', n; end if;
+  select count(*) into n from newquip_quote_responses where org_id = ob; if n <> 0 then raise exception 'responses for B: expected 0, got %', n; end if;
+  select count(*) into n from activity_log where action = 'newquip.customer_link_accepted' and org_id = oa; if n <> 1 then raise exception 'activity rows: expected 1, got %', n; end if;
+  select string_agg(p.proname, ',' order by p.proname) into fns from pg_proc p where p.proname like 'portal\_%' and has_function_privilege('anon', p.oid, 'execute');
+  if fns is distinct from 'portal_link_bundle,portal_link_pdf,portal_note_failed_attempt,portal_record_response' then raise exception 'anon can execute: %', fns; end if;
+  select count(*) into n from pg_proc p where p.proname like 'portal\_%' and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0 and a.privilege_type = 'EXECUTE'); if n <> 0 then raise exception 'PUBLIC can execute % portal functions', n; end if;
+  select count(*) into n from information_schema.role_table_grants where table_name = 'newquip_quote_document_pdfs' and ((grantee in ('anon', 'authenticated') and privilege_type <> 'REFERENCES') or (grantee = 'service_role' and privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE'))); if n <> 0 then raise exception 'PDF copy table has % forbidden grants (clients: none; service_role: insert/select only)', n; end if;
+end $$;
+rollback;

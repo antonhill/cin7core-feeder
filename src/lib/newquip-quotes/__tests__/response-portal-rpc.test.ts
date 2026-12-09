@@ -222,8 +222,19 @@ describe("document PDF copies (migration 0148)", () => {
     const db = new FakeDb(); db.deliveryApplied = true; db.portalApplied = true; const good = new Uint8Array([9, 9, 9]); const h = (await import("node:crypto")).createHash("sha256").update(good).digest("hex");
     db.rows("newquip_quote_documents").push({ id: "d1", org_id: ORG, storage_path: "p1", content_hash: h } as never, { id: "d2", org_id: ORG, storage_path: "p2", content_hash: h } as never, { id: "d3", org_id: ORG, storage_path: "p3", content_hash: "0".repeat(64) } as never);
     db.rows("newquip_quote_document_pdfs").push({ document_id: "d1", org_id: ORG } as never);
+    db.rows("newquip_response_links").push({ document_id: "d1", org_id: ORG } as never, { document_id: "d2", org_id: ORG } as never, { document_id: "d3", org_id: ORG } as never);
     const r = await backfillDocumentPdfCopies(db as never, ORG, async () => good);
-    expect(r).toEqual({ copied: 1, already: 1, mismatched: ["d3"], failed: [] });
+    expect(r).toEqual({ copied: 1, already: 1, mismatched: ["d3"], failed: [], skippedUnlinked: 0, dryRun: false });
+  });
+  it("a dry run verifies every file but writes nothing, and unlinked documents are left alone", async () => {
+    const db = new FakeDb(); db.deliveryApplied = true; db.portalApplied = true; const good = new Uint8Array([4, 2]); const h = (await import("node:crypto")).createHash("sha256").update(good).digest("hex");
+    db.rows("newquip_quote_documents").push({ id: "d1", org_id: ORG, storage_path: "p1", content_hash: h } as never, { id: "d2", org_id: ORG, storage_path: "p2", content_hash: h } as never, { id: "d9", org_id: ORG, storage_path: "p9", content_hash: "bad" } as never);
+    db.rows("newquip_response_links").push({ document_id: "d1", org_id: ORG } as never, { document_id: "d9", org_id: ORG } as never);
+    const dry = await backfillDocumentPdfCopies(db as never, ORG, async () => good, { dryRun: true });
+    expect(dry).toEqual({ copied: 1, already: 0, mismatched: ["d9"], failed: [], skippedUnlinked: 1, dryRun: true });
+    expect(db.rows("newquip_quote_document_pdfs")).toHaveLength(0);
+    const real = await backfillDocumentPdfCopies(db as never, ORG, async () => good);
+    expect(real.copied).toBe(1); expect(db.rows("newquip_quote_document_pdfs")).toHaveLength(1);
   });
 });
 
