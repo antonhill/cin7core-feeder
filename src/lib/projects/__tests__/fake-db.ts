@@ -243,6 +243,8 @@ export class FakeDb {
         used.push(c); filters.push((r) => r[c] === v); return q;
       },
       is: (c: string, v: null) => { filters.push((r) => (r[c] ?? null) === v); return q; },
+      /** Strictly greater (ISO timestamps compare as text). */
+      gt: (c: string, v: unknown) => { used.push(c); filters.push((r) => String(r[c] ?? "") > String(v)); return q; },
       in: (c: string, v: unknown[]) => { used.push(c); filters.push((r) => v.includes(r[c])); return q; },
       order: (col: string, o?: { ascending?: boolean }) => { used.push(col); orders.push({ col, asc: o?.ascending !== false }); return q; },
       // Supports the `col.ilike.*text*` terms PostgREST's or() takes (a row matches if ANY term matches); `\\` escapes a literal % _ or backslash.

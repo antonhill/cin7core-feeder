@@ -8,6 +8,8 @@ import { SETTLING_MESSAGE, hasSettled } from "@/lib/projects/posting-staleness";
 import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/toolbox-quote-write";
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
+import { guardProductionCin7Write } from "@/lib/projects/production-write-guard";
+import { enterWritePermit } from "@/lib/projects/production-write-permit";
 import { fetchCustomerDefaults, type Cin7CustomerDefaults } from "@/cin7/customers";
 import { fetchProductTierPrices } from "@/cin7/products";
 import {
@@ -561,10 +563,10 @@ function sentContent(q: Record<string, unknown>, lines: ReadonlyArray<Record<str
  * blindly retried — the next attempt reconciles by ExternalID first. The customer's tax rule is
  * taken LIVE from Cin7 at submit. Charge lines (e.g. Freight) are sent as Cin7 AdditionalCharges with the same tax rule.
  */
-export async function submitQuoteAction(quoteId: string): Promise<QuoteActionResult<SubmitQuoteResult>> {
+export async function submitQuoteAction(quoteId: string, productionConfirmationId?: string): Promise<QuoteActionResult<SubmitQuoteResult>> {
   if (!quoteId) return { ok: false, error: "Missing quote id." };
   try {
-    const { orgId } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
+    const { orgId, userId, email } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
     // NewQuip POC: creating Cin7 quotations from this Toolbox is controlled by its OWN switch (NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED, src/newquip/toolbox-quote-write.ts), independent of the
     // NewQuip Grower Cin7 write switch. Default OFF: refused on the server, by the organisation's immutable id, BEFORE anything is read or sent to Cin7; it does not depend on the UI.
     // Reading and saving drafts is unaffected, and every other organisation behaves exactly as before.
@@ -598,6 +600,13 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     const productLines = (lineRows ?? []).filter((l) => l.line_type !== "charge" && l.product_sku);
     const chargeLines = (lineRows ?? []).filter((l) => l.line_type === "charge");
     if (productLines.length === 0) return { ok: false, error: "Add at least one product line before submitting." };
+    if (newquip) {
+      // PRODUCTION control (default OFF): in an unrestricted Production the NewQuip company needs the separate switch, the exact allowlist entry, the matching Cin7 company, a single active
+      // instance and a single-use Manager confirmation of THIS write. It also stops the Cin7 gateway itself, so the Toolbox quote switch above can never open it on its own.
+      const pg = await guardProductionCin7Write(db, process.env, { orgId, instanceId: q.instance_id, action: "toolbox.quote.submit", payload: { quoteId, instanceId: q.instance_id, customer: q.customer_name, location: q.location, lines: lineRows }, confirmationId: productionConfirmationId ?? null, actor: { userId, email: email ?? "unknown" } });
+      if (!pg.ok) return { ok: false, error: pg.error };
+      if (pg.permit) enterWritePermit(pg.permit);
+    }
 
     const instanceId = q.instance_id;
     const creds = await loadCin7Credentials(db, orgId, instanceId);
