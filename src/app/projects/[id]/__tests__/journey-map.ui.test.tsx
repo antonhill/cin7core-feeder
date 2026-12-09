@@ -220,7 +220,7 @@ describe("JourneyMap - presentation and accessibility", () => {
 
   it("states there is no completion state in one footnote line", () => {
     renderJourney();
-    expect(screen.getByTestId("journey-footnote").textContent).toMatch(/no project completion or closure state/);
+    expect(screen.getByTestId("journey-footnote").textContent).toMatch(/no completion or closure state/);
   });
 });
 

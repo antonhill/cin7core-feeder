@@ -39,7 +39,7 @@ export function NewquipDashboard({ data, orgName, notice = null }: { data: Newqu
       <header>
         {orgName && <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">{orgName}</p>}
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Dashboard</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-700">Where your quotations, approvals, projects and claims stand right now. Select any card to open it.</p>
+        <p className="mt-1 max-w-2xl text-sm text-slate-700">Quotations, approvals, projects and claims at a glance.</p>
       </header>
 
       <nav aria-label="Quick links" className="flex flex-wrap gap-2">
