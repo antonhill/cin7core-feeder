@@ -40,6 +40,7 @@ begin
   select * into r3 from try_acquire_sync_lock(org, '00000000-0000-0000-0000-000000000011'::uuid, 900);
   if not r3.acquired then raise exception 'a different instance should get its own lock'; end if;
 
+  perform pg_sleep(0.01); -- "older than now" needs the clock to have moved; not guaranteed between two statements
   -- Expiry: ttl=0 makes the existing lock already stale → reclaimable, and
   -- reclaiming bumps locked_at to a new value.
   select * into r1 from try_acquire_sync_lock(org, inst, 0);

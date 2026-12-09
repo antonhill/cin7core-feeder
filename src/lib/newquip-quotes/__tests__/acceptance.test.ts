@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDb } from "@/lib/projects/__tests__/fake-db";
 import { seedGoldenCatalogue } from "@/newquip/grower/__tests__/golden-catalogue";
 import { POC_SIX_STAGE_SCHEDULE, NEWQUIP_STANDARD_SCHEDULE } from "@/newquip/quote/billing-schedule";
@@ -10,6 +10,7 @@ import { rolesFor } from "@/newquip/quote/roles";
 import { buildCustomerSnapshot, withChosenContact } from "../customer-snapshot";
 import { appendSnapshot } from "../customer-store";
 import { issueQuotationDocument, saveProfile, type DocumentDeps } from "../document-store";
+import { approveForTest } from "./approve-for-test";
 import { renderCustomerPdf } from "../customer-pdf";
 import { sendQuotationToCustomer } from "../send-store";
 import { commercialStatus, listResponses, recordCustomerResponse, requireAcceptance, type ResponseInput } from "../acceptance";
@@ -17,8 +18,11 @@ import { listDocuments } from "../document-store";
 import { listSends } from "../send-store";
 
 const ORG = "org-newquip"; const rep = rolesFor("member"); const mgr = rolesFor("admin"); const ctx = { priceSource: testPriceSource(), withholdCost: true };
-const PROFILE = { brandName: "TestBrand", legalName: "Test Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
+const PROFILE = { brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
 const TODAY = "2026-10-29";
+// The clock stays inside the issued documents' validity; only Date is faked.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${TODAY}T08:00:00Z`) }); });
+afterEach(() => { vi.useRealTimers(); });
 const PREVIEW = { VERCEL_ENV: "preview" };
 
 async function world(opts: { gated: boolean }) {
@@ -37,6 +41,7 @@ async function world(opts: { gated: boolean }) {
   await sendToEstimator(db as never, ORG, rep, "rep@nq", id, ctx, { confirmedAmountCents: total, confirmedBy: "Farmer Joe" });
   await estimatorSignOff(db as never, ORG, rep, "est@nq", id, ctx);
   await managerApprove(db as never, ORG, mgr, "manager@nq", id, ctx);
+  await approveForTest(db, ORG, id);
   return { db, deps, id, files, total };
 }
 const issue = (w: Awaited<ReturnType<typeof world>>) => issueQuotationDocument(w.db as never, ORG, w.id, { email: "mgr@nq" }, NEWQUIP_STANDARD_SCHEDULE, w.deps);

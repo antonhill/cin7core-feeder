@@ -60,7 +60,7 @@ export function InvoiceStatusSection({ view, postings, projectId, isManager }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-medium text-slate-900">Invoices in Cin7</p>
-          <p className="text-xs text-slate-600">&ldquo;Recorded&rdquo; is what Toolbox saw when the invoice was created or last reconciled. It is not live. Verify reads Cin7 once and compares; nothing is changed or saved.</p>
+          <p className="text-xs text-slate-600">&ldquo;Recorded&rdquo; is not live. Verify reads Cin7 once; nothing is changed.</p>
         </div>
         {isManager
           ? <Button size="sm" variant="secondary" className="min-h-11" onClick={verify} loading={acts.isPending("verify")} disabled={acts.anyPending} aria-describedby={acts.anyPending ? `${uid}-verify-reason` : undefined}>Verify invoice statuses</Button>
@@ -70,7 +70,7 @@ export function InvoiceStatusSection({ view, postings, projectId, isManager }: {
       <ActionFeedback state={acts.stateOf("verify")} />
       {rows.length > 0 && <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[34rem] text-left">
-          <thead><tr className="text-xs text-slate-600"><th scope="col" className="py-1 pr-3 font-medium">Claim</th><th scope="col" className="py-1 pr-3 font-medium">Invoice</th><th scope="col" className="py-1 pr-3 font-medium">Recorded in Toolbox</th><th scope="col" className="py-1 font-medium">Cin7 now</th></tr></thead>
+          <thead><tr className="text-xs text-slate-600"><th scope="col" className="py-1 pr-3 font-medium">Claim</th><th scope="col" className="py-1 pr-3 font-medium">Invoice</th><th scope="col" className="py-1 pr-3 font-medium">Recorded here</th><th scope="col" className="py-1 font-medium">Cin7 now</th></tr></thead>
           <tbody>
             {rows.map((p) => {
               const v = byPosting.get(p.id);

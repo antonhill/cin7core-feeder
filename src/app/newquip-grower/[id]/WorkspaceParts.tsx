@@ -67,7 +67,7 @@ export function EvidenceForm({ line, onRecord, onDone }: { line: CompleteLine; o
   async function save() { setBusy(true); setErr(null); try { const r = await onRecord(line.id, note.trim(), ref.trim()); if (!r.ok) setErr(r.errors?.[0] ?? "Could not record the evidence."); else onDone(); } catch { setErr("That did not complete. Nothing was recorded."); } finally { setBusy(false); } }
   return (
     <div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg bg-slate-50 p-3">
-      <div className="min-w-[16rem] flex-[2_1_16rem]"><Input label="What this price is based on" value={note} onChange={(e) => setNote(e.target.value)} helperText={`At least ${MIN_EVIDENCE_NOTE} characters (for example a supplier quote reference and date).`} /></div>
+      <div className="min-w-[16rem] flex-[2_1_16rem]"><Input label="What this price is based on" value={note} onChange={(e) => setNote(e.target.value)} helperText={`Min ${MIN_EVIDENCE_NOTE} characters, e.g. supplier quote reference and date.`} /></div>
       <div className="min-w-[8rem] flex-[1_1_8rem]"><Input label="Reference (optional)" value={ref} onChange={(e) => setRef(e.target.value)} /></div>
       <Button type="button" className="min-h-11" loading={busy} disabled={busy || !valid} onClick={save}>Save evidence</Button>
       {err && <p className="w-full text-sm text-amber-900" data-testid="evidence-error">{err}</p>}
@@ -82,7 +82,7 @@ export function EvidenceOpenRow({ n, line, canEdit, onRecord }: { n: number; lin
   const what = line.budgetBasis ? "Documented Budget basis, provisional (not a supplier cost). " : line.provisional ? "Manual quotation price, provisional. " : "";
   return (
     <OpenRow n={n} id={line.id} plain testId={`evidence-${line.id}`} dataState={ev.state} label={line.label} meta={`${line.quantity ?? "—"} × ${line.unit == null ? "—" : money(line.unit)}`} status="Evidence needed" action={open ? "Hide form" : "Record evidence"} active={false} canEdit={canEdit} onAct={() => setOpen((o) => !o)}
-      why={`${what}Pricing evidence: ${ev.text}. It is needed before sign-off and changes no price.`}>
+      why={`${what}Pricing evidence: ${ev.text}. Needed before sign-off.`}>
       {open && <EvidenceForm line={line} onRecord={onRecord} onDone={() => setOpen(false)} />}
     </OpenRow>
   );
@@ -109,7 +109,7 @@ export function CompleteGroup({ lines, charges, onEdit, canEdit, onRecordEvidenc
     <details className="group overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="complete-group">
       <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 px-4 py-2.5 sm:px-5"><h2 id="ws-complete" className="text-base font-bold text-emerald-800">Complete <span className="font-medium text-slate-700" data-testid="complete-count">· {lines.length} line{lines.length === 1 ? "" : "s"} · {charges.length} charge{charges.length === 1 ? "" : "s"}{provisionalCount > 0 && <strong className="text-amber-900" data-testid="complete-provisional"> · {provisionalCount} provisional</strong>}</span></h2><span className="text-xs font-semibold text-blue-800 underline group-open:hidden">Show</span><span className="hidden text-xs font-semibold text-blue-800 underline group-open:inline">Hide</span></summary>
       <div className="overflow-x-auto border-t border-slate-200"><table className="w-full min-w-[480px] text-sm">
-        <thead><tr className="text-left text-xs text-slate-700"><th className="px-4 py-2 font-semibold sm:px-5">LINE</th><th className="px-2 py-2 font-semibold">HOW IT WAS RESOLVED</th><th className="px-2 py-2 text-right font-semibold">QTY × UNIT</th><th className="px-4 py-2 text-right font-semibold sm:px-5">EX VAT</th></tr></thead>
+        <thead><tr className="text-left text-xs text-slate-700"><th scope="col" className="px-4 py-2 font-semibold sm:px-5">LINE</th><th scope="col" className="px-2 py-2 font-semibold">HOW IT WAS RESOLVED</th><th scope="col" className="px-2 py-2 text-right font-semibold">QTY × UNIT</th><th scope="col" className="px-4 py-2 text-right font-semibold sm:px-5">EX VAT</th></tr></thead>
         <tbody>
           {lines.map((c) => (
             <tr key={c.id} className="border-t border-slate-200" data-testid={`complete-${c.id}`}>
@@ -145,7 +145,7 @@ export function SummaryPanel({ s }: { s: Summary }) {
       {s.excluded.length > 0 && (
         <div className="rounded-lg border border-amber-600 bg-amber-50 p-2.5 text-[13px] text-amber-950" data-testid="excluded-lines">
           <p className="font-bold">Excluded from this total until costed</p>
-          <p className="mt-0.5">These lines were priced on the reference basis when the Rep handed the quotation over. With supplier pricing on they have no price until a supplier cost is entered, so they are not in the total above.</p>
+          <p className="mt-0.5">Priced at handover; not in the total above.</p>
           <ul className="mt-1.5 flex flex-col gap-1">{s.excluded.map((e) => <li key={e.id} className="flex items-baseline justify-between gap-3" data-testid={`excluded-${e.id}`}><span className="min-w-0">{e.label} <span className="text-amber-900">· {e.why}</span></span><span className="shrink-0 whitespace-nowrap tabular-nums">was {money(e.previous)}</span></li>)}</ul>
           <p className="mt-1.5 flex items-baseline justify-between gap-3 border-t border-amber-300 pt-1 font-semibold"><span className="min-w-0">Previously priced, now excluded</span><span className="shrink-0 whitespace-nowrap tabular-nums" data-testid="excluded-total">{money(s.excludedPreviousTotal)}</span></p>
         </div>
@@ -162,18 +162,14 @@ export function SummaryPanel({ s }: { s: Summary }) {
   );
 }
 
-/** Optional help: the whole workflow and the four readiness counts. Closed by default so it never lengthens the sidebar. */
-export function HowItWorks({ s, step, verified, required }: { s: Summary; step: 1 | 2 | 3 | 4 | 5; verified: number; required: number }): ReactNode {
-  const items: Array<[string, string]> = [["You", "price the open tasks. A changed amount goes back to the Rep."], ["Rep", "confirms the new amount with the customer."], ["A Manager", `verifies each supplier cost independently (${verified} of ${required} now). You cannot verify your own entries.`], ["You", "sign off. Locked until the amount is confirmed and costs are verified."], ["A Manager", "approves. No automatic waiver."]];
+/** The four readiness counts, closed by default so they never lengthen the sidebar. */
+export function ReadinessChecks({ s }: { s: Summary }): ReactNode {
   const check = (c: { done: number; of: number }) => `${c.done} of ${c.of}`;
   return (
-    <details className="rounded-xl border border-slate-200 bg-white px-4 py-1" data-testid="how-it-works">
-      <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">How this works</summary>
+    <details className="rounded-xl border border-slate-200 bg-white px-4 py-1" data-testid="readiness-checks">
+      <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Readiness checks</summary>
       <div className="pb-3 text-sm">
-        <ol className="flex flex-col gap-1.5">{items.map(([who, what], i) => <li key={i} aria-current={step === i + 1 ? "step" : undefined} className={step === i + 1 ? "rounded-md bg-sky-50 px-2 py-1 font-semibold" : "px-2 py-1"}><strong>{who}:</strong> <span className="font-normal text-slate-800">{what}</span></li>)}</ol>
-        <p className="mt-2 border-t border-slate-200 pt-2 text-xs text-slate-600">Where a price changes, the Rep reconfirms first, then a Manager verifies costs, then you sign off, then a Manager approves.</p>
-        <div className="mt-2 border-t border-slate-200 pt-2" data-testid="four-checks"><p className="text-xs font-bold tracking-widest text-slate-600">FOUR SEPARATE CHECKS</p>
-          <Row label="Mapping complete" value={check(s.checks.mapping)} /><Row label="Selling price complete" value={check(s.checks.price)} /><Row label="Supplier cost complete" value={check(s.checks.cost)} /><Row label="Independently verified" value={check(s.checks.verified)} /></div>
+        <div data-testid="four-checks"><Row label="Mapping complete" value={check(s.checks.mapping)} /><Row label="Selling price complete" value={check(s.checks.price)} /><Row label="Supplier cost complete" value={check(s.checks.cost)} /><Row label="Independently verified" value={check(s.checks.verified)} /></div>
         <p className="mt-2 text-xs text-slate-600" data-testid="margin-note">{s.marginNote}</p>
       </div>
     </details>
@@ -185,7 +181,7 @@ export function RepItems({ items }: { items: Array<{ id: string; label: string; 
   return (
     <section aria-labelledby="ws-rep" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 sm:px-5" data-testid="rep-items">
       <h2 id="ws-rep" className="text-base font-bold text-slate-900">Waiting for the Rep <span className="font-medium text-slate-700">· {items.length}</span></h2>
-      <ul className="mt-1 text-sm text-slate-800">{items.map((i) => <li key={i.id} data-testid={`rep-item-${i.id}`}><strong>{i.label}</strong>: {i.why}. These belong to the Rep, so there is no button here.</li>)}</ul>
+      <ul className="mt-1 text-sm text-slate-800">{items.map((i) => <li key={i.id} data-testid={`rep-item-${i.id}`}><strong>{i.label}</strong>: {i.why}</li>)}</ul>
     </section>
   );
 }

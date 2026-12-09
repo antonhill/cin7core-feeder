@@ -2,6 +2,8 @@
 //   record - record the customer's response with its responding contact AND evidence files (one request, so an acceptance is never recorded without its evidence);
 //   attach - add evidence files to an existing response.
 // Authenticated, organisation-checked, Rep / Manager only; file type is verified from the CONTENT, size-limited, hashed and stored privately. Nothing reaches Cin7.
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
+import { sastDate } from "@/lib/newquip-portal/validity";
 import { authoriseActor, auditActor, ownerEmailOf } from "@/app/newquip-grower/actor";
 import { createServiceRoleClient } from "@/supabase/server";
 import { defaultDeps } from "@/lib/newquip-quotes/document-store";
@@ -32,6 +34,7 @@ export async function POST(req: Request): Promise<Response> {
       files.push({ name: v.name, bytes: new Uint8Array(await v.arrayBuffer()) });
     }
     const db = createServiceRoleClient();
+    await assertQuoteAccess(db, a, quoteId);
     const who = { email: a.email, ownerEmail: ownerEmailOf(a) };
     const storage = defaultDeps(db).storage;
     if (str("intent") === "attach") {
@@ -43,7 +46,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!contact) throw new Error("Choose who responded.");
     const r = await recordStaffResponse(db, storage, a.orgId, quoteId, who, {
       documentId: str("documentId"), response: str("response") as never, contact, respondedOn: str("respondedOn"), evidenceRef: str("evidenceRef"), note: str("note"),
-    }, files, new Date().toISOString().slice(0, 10));
+    }, files, sastDate());
     if (r.created) {
       await auditActor(db, a, { action: `newquip.customer_${r.response.response.toLowerCase()}`, summary: `Recorded the customer's response: ${r.response.response} (no project or Cin7 Sale is created by this step)`,
         detail: { quoteId, responseId: r.response.id, documentId: r.response.document_id, contactSource: r.response.contact_source ?? null, exceptionReason: r.response.exception_reason ?? null, evidence: r.evidence.map((e) => ({ id: e.id, sha256: e.sha256, bytes: e.byte_size })) } });

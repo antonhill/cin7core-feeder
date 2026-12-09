@@ -2,6 +2,7 @@ import "server-only";
 // Projects POC — persistence orchestration. LOCAL ONLY: this module never imports anything from
 // src/cin7 and never calls fetch; a structural test pins that. Every query is scoped by org_id, and
 // a project belonging to another org is indistinguishable from "not found".
+import { assertNotOwnApproval } from "@/lib/approvals/own-approval";
 import { createHash } from "node:crypto";
 import type { createServiceRoleClient } from "@/supabase/server";
 import {
@@ -139,11 +140,26 @@ export async function createProjectFromBaseline(
     .single();
   if (error || !project) fail(`create project: ${error?.message ?? "no row"}`);
   const projectId = (project as { id: string }).id;
+  await completeDraftProject(db, orgId, projectId, baseline);
+  return projectId;
+}
 
+/**
+ * Writes whatever a DRAFT project still lacks (stages, allocations) and activates it. Each is one insert, so it is all there or not at all; rows
+ * that exist but differ from the baseline are refused, never patched.
+ */
+export async function completeDraftProject(db: Db, orgId: string, projectId: string, baseline: ApprovedCommercialBaseline): Promise<void> {
+  const refuse = () => fail("An earlier attempt left this draft project in a state that does not match the approved baseline; it was not linked. Ask an administrator to check it.");
+  if (!baseline?.suggestedStages?.length || !baseline.lines) refuse();
   const stageRows = baseline.suggestedStages.map((s, i) => ({
     org_id: orgId, project_id: projectId, sort_order: i + 1, name: s.name, description: s.description, value_cents: s.valueCents,
   }));
-  const stages = must(await db.from("project_stages").insert(stageRows).select("id, name"), "create stages") as { id: string; name: string }[];
+  let stages = must(await db.from("project_stages").select("id, name, sort_order, value_cents").eq("org_id", orgId).eq("project_id", projectId), "load stages") as { id: string; name: string; sort_order: number; value_cents: number }[];
+  if (stages.length === 0) {
+    stages = must(await db.from("project_stages").insert(stageRows).select("id, name, sort_order, value_cents"), "create stages") as typeof stages;
+  } else if (stages.length !== stageRows.length || !stageRows.every((e) => stages.some((s) => s.sort_order === e.sort_order && s.name === e.name && Number(s.value_cents) === e.value_cents))) {
+    refuse();
+  }
   const stageIdByName = new Map(stages.map((s) => [s.name, s.id]));
 
   const allocRows = baseline.lines
@@ -153,12 +169,16 @@ export async function createProjectFromBaseline(
       baseline_line_ref: l.lineRef, sku: l.sku, description: l.description, quantity: l.quantity,
       sales_value_cents: l.salesValueCents, estimated_cost_cents: l.estimatedCostCents, allocation_bps: 10_000,
     }));
-  if (allocRows.length > 0) must(await db.from("project_stage_allocations").insert(allocRows).select("id"), "create allocations");
+  const have = must(await db.from("project_stage_allocations").select("id").eq("org_id", orgId).eq("project_id", projectId), "load allocations") as unknown[];
+  if (have.length === 0) {
+    if (allocRows.length > 0) must(await db.from("project_stage_allocations").insert(allocRows).select("id"), "create allocations");
+  } else if (have.length !== allocRows.length) {
+    refuse();
+  }
 
   // DB trigger re-verifies the balance on activation.
   const act = await db.from("projects").update({ status: "ACTIVE" }).eq("org_id", orgId).eq("id", projectId);
   if (act.error) fail(`activate project: ${act.error.message}`);
-  return projectId;
 }
 
 // ── progress ────────────────────────────────────────────────────────────────
@@ -370,11 +390,12 @@ async function claimLineRequests(db: Db, orgId: string, claimId: string): Promis
  * drafted snapshot hash exactly — a stale draft (progress or prior claims moved) must be re-drafted.
  * Approval freezes the snapshot; it does NOT create anything in Cin7.
  */
-export async function approveClaim(db: Db, orgId: string, approverEmail: string, projectId: string, claimId: string): Promise<void> {
-  const c = await db.from("project_claims").select("id, status, snapshot_hash, baseline_hash").eq("org_id", orgId).eq("project_id", projectId).eq("id", claimId).maybeSingle();
+export async function approveClaim(db: Db, orgId: string, approverEmail: string, projectId: string, claimId: string, opts: { enforceSeparation?: boolean } = {}): Promise<void> {
+  const c = await db.from("project_claims").select("id, status, snapshot_hash, baseline_hash, author_email").eq("org_id", orgId).eq("project_id", projectId).eq("id", claimId).maybeSingle();
   if (c.error) fail(c.error.message);
-  const claim = c.data as { status: string; snapshot_hash: string; baseline_hash: string } | null;
+  const claim = c.data as { status: string; snapshot_hash: string; baseline_hash: string; author_email: string | null } | null;
   if (!claim) fail("Claim not found.");
+  if (opts.enforceSeparation) assertNotOwnApproval(approverEmail, [claim.author_email], "this claim"); // the direct path only: the approvals engine has decided already, including any audited override
   if (claim.status !== "READY_FOR_APPROVAL") fail("Only a claim that is READY_FOR_APPROVAL can be approved.");
   const req = await claimLineRequests(db, orgId, claimId);
   let fresh: ClaimPreview;

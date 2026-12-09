@@ -31,6 +31,8 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // Loaded by Node at runtime, not bundled: the patched unzipper under exceljs optionally requires an AWS SDK that is not installed.
+  serverExternalPackages: ["exceljs"],
   // Identifies the build in the UI (see BuildStamp) so a user can tell which deployment/commit they are actually on. Vercel sets these at build time.
   env: {
     NEXT_PUBLIC_BUILD_SHA: (process.env.VERCEL_GIT_COMMIT_SHA ?? "local").slice(0, 7),

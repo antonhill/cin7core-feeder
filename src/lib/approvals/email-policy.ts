@@ -24,6 +24,27 @@ export type EmailDecision = { action: "SEND"; subject: string; text: string } | 
 // The dedicated UAT deployment (CIN7_CREDENTIAL_STORE=uat) runs as Vercel "production" but is a TEST environment: it is RESTRICTED like a Preview (allowlist only, [PREVIEW] marking).
 export const isRestricted = (env: EmailEnv): boolean => env.VERCEL_ENV !== "production" || env.CIN7_CREDENTIAL_STORE === "uat";
 
+/**
+ * The environment a queued email BELONGS to, recorded on the row when it is created (migration 0145) and checked again when it is sent. Preview, the UAT deployment and
+ * Production can share one outbox table; without this tag a row queued elsewhere could be sent by Production once Production email is on.
+ */
+export type OriginEnv = "production" | "preview" | "uat" | "development";
+export const ORIGIN_ENVS: readonly OriginEnv[] = ["production", "preview", "uat", "development"];
+export const deploymentOrigin = (env: EmailEnv): OriginEnv => env.CIN7_CREDENTIAL_STORE === "uat" ? "uat" : env.VERCEL_ENV === "production" ? "production" : env.VERCEL_ENV === "preview" ? "preview" : "development";
+
+/**
+ * May this queued row leave from THIS deployment? `rowOrigin` is undefined when the column does not exist yet (migration 0145 not applied: behaviour is unchanged), null for a
+ * row with no tag (queued before the migration, or by something that did not tag it) and a name otherwise. An untagged row is refused by an unrestricted Production
+ * deployment (we cannot prove where it came from); a restricted deployment already sends only to the test allowlist, so it may send untagged rows.
+ */
+export function originAllows(rowOrigin: string | null | undefined, env: EmailEnv): { ok: true } | { ok: false; reason: string } {
+  if (rowOrigin === undefined) return { ok: true };
+  const here = deploymentOrigin(env);
+  if (rowOrigin === null) return isRestricted(env) ? { ok: true } : { ok: false, reason: "This email has no environment tag, so Production cannot prove where it was queued; no email was sent. Send it again from here." };
+  if (rowOrigin !== here) return { ok: false, reason: `This email was queued by the ${rowOrigin} environment, not ${here}; no email was sent.` };
+  return { ok: true };
+}
+
 /** The Production-only enablement control. Exactly the string "true" (anything else, including "TRUE", "1" or unset, is OFF). Irrelevant outside Production. */
 export const PRODUCTION_EMAIL_FLAG = "NEWQUIP_PRODUCTION_EMAIL_ENABLED";
 export const productionEmailEnabled = (env: EmailEnv): boolean => env[PRODUCTION_EMAIL_FLAG] === "true";

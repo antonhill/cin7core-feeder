@@ -5,3 +5,5 @@ e9292efa7d03ee949c9dd86d2531ad4ba03db854:src/lib/newquip-quotes/__tests__/budget
 # Reviewed false positive: the NAMES of the three allowed credential-file keys (no value) in src/rwtsa-live/credentials.ts as first committed.
 # Fixed in the next commit; history is not rewritten.
 12c53389339605410d4f70106a5b0b08af0e7a02:src/rwtsa-live/credentials.ts:generic-api-key:7
+# False positive: a form field definition (key "lengthM") in the NewQuip template schema.
+e9090c4e27ae23a62d4992e97f927273a46bb1d2:src/lib/newquip-builder/template-schema.ts:generic-api-key:73

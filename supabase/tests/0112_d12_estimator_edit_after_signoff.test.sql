@@ -6,6 +6,8 @@
 --   * let the Estimator sign off the new content, a manager-stage request follow, and the Manager approve it.
 -- It runs the real functions; nothing here is an emulation. (Hosted verification of the same flow with real sessions is step 12 of docs/newquip-ux006-hosted-uat-runsheet.md.)
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.expect_error(sql text, pattern text, label text) returns void language plpgsql as $$
 declare m text;

@@ -155,6 +155,8 @@ export default function QuotesPage() {
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<EditorLine[]>([]);
   const [editorError, setEditorError] = useState<string | null>(null);
+  // Production Cin7 write for NewQuip: the single-use code a DIFFERENT Manager gave for this exact quotation (shown only when the server asks for one).
+  const [prodConfirmation, setProdConfirmation] = useState("");
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
   const [isLoadingQuote, startQuoteTransition] = useTransition();
@@ -482,12 +484,32 @@ export default function QuotesPage() {
         return;
       }
       setQuoteId(saved.data.quoteId);
-      const res = await submitQuoteAction(saved.data.quoteId);
+      const res = await submitQuoteAction(saved.data.quoteId, prodConfirmation.trim() || undefined);
       loadList();
       if (!res.ok || !res.data) {
         setEditorError(res.error ?? "Submit to Cin7 failed.");
         // Reflect the server-side status change (draft/failed) so the button state stays correct.
         const reload = await getQuoteAction(saved.data.quoteId);
+        if (reload.ok && reload.data) setStatus(reload.data.status);
+        return;
+      }
+      setStatus("submitted");
+      const ref = res.data.cin7QuoteNumber ?? res.data.cin7SaleId;
+      setSaveMsg(`Submitted to Cin7 as ${ref}.${res.data.warning ? " " + res.data.warning : ""}`);
+    });
+  }
+
+  // The outcome of an earlier submit is unknown: no save (the quote is locked), just the server's check-then-retry path.
+  function checkAndRetry() {
+    if (!quoteId) return;
+    setEditorError(null);
+    setSaveMsg(null);
+    startSubmitTransition(async () => {
+      const res = await submitQuoteAction(quoteId, prodConfirmation.trim() || undefined);
+      loadList();
+      if (!res.ok || !res.data) {
+        setEditorError(res.error ?? "Could not check Cin7.");
+        const reload = await getQuoteAction(quoteId);
         if (reload.ok && reload.data) setStatus(reload.data.status);
         return;
       }
@@ -559,7 +581,7 @@ export default function QuotesPage() {
                   <TR key={q.id} className="cursor-pointer" onClick={() => openQuote(q.id)}>
                     <TD className="font-medium text-slate-900">{q.customerName || <span className="font-normal text-slate-400">Untitled</span>}</TD>
                     <TD>
-                      <Badge tone={q.status === "draft" ? "neutral" : "success"}>{q.status}</Badge>
+                      <Badge tone={q.status === "submitted" ? "success" : q.status === "draft" ? "neutral" : "warning"}>{q.status === "failed" ? "not confirmed" : q.status}</Badge>
                       {q.cin7QuoteNumber ? <span className="ml-2 text-xs text-slate-400">{q.cin7QuoteNumber}</span> : null}
                     </TD>
                     <TD align="right" numeric>{fmtMoney(q.totalIncTax)}</TD>
@@ -579,7 +601,9 @@ export default function QuotesPage() {
             <button type="button" onClick={() => { setMode("list"); loadList(); }} className="text-sm text-slate-500 hover:text-slate-800">
               ← Back to quotes
             </button>
-            {readOnly && <Badge tone="success">Submitted to Cin7 — read only</Badge>}
+            {readOnly && (status === "submitted"
+              ? <Badge tone="success">Submitted to Cin7 — read only</Badge>
+              : <Badge tone="warning">{status === "failed" ? "Not confirmed in Cin7 — read only" : "Submission not finished — read only"}</Badge>)}
           </div>
 
           {/* Quote settings */}
@@ -783,7 +807,23 @@ export default function QuotesPage() {
           </Panel>
 
           {editorError && <Alert tone="danger">{editorError}</Alert>}
+          {editorError && /confirmation/i.test(editorError) && (
+            <div className="mt-2 text-sm">
+              <label className="block font-medium text-slate-900" htmlFor="prod-confirmation">Manager confirmation code</label>
+              <input id="prod-confirmation" className="mt-1 w-full max-w-md rounded border border-slate-300 p-2 font-mono" value={prodConfirmation} onChange={(e) => setProdConfirmation(e.target.value)} autoComplete="off" spellCheck={false} />
+              <p className="mt-1 text-slate-600">A different Manager creates this under Settings, Production write confirmations. It is single use and works for 10 minutes, for the quotation as it is now.</p>
+            </div>
+          )}
           {saveMsg && <Alert tone="success">{saveMsg}</Alert>}
+
+          {(status === "failed" || status === "submitting") && (
+            <div className="flex items-center justify-end gap-3">
+              <p className="text-xs text-slate-500">Checks Cin7 for the earlier attempt first, and only sends again if it is not there.</p>
+              <Button variant="primary" onClick={checkAndRetry} disabled={isSubmitting || !instanceId} loading={isSubmitting}>
+                {isSubmitting ? "Checking…" : "Check Cin7 & retry"}
+              </Button>
+            </div>
+          )}
 
           {!readOnly && (
             <div className="flex items-center justify-between">

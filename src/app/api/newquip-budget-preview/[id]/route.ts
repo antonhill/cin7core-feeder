@@ -1,5 +1,6 @@
 // BUDGET QUOTATION preview PDF. Authenticated, organisation-scoped, Rep / Estimator / Manager. Built from the SAVED draft; nothing is stored, recorded, issued or sent, so it can never be accepted or
 // handed over. The PDF carries the provisional-pricing disclaimer on every page and no total while pricing is incomplete. Cost, SKU and margin never reach the model.
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
 import { authoriseActor } from "@/app/newquip-grower/actor";
 import { createServiceRoleClient } from "@/supabase/server";
 import { previewBudgetPdf } from "@/lib/newquip-quotes/budget-quotation";
@@ -17,6 +18,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Not found", { status: 404, headers: H });
   try {
     const db = createServiceRoleClient();
+    await assertQuoteAccess(db, actor, id);
     // A Rep's Budget is built COMPLETE: any supplier cost still unread is read now (add-only, GET-only), so the PDF never says "not yet priced" for a price that was obtainable. Best effort: what genuinely cannot be priced is still reported.
     if (actor.roles.has("rep")) await completeAutoPricing(db, { orgId: actor.orgId, userId: actor.userId, roles: actor.roles, demo: !!actor.demo }, id, { budgetMs: 85_000 }).catch(() => undefined);
     const { bytes, prep } = await previewBudgetPdf(db, actor.orgId, id, process.env);

@@ -28,5 +28,7 @@ export async function loadCin7Credentials(
     applicationKey: decrypt(ciphertext),
     // Always the canonical origin — the stored base_url is intentionally ignored (SSRF).
     baseUrl: CIN7_API_ORIGIN,
+    orgId,
+    instanceId,
   };
 }

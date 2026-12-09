@@ -284,6 +284,11 @@ describe("another estimator changed the stored pricing: rebase, conflicts, and a
     await mount(off);
     typeIn("PNQ082 supplier cost", "6.5454755");
     fireEvent.change(screen.getByLabelText("Reason for this pricing revision"), { target: { value: "Enable" } });
+    fireEvent.click(screen.getByTestId("pricing-save")); // a new entry with no freight factor is not sent
+    expect(actions.applyEstimatorPricingAction).not.toHaveBeenCalled();
+    typeIn("PNQ082 freight factor", "1,2"); // invalid text is refused, never read as 1
+    expect((screen.getByTestId("pricing-save") as HTMLButtonElement).disabled).toBe(true);
+    typeIn("PNQ082 freight factor", "1");
     vi.mocked(actions.applyEstimatorPricingAction).mockResolvedValue({ ok: true, data: { seq: 1, kind: "ENABLED", changedValues: 1, confirmation: null } });
     fireEvent.click(screen.getByTestId("pricing-save"));
     await waitFor(() => expect(actions.applyEstimatorPricingAction).toHaveBeenCalledTimes(1));
@@ -332,10 +337,10 @@ describe("another estimator changed the stored pricing: rebase, conflicts, and a
     const offView = buildPricingWorkspace({ quoteType: "project", pricing: undefined, budget: evalOf(readyDraft()).budget, originalTotalCents: 860_954_240, originalCapturedAt: "2026-11-12T08:00:00.000Z", nowIso: "2026-11-12T09:00:00.000Z" });
     get.mockResolvedValue({ ok: true, data: { ...bundle(stored()), view: offView, current: null } });
     r.rerender(createElement(EstimatorPricingPanel, { quoteId: "q1", refreshKey: "h2" }));
-    await waitFor(() => expect(screen.getByText(/Off: priced from the POC workbook/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Off · Reference prices/)).toBeTruthy());
     expect(screen.queryByTestId("switched-off-elsewhere")).toBeNull();
     expect(screen.queryByTestId("unsaved-banner")).toBeNull();
-    expect(screen.getByTestId("pricing-save").textContent).toBe("Switch on supplier pricing");
+    expect(screen.getByTestId("pricing-save").textContent).toBe("Save and switch on");
   });
   it("the 're-enable' notice is not shown to a viewer who has no Save (read-only)", async () => {
     const r = await mount(bundle(stored()), { refreshKey: "h1" });
@@ -343,7 +348,7 @@ describe("another estimator changed the stored pricing: rebase, conflicts, and a
     const offView = buildPricingWorkspace({ quoteType: "project", pricing: undefined, budget: evalOf(readyDraft()).budget, originalTotalCents: 860_954_240, originalCapturedAt: "2026-11-12T08:00:00.000Z", nowIso: "2026-11-12T09:00:00.000Z" });
     get.mockResolvedValue({ ok: true, data: { ...bundle(stored()), view: offView, current: null } });
     r.rerender(createElement(EstimatorPricingPanel, { quoteId: "q1", refreshKey: "h2", editable: false }));
-    await waitFor(() => expect(screen.getByText(/Off: priced from the POC workbook/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Off · Reference prices/)).toBeTruthy());
     expect(screen.queryByTestId("switched-off-elsewhere")).toBeNull();
     expect(screen.queryByTestId("pricing-save")).toBeNull();
   });

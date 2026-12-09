@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { loadQuoteResponsePageAction, submitQuoteResponseAction } from "./actions";
 import type { PublicQuotation } from "@/lib/newquip-portal/store";
 
@@ -27,6 +27,9 @@ export default function QuoteResponsePage() {
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<{ action: Action; quoteRef: string; revision: number; submittedAt: string } | null>(null);
 
+  // Moves keyboard and screen-reader focus to the confirmation or error when it appears.
+  const focusOnMount = useCallback((el: HTMLElement | null) => el?.focus(), []);
+
   useEffect(() => {
     let live = true;
     const h = new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -38,7 +41,7 @@ export default function QuoteResponsePage() {
       if (live) setToken(t);
       const r = await loadQuoteResponsePageAction(t);
       if (!live) return;
-      if (r.ok) setData(r.data); else setProblem(r.error);
+      if (r.ok) { setData(r.data); if (r.data.expired) setAction((a) => (a === "ACCEPTED" ? "CHANGES_REQUESTED" : a)); } else setProblem(r.error);
       setLoading(false);
     })();
     return () => { live = false; };
@@ -71,7 +74,7 @@ export default function QuoteResponsePage() {
   if (loading) return shell(<p className="text-sm text-slate-600" role="status">Loading your quotation…</p>);
   if (done) {
     return shell(
-      <div className="rounded-xl border border-emerald-200 bg-white p-6" role="status">
+      <div className="rounded-xl border border-emerald-200 bg-white p-6" role="status" tabIndex={-1} ref={focusOnMount}>
         <h1 className="text-xl font-bold">Response successfully received</h1>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           <dt className="text-slate-500">Quotation</dt><dd className="font-medium">{done.quoteRef}, revision {done.revision}</dd>
@@ -82,12 +85,12 @@ export default function QuoteResponsePage() {
       </div>,
     );
   }
-  if (!data) return shell(<div className="rounded-xl border border-slate-200 bg-white p-6" role="alert"><h1 className="text-lg font-bold">Quotation response</h1><p className="mt-2 text-sm text-slate-700">{problem ?? "This link is not valid."}</p></div>);
+  if (!data) return shell(<div className="rounded-xl border border-slate-200 bg-white p-6" role="alert" tabIndex={-1} ref={focusOnMount}><h1 className="text-lg font-bold">Quotation response</h1><p className="mt-2 text-sm text-slate-700">{problem ?? "This link is not valid."}</p></div>);
 
   const accept = action === "ACCEPTED";
   const opt = (a: Action, label: string) => data.actions.includes(a) && (
     <button type="button" key={a} onClick={() => setAction(a)} aria-pressed={action === a}
-      className={`h-11 flex-1 rounded-md border px-3 text-sm font-semibold ${action === a ? "border-[#1e3a5f] bg-[#1e3a5f] text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>{label}</button>
+      className={`min-h-11 shrink-0 rounded-md sm:flex-1 border px-3 text-sm font-semibold ${action === a ? "border-[#1e3a5f] bg-[#1e3a5f] text-white" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"}`}>{label}</button>
   );
   return shell(
     <div className="space-y-6">
@@ -118,6 +121,7 @@ export default function QuoteResponsePage() {
 
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-label="Your response">
         <h2 className="text-lg font-bold">Your response</h2>
+        {data.expired && <p role="note" className="text-sm font-semibold text-red-700" data-testid="expired-note">This quotation has expired and can no longer be accepted. Please contact the sender.</p>}
         <div className="flex flex-col gap-2 sm:flex-row" role="group" aria-label="Choose your response">
           {opt("ACCEPTED", "Accept quotation")}{opt("DECLINED", "Decline quotation")}{opt("CHANGES_REQUESTED", "Request changes")}
         </div>
@@ -130,12 +134,12 @@ export default function QuoteResponsePage() {
         )}
         {accept && (
           <div className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
-            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={f.authority} onChange={(e) => setF({ ...f, authority: e.target.checked })} /> <span>I confirm that I am authorised to accept this quotation on behalf of {data.customerName}.</span></label>
-            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={f.revisionOk} onChange={(e) => setF({ ...f, revisionOk: e.target.checked })} /> <span>I accept quotation {data.quoteRef}, revision {data.revision}, for a total of {zar(data.totalIncVat)} including VAT.</span></label>
+            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" required checked={f.authority} onChange={(e) => setF({ ...f, authority: e.target.checked })} /> <span>I confirm that I am authorised to accept this quotation on behalf of {data.customerName}.</span></label>
+            <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" required checked={f.revisionOk} onChange={(e) => setF({ ...f, revisionOk: e.target.checked })} /> <span>I accept quotation {data.quoteRef}, revision {data.revision}, for a total of {zar(data.totalIncVat)} including VAT.</span></label>
             <p className="text-xs text-slate-600">Your acceptance is recorded and then checked by {brand} before it is confirmed.</p>
           </div>
         )}
-        {err && <p className="text-sm text-red-700" role="alert">{err}</p>}
+        {err && <p key={err} className="text-sm text-red-700" role="alert" tabIndex={-1} ref={focusOnMount}>{err}</p>}
         <button type="submit" disabled={busy} className="inline-flex h-12 w-full items-center justify-center rounded-md bg-emerald-700 px-5 text-base font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
           {busy ? "Submitting…" : accept ? "Confirm acceptance" : action === "DECLINED" ? "Confirm decline" : "Send change request"}
         </button>

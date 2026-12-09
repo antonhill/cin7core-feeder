@@ -1,4 +1,5 @@
 import { keepServerOwnedTemplateRevision, stampNewQuotationRevision } from "./template-revision";
+import { canAccessQuote, QUOTE_NOT_FOUND, type QuoteAccessActor } from "./quote-access";
 import { approvedInPocMode, excludeUnverifiedScope, isPocQuote, keepServerOwnedPocFlag, pocPresentationEnabled } from "./poc-presentation";
 import "server-only";
 // NewQuip quotes — persistence orchestration. LOCAL ONLY: this module imports nothing from src/cin7 and never calls fetch
@@ -7,7 +8,7 @@ import "server-only";
 // re-checks the role against the workflow table, so the workflow can never be driven by a caller that lacks the role.
 import type { createServiceRoleClient } from "@/supabase/server";
 import { evaluateDraft, type EvaluationContext, type QuoteEvaluation } from "@/newquip/grower/evaluate";
-import { emptyDraft, type QuoteDraft } from "@/newquip/grower/draft";
+import { emptyDraft, type PinnedTemplate, type QuoteDraft } from "@/newquip/grower/draft";
 import { pricingFinality } from "@/newquip/pricing/estimator/finality";
 import { legacyCostCoverageFor } from "@/newquip/pricing/estimator/legacy-cost-coverage";
 import { keepServerOwnedPricing } from "@/newquip/pricing/estimator/ownership";
@@ -21,7 +22,7 @@ import type { ScheduleSource } from "@/newquip/quote/project-template";
 import { authoriseTransition, canEditDraft, checkApproval, checkHandoff, checkSignOff, checkUnpricedHandoff, UNPRICED_HANDOFF_BASIS, type QuoteState } from "@/newquip/quote/workflow";
 import { estimatorCostingComplete, type CostingStatus } from "@/newquip/quote/readiness-concepts";
 import { hasAny, COMMERCIAL_APPROVAL_ROLES, type QuoteRole } from "@/newquip/quote/roles";
-import { createProjectFromBaseline } from "@/lib/projects/project-store";
+import { createProjectFromBaseline, completeDraftProject } from "@/lib/projects/project-store";
 import { libraryOf, listActiveMappings } from "@/lib/projects/package-mapping-store";
 import { requireAcceptance } from "./acceptance";
 import { latestSnapshot } from "./customer-store";
@@ -31,6 +32,11 @@ import { verifyMappings } from "./mapping-check";
 import { effectiveMappings, mappedSkus } from "@/newquip/grower/mapping-integrity";
 import { buildIndicativeSnapshot } from "@/newquip/pricing/indicative-snapshot";
 import { handoffWithSnapshot } from "./indicative-store";
+import { verifySealedPin, verifyStoredPin } from "@/lib/newquip-builder/template-store";
+
+/** Re-verifies the pin a quotation was SEALED with (no-op for a legacy quotation). Shared by every path that issues, sends or converts an approved quotation. */
+export const verifySealedQuotePin = (db: Db, orgId: string, q: { template_version_id?: string | null; accepted_baseline: { templatePin?: Parameters<typeof verifySealedPin>[2]["pin"] } | null }) =>
+  verifySealedPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.accepted_baseline?.templatePin });
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 
@@ -40,6 +46,8 @@ function fail(message: string): never {
 
 export interface QuoteRecord {
   id: string;
+  /** The published template version the quotation is pinned to (migration 0137); null for every legacy quotation. */
+  template_version_id?: string | null;
   org_id: string;
   quote_ref: string;
   revision: number;
@@ -125,11 +133,13 @@ async function mustLoad(db: Db, orgId: string, quoteId: string): Promise<QuoteRe
 
 // ── drafting ────────────────────────────────────────────────────────────────
 
-export async function createQuote(db: Db, orgId: string, email: string, submitted: QuoteDraft = emptyDraft(), opts: { pocPresentation?: boolean } = {}): Promise<{ id: string; quoteRef: string }> {
+export async function createQuote(db: Db, orgId: string, email: string, submitted: QuoteDraft = emptyDraft(), opts: { pocPresentation?: boolean; /** Resolved SERVER-SIDE by the caller while the pinned-template setting is on; absent = the quotation is created exactly as it always was. */ pinnedTemplate?: PinnedTemplate } = {}): Promise<{ id: string; quoteRef: string }> {
   // The POC flag is server-owned: whatever the caller's draft carries is discarded; only the server's own `opts.pocPresentation` (createGrowerQuoteAction, mode on) sets it.
   const stripped = keepServerOwnedPocFlag(submitted, null);
   const withPoc = opts.pocPresentation === true ? { ...stripped, estimator: { ...stripped.estimator, pocPresentation: true as const } } : stripped;
-  const draft = stampNewQuotationRevision(withPoc, opts.pocPresentation === true); // a NEW quotation is created under the current template; an existing one never moves by a save
+  const stamped = stampNewQuotationRevision(withPoc, opts.pocPresentation === true); // a NEW quotation is created under the current template; an existing one never moves by a save
+  const pin = opts.pinnedTemplate && opts.pocPresentation !== true ? opts.pinnedTemplate : null; // a POC demonstration never pins (it must not move)
+  const draft = pin ? { ...stamped, estimator: { ...stamped.estimator, pinnedTemplate: structuredClone(pin) } } : stamped;
   for (let attempt = 0; attempt < 3; attempt++) {
     const existing = await db.from("newquip_quotes").select("quote_ref").eq("org_id", orgId);
     if (existing.error) fail(existing.error.message);
@@ -138,6 +148,7 @@ export async function createQuote(db: Db, orgId: string, email: string, submitte
     const ins = await db.from("newquip_quotes").insert({
       org_id: orgId, quote_ref: quoteRef, state: "REP_DRAFT", revision: 1, customer_name: draft.customerName, site_name: draft.siteName, quote_type: draft.quoteType,
       draft, draft_hash: hashOf(draft), created_by_email: email,
+      ...(pin ? { template_version_id: pin.templateVersionId } : {}), // only when pinned: an unpinned insert is byte-identical to before
     }).select("id").single();
     if (!ins.error && ins.data) return { id: (ins.data as { id: string }).id, quoteRef };
     if (!/duplicate key|unique/i.test(ins.error?.message ?? "")) fail(`create quote: ${ins.error?.message ?? "no row"}`);
@@ -249,6 +260,7 @@ export async function sendToEstimator(
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "SEND_TO_ESTIMATOR");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // the handoff freezes an indicative snapshot: a pinned quotation is re-verified first
   const ev = evaluateDraft(q.draft, ctx);
   const chk = checkHandoff({ readiness: ev.readiness, totalExVatCents: indicativeTotalCents(ev), confirmedAmountCents: input.confirmedAmountCents, confirmedBy: input.confirmedBy });
   if (!chk.ok) fail(chk.error);
@@ -281,6 +293,7 @@ export async function sendToEstimatorUnpriced(
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "SEND_TO_ESTIMATOR");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // the handoff freezes an indicative snapshot: a pinned quotation is re-verified first
   const ev = evaluateDraft(q.draft, ctx);
   const hasChargeableProduct = ev.calc.lines.some((l) => l.basis !== "not_selected" && (l.projectQuantity ?? 0) > 0);
   const chk = checkUnpricedHandoff({ readiness: ev.readiness, totalExVatCents: indicativeTotalCents(ev), acknowledgedUnpriced: input.acknowledged === true, hasChargeableProduct });
@@ -335,6 +348,7 @@ export async function estimatorSignOff(db: Db, orgId: string, roles: ReadonlySet
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "ESTIMATOR_SIGN_OFF");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // a pinned quotation is re-verified against the published template before it is signed off
   const ev = evaluateDraft(q.draft, ctx);
   const chk = checkSignOff({ readiness: ev.readiness, totalExVatCents: totalCents(ev), customerConfirmedCents: q.customer_confirmed_cents, costing: await costingOf(db, orgId, q.draft, ctx) });
   if (!chk.ok) fail(chk.error);
@@ -362,6 +376,7 @@ export async function managerApprove(db: Db, orgId: string, roles: ReadonlySet<Q
   const q = await mustLoad(db, orgId, quoteId);
   const auth = authoriseTransition(roles, q.state, "MANAGER_APPROVE");
   if (!auth.ok) fail(auth.error);
+  await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); // and again before the baseline is sealed: refuse on any mismatch
   // A baseline exception is a Manager's own decision: re-checked here (before anything is built or written), bound to the exact version they reviewed, and fail-closed on any change.
   const bx = opts.baselineException;
   if (bx) {
@@ -410,13 +425,14 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
   if (q.state !== "MANAGER_APPROVED_FINAL" || !q.accepted_baseline || !q.baseline_hash) fail("Only a manager-approved final quote can become a Project.");
   if (q.project_id) return { projectId: q.project_id, created: false };
   if (!baselineMatchesHash(q.accepted_baseline, q.baseline_hash)) fail("The accepted baseline no longer matches its seal; refusing to create a Project.");
+  await verifySealedQuotePin(db, orgId, q); // conversion to a project baseline: the pinned template the baseline was sealed with must still be exactly what was published
 
   // Variation billing projects (migration 0105) copy originating_quote_ref from their parent, so this lookup must pick the BASE project only:
   // matching a child would link the quote to an internal billing project. Filtered in code so it also works before 0105 exists.
   const findBases = async () => {
     const found = await db.from("projects").select("*").eq("org_id", orgId).eq("originating_quote_ref", q.quote_ref);
     if (found.error) fail(found.error.message);
-    const bases = ((found.data ?? []) as Array<{ id: string; parent_project_id?: string | null; billing_scope?: string | null }>).filter((p) => !p.parent_project_id && p.billing_scope !== "VARIATION");
+    const bases = ((found.data ?? []) as Array<{ id: string; parent_project_id?: string | null; billing_scope?: string | null; status?: string; baseline_snapshot?: unknown }>).filter((p) => !p.parent_project_id && p.billing_scope !== "VARIATION");
     if (bases.length > 1) fail("More than one project exists for this quote; refusing to guess which one to link.");
     return bases;
   };
@@ -426,7 +442,12 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
     if (!link.data || link.data.length === 0) fail("The project was created but could not be linked to the quote.");
     return { projectId: id, created: wasCreated };
   };
-  let projectId = (await findBases())[0]?.id ?? null;
+  // A DRAFT project is a creation that never finished (or is still running): finish it, or refuse, before it can be linked.
+  const completeIfDraft = async (base: Awaited<ReturnType<typeof findBases>>[number] | undefined): Promise<string | null> => {
+    if (base?.status === "DRAFT") await completeDraftProject(db, orgId, base.id, base.baseline_snapshot as Parameters<typeof completeDraftProject>[3]);
+    return base?.id ?? null;
+  };
+  let projectId = await completeIfDraft((await findBases())[0]);
   const created = projectId == null;
   if (!projectId) {
     // Quotations created after migration 0115 need the customer's acceptance of the CURRENT issued document, and the Project takes the billing schedule the customer
@@ -443,11 +464,18 @@ export async function createProjectFromAcceptedQuote(db: Db, orgId: string, emai
       projectId = await createProjectFromBaseline(db, orgId, email, generic, { reference: `PRJ-${q.quote_ref}`, name: `${q.accepted_baseline.quote.customerName} — ${q.accepted_baseline.quote.siteName}` });
     } catch (e) {
       // A concurrent request (double click, two tabs, a reload mid-request) may have created it first: the project reference is unique per organisation, so the loser is refused by the database. Link the existing one; never create a second.
-      const winner = /duplicate key|unique constraint|23505/i.test(e instanceof Error ? e.message : String(e)) ? ((await findBases())[0]?.id ?? null) : null;
+      const winner = /duplicate key|unique constraint|23505/i.test(e instanceof Error ? e.message : String(e)) ? await completeIfDraft((await findBases())[0]) : null;
       if (!winner) throw e;
       projectId = winner;
       return await linkProject(winner, false);
     }
   }
   return await linkProject(projectId, created);
+}
+
+/** Rep isolation gate for a quotation by id: loads it inside the actor's organisation and refuses (as "not found") unless the actor may see it. Returns the record. */
+export async function assertQuoteAccess(db: Db, actor: QuoteAccessActor, quoteId: string): Promise<QuoteRecord> {
+  const q = await loadQuote(db, actor.orgId, quoteId);
+  if (!q || !canAccessQuote(actor, q)) throw new Error(QUOTE_NOT_FOUND);
+  return q;
 }

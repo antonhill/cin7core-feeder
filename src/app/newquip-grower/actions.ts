@@ -1,5 +1,9 @@
 "use server";
 
+import { assertQuoteAccessFor } from "./actor";
+import { filterVisibleQuotes } from "@/lib/newquip-quotes/quote-access";
+import { assertNotOwnApproval } from "@/lib/approvals/own-approval";
+import { pinForNewQuote } from "@/lib/newquip-builder/template-store";
 import { runAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
@@ -217,7 +221,7 @@ export async function getGrowerViewerAction(): Promise<GrowerActionResult<{ role
 export async function listGrowerQuotesAction(): Promise<GrowerActionResult<Array<Pick<QuoteRecord, "id" | "quote_ref" | "revision" | "customer_name" | "site_name" | "state" | "contract_cents" | "project_id" | "created_at"> & { signed_off: boolean }>>> {
   try {
     const a = await authorise();
-    const rows = await listQuotes(createServiceRoleClient(), a.orgId);
+    const rows = filterVisibleQuotes(a, await listQuotes(createServiceRoleClient(), a.orgId));
     return { ok: true, data: rows.map((q) => ({ id: q.id, quote_ref: q.quote_ref, revision: q.revision, customer_name: q.customer_name, site_name: q.site_name, state: q.state, contract_cents: q.contract_cents, project_id: q.project_id, created_at: q.created_at, signed_off: !!q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash })) };
   } catch (e) {
     return { ok: false, error: errMsg(e) };
@@ -266,7 +270,10 @@ export async function createGrowerQuoteAction(draft?: QuoteDraft, opts?: { demon
     const db = createServiceRoleClient();
     let start = draft ? await sanitiseSubmittedDraft(a, db, draft, undefined) : emptyDraft();
     if (poc) start = seedPocEstimator(start, new Date().toISOString());
-    const r = await createQuote(db, a.orgId, a.email, start, { pocPresentation: poc });
+    // PINNED TEMPLATE PATH: off unless the server-side setting is exactly "true" (then createQuote is byte-for-byte what it always was). On: the current published Grower template version and its frozen rule
+    // set are resolved and verified here; if there is none (or anything fails verification) the quotation is NOT created, never created unpinned.
+    const pinned = await pinForNewQuote(db, a.orgId, { poc, env: process.env as Record<string, string | undefined> });
+    const r = await createQuote(db, a.orgId, a.email, start, { pocPresentation: poc, ...(pinned ? { pinnedTemplate: pinned } : {}) });
     await audit(db, a, { action: "newquip.quote_created", summary: `Started NewQuip ${poc ? "DEMONSTRATION " : ""}quote ${r.quoteRef} (local only; no Cin7 write)`, detail: { quoteId: r.id, ...(poc ? { demonstration: true } : {}) } });
     return { ok: true, data: r };
   } catch (e) {
@@ -284,7 +291,7 @@ export async function pocDemonstrationAvailableAction(): Promise<GrowerActionRes
 
 export async function getGrowerQuoteAction(quoteId: string): Promise<GrowerActionResult<QuoteView>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) return { ok: false, error: "Quote not found." };
@@ -329,7 +336,7 @@ const settled = async <T,>(p: Promise<T>): Promise<BundlePart<T>> => { try { ret
  */
 export async function getQuotePageBundleAction(quoteId: string): Promise<GrowerActionResult<QuotePageBundle>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) return { ok: false, error: "Quote not found." };
@@ -373,7 +380,7 @@ export async function searchCin7CatalogueForMappingAction(query: string): Promis
 
 export async function saveGrowerDraftAction(quoteId: string, draft: QuoteDraft): Promise<GrowerActionResult<QuoteView>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const prior = await loadQuote(db, a.orgId, quoteId);
     // Once the quotation has a Cin7 customer snapshot, the snapshot is the ONLY source of the customer name: a typed or edited name in the submitted draft is replaced by it.
@@ -416,6 +423,7 @@ async function step(
 ): Promise<GrowerActionResult<QuoteView>> {
   try {
     const a = await authorise();
+    await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const extra = await run(a, db);
     await audit(db, a, { action, summary: `${summary} (local only; no Cin7 write)`, detail: { quoteId, ...(extra ?? {}) } });
@@ -564,7 +572,11 @@ export async function approveGrowerQuoteAction(quoteId: string, opts?: { baselin
     if (await stagedAvailable(db)) await decideDocument(db, ctxOf(a), "QUOTE", quoteId, "APPROVE", { stage: "MANAGER", ...(bx ? { reason: recorded!.text, baselineException: bx } : {}) });
     else if (await approvalsAvailable(db)) await decideDocument(db, ctxOf(a, a.roles.has("manager")), "QUOTE", quoteId, "APPROVE", bx ? { reason: recorded!.text, baselineException: bx } : {});
     // Approval evaluates with cost withheld; the INTERNAL margin sheet is frozen from a second, cost-visible evaluation of the same draft.
-    else await managerApprove(db, a.orgId, a.roles, a.email, quoteId, evaluationContext(true), evaluationContext(false), bx ? { baselineException: bx } : undefined);
+    else {
+      const pq = await loadQuote(db, a.orgId, quoteId);
+      if (pq) assertNotOwnApproval(a.email, [pq.created_by_email, pq.handoff_by_email, pq.estimator_signoff_by_email], "this quotation");
+      await managerApprove(db, a.orgId, a.roles, a.email, quoteId, evaluationContext(true), evaluationContext(false), bx ? { baselineException: bx } : undefined);
+    }
     if (!recorded) return;
     // The exception is now sealed in the baseline. It also gets its own audit record (who, when, which version, which items, why).
     const detail = { quoteId, revision: recorded.revision, draftHash: recorded.draftHash, unresolved: recorded.items.map((i) => ({ itemKey: i.itemKey, label: i.label, pricedBy: i.pricedBy })), reason: recorded.reason, approvedBy: a.email, ...(pocAuto ? { basis: "poc_presentation_server_flag", pocPresentation: true, autoRecorded: true, actorRole: "manager" } : { basis: "manager_recorded_exception", pocPresentation: !!(await loadQuote(db, a.orgId, quoteId))?.accepted_baseline?.pocPresentation }) };
@@ -578,7 +590,7 @@ export interface CreatedProjectResult { projectId: string; created: boolean; bil
 
 export async function createProjectFromGrowerQuoteAction(quoteId: string, scheduleChoice?: ScheduleChoice): Promise<GrowerActionResult<CreatedProjectResult>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     if (!hasAny(a.roles, PROJECT_CREATE_ROLES)) throw new Error("Only a Manager can create a Project from an accepted quotation.");
     const db = createServiceRoleClient();
     const applied = await resolveProjectSchedule(db, a.orgId, scheduleChoice);

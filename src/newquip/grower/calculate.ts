@@ -95,7 +95,7 @@ export function validateGrowerInput(input: GrowerConfigurationInput): InputIssue
       issues.push({
         field,
         code: "unsupported_selection",
-        message: `${String(chosen)} has no rule in this POC — only ${supported} is supported.`,
+        message: `${String(chosen)} has no rule yet — only ${supported} is supported.`,
       });
     }
   }
@@ -136,7 +136,9 @@ export function evaluateRule(
     return { basis: "manual_override", quantityPerRoom: override };
   }
   if (def.classification === "verified" && def.verifiedCompute) {
-    return { basis: "system_calculated", quantityPerRoom: def.verifiedCompute(input) };
+    // A verified rule that cannot be evaluated (a data rule whose input is absent) yields no quantity and falls through; the built-in rules always return a number, so their behaviour is unchanged.
+    const verified = def.verifiedCompute(input);
+    if (verified != null) return { basis: "system_calculated", quantityPerRoom: verified };
   }
   // A quantity that is an ESTIMATOR INPUT by design (feeders, drinkers, slats, M75, doors, ventilation scope).
   if (def.estimatorEntry) {
@@ -246,7 +248,8 @@ export function explainLine(line: Omit<GeneratedLine, "explanation">, def: Growe
   }
 }
 
-export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCalculationResult {
+/** The proven calculation, over ANY rule table with the GrowerRuleDef contract: the built-in constants below, or a rule set loaded from data (lib/newquip-builder). */
+export function calculateGrowerHouseWith(rules: readonly GrowerRuleDef[], input: GrowerConfigurationInput): GrowerCalculationResult {
   const issues = validateGrowerInput(input);
   const blocking = issues.filter((i) => i.code !== "unsupported_selection");
   if (blocking.length > 0) {
@@ -257,14 +260,14 @@ export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCal
   const rooms = input.rooms;
 
   // Hypotheses may chain (mat → feeder), so resolve through a lazy lookup over the rule table.
-  const defByItem = new Map(GROWER_RULES.map((d) => [d.itemKey, d]));
+  const defByItem = new Map(rules.map((d) => [d.itemKey, d]));
   const hypothesisOf = (key: GrowerItemKey): Hypothesis | null => {
     const d = defByItem.get(key);
     return d?.hypothesis ? d.hypothesis(input, hypothesisOf) : null;
   };
 
   const lines: GeneratedLine[] = [];
-  for (const def of GROWER_RULES) {
+  for (const def of rules) {
     const selector = ITEM_SELECTOR[def.itemKey];
     if (selector && input[selector] !== SUPPORTED_SELECTIONS[selector]) continue; // unsupported → no line, issue already raised
 
@@ -293,6 +296,10 @@ export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCal
     lines.push({ ...base, explanation: explainLine(base, def, rooms) });
   }
   return { valid: true, issues, derived: { floorAreaM2, rooms }, lines };
+}
+
+export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCalculationResult {
+  return calculateGrowerHouseWith(GROWER_RULES, input);
 }
 
 export { DERIVED_RULES };

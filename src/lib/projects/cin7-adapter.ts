@@ -24,6 +24,7 @@ export function buildCin7Port(db: Db, orgId: string, instanceId: string): Cin7Po
       const s = await fetchSaleDetail(await creds(), saleId);
       return {
         id: s.ID,
+        status: s.Status ?? null,
         saleNumber: s.Order?.SaleOrderNumber ?? null,
         type: s.Type ?? null,
         orderStatus: s.Order?.Status ?? null,

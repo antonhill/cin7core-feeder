@@ -3,6 +3,8 @@
 -- only APPROVED claims, posting state machine (uncertain can never go straight back to PENDING; RECONCILED final), frozen request
 -- identity/amounts, no deletes. Expect it to print "ALL 0104 ... PASSED". No Cin7 call is made by anything here.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 grant select, insert, update, delete on project_cin7_sale_links, project_claim_cin7_postings to authenticated, anon;
 

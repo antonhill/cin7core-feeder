@@ -7,11 +7,12 @@ import "server-only";
 // lock) -> ONE external create -> record the outcome -> READ BACK and verify -> only then link the Sale to the project.
 import type { createServiceRoleClient } from "@/supabase/server";
 import {
-  CREATE_CONFIRMATION_TEXT, SALE_MESSAGES, buildCreationPlan, isStaleCreationPending, verifyCreatedSale,
+  CREATE_CONFIRMATION_TEXT, SALE_MESSAGES, buildCreationPlan, isStaleCreationPending, isVoidedSale, verifyCreatedSale,
   type CreationPlan, type CreationProductInput, type SaleReadBack,
 } from "./cin7-sale-creation";
 import type { WriteGates } from "./cin7-posting-store";
 import { effectiveScope, scopeFromSnapshot } from "./product-scope";
+import { SETTLING_MESSAGE, hasSettled } from "./posting-staleness";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 function fail(message: string): never {
@@ -66,6 +67,16 @@ export async function loadCreation(db: Db, orgId: string, projectId: string): Pr
   }
   return (r.data as CreationRow | null) ?? null;
 }
+
+type FoundSale = { saleId: string; saleNumber: string | null };
+/** Reads each Sale (read-only) and separates the voided ones. An unreadable Sale counts as live: it is never assumed voided. */
+export async function splitVoidedSales(port: SaleCreationPort, found: FoundSale[]): Promise<{ live: FoundSale[]; voided: FoundSale[] }> {
+  const live: FoundSale[] = [];
+  const voided: FoundSale[] = [];
+  for (const f of found) (await port.readSale(f.saleId).then(isVoidedSale, () => false) ? voided : live).push(f);
+  return { live, voided };
+}
+const voidedMessage = (sales: FoundSale[]) => `Sale ${sales.map((s) => s.saleNumber ?? s.saleId).join(", ")} is VOIDED in Cin7. Nothing was changed; record it with a reason.`;
 
 async function linkVerifiedSale(db: Db, row: CreationRow, view: SaleReadBack, number: string | null, email: string): Promise<void> {
   const ins = await db.from("project_cin7_sale_links").insert({
@@ -152,9 +163,16 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
   } else if (existing && existing.request_fingerprint !== built.fingerprint) fail("The plan no longer matches the original request; refusing to re-send.");
 
   // READ-ONLY validation against Cin7 BEFORE any intent is stored.
-  if (!(await port.customerExists(plan.customer))) fail(`The customer "${plan.customer}" does not exist in Cin7. Create it in Cin7 first (Toolbox never creates customers).`);
+  if (!(await port.customerExists(plan.customer))) fail(`The customer "${plan.customer}" does not exist in Cin7. Create it in Cin7 first (this app never creates customers).`);
   const resolved = await port.resolveProducts(plan.lines.map((l) => l.sku));
   if (resolved.missing.length) fail(`These SKUs do not exist in Cin7: ${resolved.missing.join(", ")}. Nothing was sent.`);
+
+  // A retry never creates beside a live Sale that already carries our reference.
+  if (existing) {
+    const found = await port.findByExternalId(plan.customer, plan.externalId, new Date(Date.parse(existing.requested_at) - 86_400_000).toISOString());
+    const { live } = await splitVoidedSales(port, found);
+    if (live.length) fail(`Cin7 already holds Sale ${live.map((s) => s.saleNumber ?? s.saleId).join(", ")} with this project's reference. Nothing was sent.`);
+  }
 
   // PERSIST INTENT FIRST. unique(project_id) is the lock; a retry is a compare-and-set on the row's state.
   let row: CreationRow;
@@ -195,7 +213,7 @@ export async function createSaleForProject(db: Db, port: SaleCreationPort, gates
     return { creation: (u.data as CreationRow[])[0], state, message, alreadyCreated: false, linked: false };
   };
   if (outcome.kind === "rejected") {
-    return rec({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "INVALID_REQUEST", last_error_message: trunc(outcome.message), completed_at: done }, "FAILED_CONFIRMED_NO_WRITE", SALE_MESSAGES.safeFailure);
+    return rec({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: outcome.httpStatus ? `HTTP_${outcome.httpStatus}` : "NOT_SENT", last_error_message: trunc(outcome.message), completed_at: done }, "FAILED_CONFIRMED_NO_WRITE", SALE_MESSAGES.safeFailure);
   }
   if (outcome.kind === "uncertain") {
     return rec({
@@ -237,15 +255,18 @@ export async function reconcileSaleCreation(
   let number = row.cin7_sale_number;
   if (!saleId) {
     const since = new Date(Date.parse(row.requested_at) - 86_400_000).toISOString();
-    const found = await port.findByExternalId(row.plan.customer, row.external_id, since);
+    const { live: found, voided } = await splitVoidedSales(port, await port.findByExternalId(row.plan.customer, row.external_id, since));
+    if (!found.length && voided.length) return { creation: row, state: row.creation_state, message: voidedMessage(voided), alreadyCreated: true, linked: false };
     if (found.length > 1) fail(`Cin7 holds ${found.length} Sales with this project's ExternalID; refusing to guess. Resolve it in Cin7.`);
     if (found.length === 0) {
+      if (!hasSettled(Date.parse(row.requested_at), now.getTime())) fail(SETTLING_MESSAGE);
       const p = await set({ creation_state: "FAILED_CONFIRMED_NO_WRITE", progress: "NONE", last_error_code: "RECONCILED_NO_SALE", last_error_message: "Reconciliation found no Sale in Cin7. A controlled retry is now permitted.", evidence: { method: "READ_BACK_NO_MATCH", checkedAt: now.toISOString() } }, "FAILED_UNCERTAIN");
       return { creation: p, state: p.creation_state, message: "No Sale exists in Cin7 for this project. A controlled retry is now permitted.", alreadyCreated: false, linked: false };
     }
     saleId = found[0].saleId; number = found[0].saleNumber;
   }
   const view = await port.readSale(saleId);
+  if (isVoidedSale(view)) return { creation: row, state: row.creation_state, message: voidedMessage([{ saleId, saleNumber: number }]), alreadyCreated: true, linked: false };
   const diffs = verifyCreatedSale(row.plan, view);
   if (diffs.length) {
     // A Sale exists but is incomplete or different: NEVER auto-completed, never linked, never retried. A human completes/voids it or links it.

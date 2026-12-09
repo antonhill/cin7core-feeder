@@ -287,6 +287,8 @@ export interface Cin7SaleDetail {
   SalesRepresentative?: string | null;
   /** An array because a single Sale can be invoiced more than once over its life (e.g. partial shipments) — each with its own InvoiceNumber/InvoiceDate/Lines. */
   Invoices?: Cin7SaleInvoice[];
+  /** Read-only on GET /sale; "VOIDED" for a voided sale. */
+  Status?: string;
   /** Observed on the P5 read-only precheck: "Advanced Sale" / "Simple Sale"; the sale-level tax rule name. */
   Type?: string;
   TaxRule?: string;

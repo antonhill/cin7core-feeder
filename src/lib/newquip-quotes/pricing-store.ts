@@ -7,6 +7,7 @@ import { evaluateDraft } from "@/newquip/grower/evaluate";
 import { evaluationContext } from "./context";
 import { applyCostVerification, changedUnits, conflictMessage, emptySubmission, mergePricing, canEnterPricingInputs, submissionFrom, type PricingConflict, applyManualEvidence, applyPricingSubmission, applyRateAttestation, disablePricing, selectRuleVersion, type ApplyResult, type AttestItem, type EvidenceItem, type PricingChange, type PricingSubmission, type RevisionKind, type VerifyItem, type Viewer } from "@/newquip/pricing/estimator";
 import { loadQuote, type QuoteRecord } from "./quote-store";
+import { verifyStoredPin } from "@/lib/newquip-builder/template-store";
 
 // IMMUTABLE ESTIMATOR PRICING REVISIONS (NQ-008B Phase 2, migration 0126). The change and its revision are ONE database transaction (newquip_apply_pricing_revision): a pricing
 // change either records who/when/why/rule-version/previous/new or does not happen. Until the migration is applied the function is absent: nothing is written and the caller is
@@ -40,6 +41,8 @@ async function persist(db: Db, orgId: string, quoteId: string, email: string, bu
   const q = await loadQuote(db, orgId, quoteId);
   if (!q) return { ok: false, errors: ["Quote not found."] };
   if (q.state === "MANAGER_APPROVED_FINAL") return { ok: false, errors: ["The quotation is approved: its pricing is frozen and cannot be changed."] };
+  // A pricing write derives figures (and evidence bindings) from the quotation's evaluation, which for a pinned quotation runs from its frozen rule set: re-verify the pin first (fail closed, nothing written).
+  try { await verifyStoredPin(db, orgId, { templateVersionId: q.template_version_id, pin: q.draft.estimator.pinnedTemplate }); } catch (e) { return { ok: false, errors: [e instanceof Error ? e.message : "The pinned template could not be verified."] }; }
   const prior = q.draft.estimator.pricing;
   const built = build(q);
   if ("errors" in built) return built;

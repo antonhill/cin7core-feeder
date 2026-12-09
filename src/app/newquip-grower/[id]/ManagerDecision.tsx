@@ -24,9 +24,9 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
   return (
     <div className="mt-4 space-y-4" data-testid="manager-decision">
       <section className="rounded-xl border border-slate-200 bg-white px-5 py-4" aria-label="Decision status">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Phase 3 · Approve or Return</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Commercial approval</p>
         <p className="mt-1 text-base font-semibold text-slate-900" role="status" aria-live="polite" data-testid="decision-status">{statusLine}</p>
-        <p className="mt-1 text-sm text-slate-700">Decision owner: {decider}.</p>
+        <p className="sr-only">Decision owner: {decider}.</p>
       </section>
 
       <div className="flex flex-wrap gap-3" data-testid="decision-facts">
@@ -36,7 +36,7 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
         </Fact>
         <Fact label="Supplier-cost verification" testId="decision-verification">
           {verification == null ? <span className="text-slate-700">Not applicable to this quotation</span>
-            : <><p className="text-lg font-bold tabular-nums">{verification.verified} of {verification.required} verified</p><p className="text-slate-800">{verification.verified >= verification.required ? "Every supplier cost is independently verified." : "Verified independently of the Estimator."}</p></>}
+            : <><p className="text-lg font-bold tabular-nums">{verification.verified} of {verification.required} verified</p><p className="text-slate-800">{verification.verified >= verification.required ? "All verified independently." : "Needs independent verification."}</p></>}
         </Fact>
         {margin && <Fact label="Commercial margin" testId="decision-margin"><p className="text-lg font-bold tabular-nums">{margin.value}</p><p className="text-slate-800">{margin.note}</p></Fact>}
         <Fact label="Estimator sign-off" testId="decision-signoff">

@@ -4,7 +4,7 @@
 // (never a create/update/delete), and nothing is written back. Re-authorised inside EVERY action: the NewQuip org check, then the Rep role (the effective Demo user when
 // Demo Mode is on). A quotation of another organisation is indistinguishable from "not found". Only async functions and erased types are exported.
 import { returnByOf } from "@/lib/newquip-quotes/return-store";
-import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor, type Db } from "./actor";
+import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor, type Db, assertQuoteAccessFor } from "./actor";
 import { createServiceRoleClient } from "@/supabase/server";
 import { canEditDraft } from "@/newquip/quote/workflow";
 import { confirmedContactStillValid } from "@/lib/newquip-quotes/confirmation-status";
@@ -80,7 +80,7 @@ async function viewOf(db: Db, a: Actor, quoteId: string, effect?: ConfirmationEf
 
 export async function getQuoteCustomerAction(quoteId: string): Promise<CustomerActionResult<QuoteCustomerView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     return { ok: true, data: await viewOf(createServiceRoleClient(), a, quoteId) };
   } catch (e) { return { ok: false, error: errText(e) }; }
 }
@@ -101,7 +101,7 @@ export async function searchQuoteCustomersForQuoteAction(query: string): Promise
  */
 export async function selectQuoteCustomerAction(quoteId: string, customerName: string, confirmReplace = false): Promise<CustomerActionResult<QuoteCustomerView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     await editableQuote(a, db, quoteId);
     if (!(await customerFeaturesAvailable(db))) throw new Error("Customer snapshots are not available until the database update (migration 0115) is applied.");
@@ -126,7 +126,7 @@ export async function selectQuoteCustomerAction(quoteId: string, customerName: s
 /** Clears the customer selection of an EDITABLE quotation: appends a "cleared" marker (history kept), blanks the customer name, withdraws sign-off / confirmation. Needs `confirm`. */
 export async function clearQuoteCustomerAction(quoteId: string, confirm: boolean): Promise<CustomerActionResult<QuoteCustomerView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     await editableQuote(a, db, quoteId);
     const cur = await latestSnapshot(db, a.orgId, quoteId);
@@ -143,7 +143,7 @@ export async function clearQuoteCustomerAction(quoteId: string, confirm: boolean
 /** The Rep chooses a Cin7 contact or enters the quotation contact / delivery email (validated, audited, never written to Cin7). */
 export async function chooseQuoteContactAction(quoteId: string, choice: ContactChoice, confirmWithdrawal = false): Promise<CustomerActionResult<QuoteCustomerView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await editableQuote(a, db, quoteId);
     const cur = await latestSnapshot(db, a.orgId, quoteId);
@@ -177,7 +177,7 @@ export interface RefreshPreview { changes: Array<{ field: string; before: string
 /** Re-reads the customer from Cin7 for an EDITABLE quotation and shows which fields would change; `apply` stores the refreshed snapshot (the contact choice is kept when still valid). */
 export async function refreshQuoteCustomerAction(quoteId: string, apply: boolean): Promise<CustomerActionResult<{ preview: RefreshPreview; view: QuoteCustomerView }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await editableQuote(a, db, quoteId);
     const cur = await latestSnapshot(db, a.orgId, quoteId);
@@ -215,7 +215,7 @@ export async function refreshQuoteCustomerAction(quoteId: string, apply: boolean
  */
 export async function refreshApprovedBillingAddressAction(quoteId: string, apply: boolean): Promise<CustomerActionResult<{ preview: RefreshPreview; view: QuoteCustomerView }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep") && !a.roles.has("manager")) throw new Error("Only a Rep or Manager can refresh the billing address.");
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);

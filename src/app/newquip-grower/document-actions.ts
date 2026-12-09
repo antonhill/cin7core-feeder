@@ -3,14 +3,15 @@
 // NewQuip: company details, issuing the customer quotation document and listing issued documents. LOCAL ONLY (nothing here reaches Cin7). Re-authorised inside EVERY
 // action. Manager approval authorises issue; issuing needs the Rep or Manager role. Company details are controlled configuration changed by a Manager only.
 // Only async functions and erased types are exported.
-import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor } from "./actor";
+import { sastDate } from "@/lib/newquip-portal/validity";
+import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor, assertQuoteAccessFor } from "./actor";
 import { documentsViewOf } from "./page-reads";
 import { createServiceRoleClient } from "@/supabase/server";
 import { missingProfileFields, type CompanyProfile } from "@/lib/newquip-quotes/company-profile";
 import { defaultDeps, documentsAvailable, issueQuotationDocument, listDocuments, latestProfile, previewQuotationDocument, saveProfile } from "@/lib/newquip-quotes/document-store";
 import { sendEmail } from "@/lib/email/resend";
 import { sendQuotationToCustomer } from "@/lib/newquip-quotes/send-store";
-import { amountConsistent, buildTestPdfEmail, recipientAllowed, testPdfEmailEnabled } from "@/lib/newquip-quotes/test-pdf-email";
+import { amountConsistent, buildTestPdfEmail, recipientAllowed, testPdfEmailEnabled, underEmailPolicy } from "@/lib/newquip-quotes/test-pdf-email";
 import { latestRequestFor } from "@/lib/approvals/approval-store";
 import { resolveProjectSchedule } from "@/lib/newquip-quotes/schedule-resolve";
 import type { ScheduleChoice } from "@/newquip/quote/billing-schedule";
@@ -51,7 +52,7 @@ export async function getQuoteDocumentsAction(quoteId: string): Promise<Document
 /** Generates the customer PDF from the approved baseline (Rep or Manager). Re-issuing identical inputs returns the same document; a changed input creates the next version. */
 export async function issueQuoteDocumentAction(quoteId: string, scheduleChoice?: ScheduleChoice): Promise<DocumentActionResult<{ documentId: string; version: number; created: boolean }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep") && !a.roles.has("manager")) throw new Error("You do not have permission to issue a customer quotation.");
     const db = createServiceRoleClient();
     const applied = await resolveProjectSchedule(db, a.orgId, scheduleChoice);
@@ -65,12 +66,12 @@ export async function issueQuoteDocumentAction(quoteId: string, scheduleChoice?:
 export async function sendTestPdfToRepAction(quoteId: string): Promise<DocumentActionResult<{ sentTo: string }>> {
   try {
     if (!testPdfEmailEnabled(process.env)) throw new Error("Test PDF email is available only on the UAT deployment.");
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep") && !a.roles.has("manager")) throw new Error("Only a Rep or Manager can send the test PDF.");
     if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error("Quotation not found.");
     const db = createServiceRoleClient();
     const applied = await resolveProjectSchedule(db, a.orgId);
-    const r = await previewQuotationDocument(db, a.orgId, quoteId, applied.schedule, { today: () => new Date().toISOString().slice(0, 10) }, applied.source);
+    const r = await previewQuotationDocument(db, a.orgId, quoteId, applied.schedule, { today: () => sastDate() }, applied.source);
     if (!r.repEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.repEmail)) throw new Error("This quotation has no Sales Rep email address.");
     if (!recipientAllowed(r.repEmail)) throw new Error("The assigned Rep's address is not on the authorised test-email list; nothing was sent.");
     // The existing approval request for THIS quotation (its content drives the original notification). It must be the APPROVED Manager-stage request; the preview above already
@@ -79,7 +80,7 @@ export async function sendTestPdfToRepAction(quoteId: string): Promise<DocumentA
     if (!req || req.status !== "APPROVED" || (req.stage ?? "MANAGER") !== "MANAGER" || req.doc_id !== quoteId) throw new Error("There is no approved Manager decision for this quotation; nothing was sent.");
     // Consistency: the amount the approval recorded must equal the sealed contract amount the PDF shows. If the quotation changed since approval, block rather than email inconsistent figures.
     if (!amountConsistent(req.amount_cents, r.contractCents)) throw new Error("The approved amount no longer matches the quotation's sealed amount (it changed since approval); nothing was sent.");
-    const sent = await sendEmail(buildTestPdfEmail({ to: r.repEmail, request: { ...req, revision: r.revision }, bytes: r.bytes }));
+    const sent = await sendEmail(underEmailPolicy(process.env, buildTestPdfEmail({ to: r.repEmail, request: { ...req, revision: r.revision }, bytes: r.bytes })));
     await auditActor(db, a, { action: "newquip.quote_test_pdf_emailed", summary: `Emailed the TEST-ONLY quotation PDF to the assigned Rep (not issued, not sent to a customer)`, detail: { quoteId, accepted: sent.ok, to: r.repEmail, ...(sent.ok ? {} : { error: (sent.error ?? "").slice(0, 120) }) } }).catch(() => undefined);
     if (!sent.ok) throw new Error(`The email provider did not accept the message: ${(sent.error ?? "unknown error").slice(0, 120)}`);
     return { ok: true, data: { sentTo: r.repEmail } };
@@ -97,7 +98,7 @@ const UAT_TEST_CUSTOMER_DEFAULT = "anton@sparkconsulting.co.za";
 export async function sendTestQuotationToCustomerAction(quoteId: string): Promise<DocumentActionResult<{ sentTo: string; status: string }>> {
   try {
     if (!testPdfEmailEnabled(process.env)) throw new Error("The test customer email is available only on the UAT deployment.");
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep")) throw new Error("Only a Rep sends the quotation to the customer.");
     if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error("Quotation not found.");
     const to = (process.env.NEWQUIP_UAT_TEST_CUSTOMER_EMAIL?.trim() || UAT_TEST_CUSTOMER_DEFAULT).toLowerCase();

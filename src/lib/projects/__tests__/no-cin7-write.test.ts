@@ -46,7 +46,8 @@ describe("Projects POC has no Cin7 / external write path", () => {
         const spec = (n.moduleSpecifier as ts.StringLiteral | undefined)?.text ?? "";
         const isAdapter = ADAPTERS.includes(file.replace(ROOT + "/", ""));
         const re = isAdapter ? /xero|lemonsqueezy|resend|@\/sync|@\/import/ : /(^|\/)cin7(\/|$)|xero|lemonsqueezy|resend|@\/sync|@\/import/;
-        if (re.test(spec)) bad.push(`import ${spec}`);
+        // "@/cin7/read-only" is a dependency-free env predicate (no request code), used by the write flag.
+        if (spec !== "@/cin7/read-only" && re.test(spec)) bad.push(`import ${spec}`);
       }
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "fetch") bad.push("fetch()");
       ts.forEachChild(n, visit);
@@ -55,7 +56,7 @@ describe("Projects POC has no Cin7 / external write path", () => {
     expect(bad).toEqual([]);
   });
   it("only the adapter imports Cin7, and the store/rules/actions reach Cin7 solely through it", () => {
-    const importers = sources.filter((f) => /from "@\/cin7\//.test(readFileSync(f, "utf8"))).map((f) => f.replace(ROOT + "/", ""));
+    const importers = sources.filter((f) => /from "@\/cin7\/(?!read-only")/.test(readFileSync(f, "utf8"))).map((f) => f.replace(ROOT + "/", ""));
     expect(importers.sort()).toEqual([...ADAPTERS].sort());
   });
   it("no source mentions the invoice-create endpoint", () => {

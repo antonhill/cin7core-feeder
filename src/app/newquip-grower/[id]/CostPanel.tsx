@@ -188,7 +188,7 @@ export function CostPanelBody(p: CostPanelBodyProps) {
       {v && (!e || e.lines.length === 0 ? <p className="mt-2 text-sm text-slate-600">{v.frozen ? "No physical costs were captured before approval." : "No physical SKUs yet - resolve the package mappings first."}</p> : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-slate-600"><th className="py-1 pr-3">SKU</th><th className="pr-3 text-right">Qty</th><th className="pr-3">Supplier</th><th className="pr-3 text-right">Supplier price</th><th className="pr-3 text-right">ZAR unit cost</th><th className="pr-3 text-right">Total</th><th className="pr-3">Status</th><th /></tr></thead>
+            <thead><tr className="text-left text-xs text-slate-600"><th scope="col" className="py-1 pr-3">SKU</th><th scope="col" className="pr-3 text-right">Qty</th><th scope="col" className="pr-3">Supplier</th><th scope="col" className="pr-3 text-right">Supplier price</th><th scope="col" className="pr-3 text-right">ZAR unit cost</th><th scope="col" className="pr-3 text-right">Total</th><th scope="col" className="pr-3">Status</th><th scope="col" /></tr></thead>
             <tbody>
               {e.lines.map((l) => {
                 const so = v.skuOptions[l.sku];

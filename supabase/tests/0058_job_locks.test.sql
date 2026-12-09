@@ -51,6 +51,7 @@ begin
   get diagnostics claimed_count = row_count;
   if claimed_count <> 1 then raise exception 'claim after release should succeed, got %', claimed_count; end if;
 
+  perform pg_sleep(0.01); -- "older than now" needs the clock to have moved; not guaranteed between two statements
   -- Expiry: a claim older than the TTL is reclaimable — ttl=0 makes the
   -- current lock already stale.
   update push_jobs set locked_at = clock_timestamp()

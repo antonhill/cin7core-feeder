@@ -21,7 +21,7 @@ vi.mock("@/lib/projects/business-manager", async () => {
 vi.mock("@/lib/projects/scope-access", async (orig) => ({ ...(await orig<typeof import("@/lib/projects/scope-access")>()), guardBillingScope: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: vi.fn(() => ({ __db: true })) }));
 vi.mock("@/lib/activity-log", () => ({ logActivity: vi.fn(() => Promise.resolve()) }));
-vi.mock("@/lib/projects/cin7-adapter", () => ({ buildCin7Port: vi.fn(() => ({ __port: true })), singleActiveInstanceId: vi.fn(() => Promise.resolve("inst")) }));
+vi.mock("@/lib/projects/cin7-adapter", () => ({ buildCin7Port: vi.fn(() => ({ __port: true })), singleActiveInstanceId: vi.fn(() => Promise.resolve("30eac8f2-d55c-486c-be70-a5f2d778a761")) }));
 vi.mock("@/lib/projects/cin7-sale-creation-store", () => ({
   createSaleForProject: vi.fn(() => Promise.resolve({ state: "CREATED", message: "ok", linked: false, creation: { id: "c1", cin7_sale_number: "SO-9" } })),
   loadCreation: vi.fn(() => Promise.resolve(null)), reconcileSaleCreation: vi.fn(() => Promise.resolve({ state: "RECONCILED", message: "ok", linked: true, creation: { id: "c1" } })),
@@ -29,7 +29,7 @@ vi.mock("@/lib/projects/cin7-sale-creation-store", () => ({
 vi.mock("@/lib/projects/cin7-posting-store", () => ({
   linkCin7Sale: vi.fn(() => Promise.resolve({ cin7_sale_number: "SO-1" })),
   listPostings: vi.fn(() => Promise.resolve([])),
-  loadSaleLink: vi.fn(() => Promise.resolve({ id: "l", instance_id: "inst", cin7_sale_id: "s" })),
+  loadSaleLink: vi.fn(() => Promise.resolve({ id: "l", instance_id: "30eac8f2-d55c-486c-be70-a5f2d778a761", cin7_sale_id: "s" })),
   postClaimToCin7: vi.fn(() => Promise.resolve({ state: "CREATED", message: "ok", posting: { id: "p", idempotency_key: "k", cin7_invoice_number: "INV-1" } })),
   reconcileClaimPosting: vi.fn(() => Promise.resolve({ state: "RECONCILED", message: "ok", posting: { id: "p" } })),
 }));
@@ -114,12 +114,33 @@ describe('"use server" rule', () => {
   });
 });
 
+describe("invoice posting is pinned to the expected NewQuip POC Cin7 instance", () => {
+  const post = () => actions.postClaimToCin7Action("p", "c", POST_CONFIRMATION_TEXT);
+  const refused = async () => {
+    const r = await post();
+    expect(r.ok).toBe(false); expect(r.error).toMatch(/expected NewQuip Cin7 instance/);
+    expect(buildCin7Port).not.toHaveBeenCalled(); expect(store.postClaimToCin7).not.toHaveBeenCalled();
+  };
+  it("refuses when the single active instance is another one", async () => {
+    vi.mocked(singleActiveInstanceId).mockResolvedValueOnce("some-other-cin7-instance");
+    await refused();
+  });
+  it("refuses when the linked Sale belongs to another instance", async () => {
+    vi.mocked(store.loadSaleLink).mockResolvedValueOnce({ id: "l", instance_id: "other", cin7_sale_id: "s" } as never);
+    await refused();
+  });
+  it("refuses when there is not exactly one active instance", async () => {
+    vi.mocked(singleActiveInstanceId).mockRejectedValueOnce(new Error("several Cin7 instances"));
+    expect((await post()).ok).toBe(false); expect(store.postClaimToCin7).not.toHaveBeenCalled();
+  });
+});
+
 describe("Sale creation is pinned to the expected NewQuip POC Cin7 instance", () => {
   const input = { confirmation: "x", customerName: "c", location: "l", revenueAccount: "200", cin7TaxRule: "t" };
   it("refuses, before any Cin7 call, when the organisation's single active instance is not the expected one", async () => {
     vi.mocked(singleActiveInstanceId).mockResolvedValueOnce("some-other-cin7-instance");
     const r = await actions.createCin7SaleAction("p", input);
-    expect(r.ok).toBe(false); expect(r.error).toMatch(/expected NewQuip POC Cin7 instance/);
+    expect(r.ok).toBe(false); expect(r.error).toMatch(/expected NewQuip Cin7 instance/);
     expect(saleStore.createSaleForProject).not.toHaveBeenCalled();
   });
   it("proceeds to the store (which applies the write gates) only for the expected instance", async () => {

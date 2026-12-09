@@ -26,6 +26,7 @@ import { NEWQUIP_POC_CIN7_INSTANCE_ID, OPERATIONAL_CUSTOMER_DENYLIST, isNewquipP
 import { buildCin7Port, singleActiveInstanceId } from "@/lib/projects/cin7-adapter";
 import { buildSaleCreationPort } from "@/lib/projects/cin7-sale-creation-adapter";
 import { createSaleForProject, loadCreation, reconcileSaleCreation, type CreationRow } from "@/lib/projects/cin7-sale-creation-store";
+import { recordVoidedInvoice, recordVoidedSale, type VoidResult } from "@/lib/projects/cin7-void-recovery";
 import { recoverLinkExistingSale } from "@/lib/projects/cin7-sale-recovery-store";
 import { listPostings, loadSaleLink, postClaimToCin7, reconcileClaimPosting, type PostingRow, type SaleLinkRow, type WriteGates } from "@/lib/projects/cin7-posting-store";
 
@@ -97,7 +98,7 @@ export async function recoverLinkCin7SaleAction(projectId: string, input: { sale
     if (!gates.isOrgAdmin) throw new Error("Only an organisation administrator can run Sale recovery (a break-glass action, not a Manager task).");
     const db = createServiceRoleClient();
     const instanceId = await singleActiveInstanceId(db, orgId);
-    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("Recovery can only verify a Sale on the expected NewQuip POC Cin7 instance; it is not.");
+    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("Recovery can only verify a Sale on the expected NewQuip Cin7 instance; it is not.");
     try {
       const link = await recoverLinkExistingSale(db, buildSaleCreationPort(db, orgId, instanceId), { ...gates, isManager: gates.isOrgAdmin === true }, email ?? "unknown", { orgId, projectId, instanceId, ...input });
       await logActivity(db, { orgId, actor: { userId, email }, action: "projects.cin7_sale_recovery_linked", summary: "ADMIN RECOVERY: linked an existing Cin7 Advanced Sale to a project after verifying it against the project's plan (read-only; nothing written to Cin7)", detail: { projectId, saleId: input.saleId.trim(), reason: input.reason.trim() } });
@@ -124,6 +125,9 @@ export async function postClaimToCin7Action(
     const db = createServiceRoleClient();
     const link = await loadSaleLink(db, orgId, projectId);
     if (!link) throw new Error("This project has no linked Cin7 Sale. Link one first.");
+    // Same instance verification as Sale creation: the single active instance AND the linked Sale's instance must both be the pinned one.
+    const instanceId = await singleActiveInstanceId(db, orgId);
+    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID || link.instance_id !== instanceId) throw new Error("An invoice can only be posted on the expected NewQuip Cin7 instance; the active instance or the linked Sale's instance is not it. Nothing was sent.");
     const r = await postClaimToCin7(db, buildCin7Port(db, orgId, link.instance_id), gates, email ?? "unknown", {
       orgId, projectId, claimId, confirmation, ...(physical && physical.lines.length ? { physicalLines: physical.lines, earlyReason: physical.earlyReason, deliveryId: physical.deliveryId } : {}),
     });
@@ -166,6 +170,40 @@ export async function reconcileClaimPostingAction(projectId: string, claimId: st
     const r = await reconcileClaimPosting(db, buildCin7Port(db, orgId, link.instance_id), gates, { orgId, projectId, claimId });
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.claim_cin7_reconcile", summary: `Reconciled a claim posting: ${r.state} (read-only against Cin7)`, detail: { projectId, claimId, postingId: r.posting.id, state: r.state } });
     return { ok: true, data: { state: r.state, message: r.message } };
+  } catch (e) {
+    return { ok: false, error: message(e) };
+  }
+}
+
+/** Manager only, reason required. READ-ONLY against Cin7: records that a claim's invoice is VOIDED there. */
+export async function recordVoidedInvoiceAction(projectId: string, claimId: string, reason: string): Promise<Cin7ActionResult<VoidResult>> {
+  try {
+    const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
+    const gates = await gatesFor(orgId);
+    const db = createServiceRoleClient();
+    await guardBillingScope(db, orgId, projectId, gates.isManager);
+    const link = await loadSaleLink(db, orgId, projectId);
+    if (!link) throw new Error("This project has no linked Cin7 Sale.");
+    const r = await recordVoidedInvoice(db, buildCin7Port(db, orgId, link.instance_id), gates, email ?? "unknown", { orgId, projectId, claimId, reason });
+    await logActivity(db, { orgId, actor: { userId, email }, action: "projects.claim_cin7_void_recorded", summary: "Recorded a voided Cin7 invoice (read-only against Cin7)", detail: { projectId, claimId, documents: r.documents, retryAllowed: r.retryAllowed, reason: reason.trim() } });
+    return { ok: true, data: r };
+  } catch (e) {
+    return { ok: false, error: message(e) };
+  }
+}
+
+/** Manager only, reason required. READ-ONLY against Cin7: records that the project's Sales Order is VOIDED there. */
+export async function recordVoidedSaleAction(projectId: string, reason: string): Promise<Cin7ActionResult<VoidResult>> {
+  try {
+    const { orgId, userId, email } = await requireModuleAccess(PROJECTS_MODULE.href);
+    const gates = await gatesFor(orgId);
+    const db = createServiceRoleClient();
+    await guardBillingScope(db, orgId, projectId, gates.isManager);
+    const instanceId = (await loadSaleLink(db, orgId, projectId))?.instance_id ?? (await loadCreation(db, orgId, projectId))?.instance_id;
+    if (!instanceId) throw new Error("This project has no Cin7 Sales Order to record.");
+    const r = await recordVoidedSale(db, buildSaleCreationPort(db, orgId, instanceId), gates, email ?? "unknown", { orgId, projectId, reason });
+    await logActivity(db, { orgId, actor: { userId, email }, action: "projects.cin7_sale_void_recorded", summary: "Recorded a voided Cin7 Sales Order (read-only against Cin7)", detail: { projectId, documents: r.documents, retryAllowed: r.retryAllowed, reason: reason.trim() } });
+    return { ok: true, data: r };
   } catch (e) {
     return { ok: false, error: message(e) };
   }
@@ -243,7 +281,7 @@ export async function resolveScopeItemAction(projectId: string, input: { itemId:
     const inst = await db.from("cin7_instances").select("id, name").eq("org_id", orgId).eq("active", true);
     if (inst.error) throw new Error(inst.error.message);
     const list = (inst.data ?? []) as Array<{ id: string; name: string }>;
-    if ((input.kind !== "EXCLUDE" || input.useSavedVersion !== undefined || input.saveAsReusable) && (list.length !== 1 || list[0].id !== NEWQUIP_POC_CIN7_INSTANCE_ID)) throw new Error("The SKU can only be verified against the single expected NewQuip POC Cin7 instance; it is not.");
+    if ((input.kind !== "EXCLUDE" || input.useSavedVersion !== undefined || input.saveAsReusable) && (list.length !== 1 || list[0].id !== NEWQUIP_POC_CIN7_INSTANCE_ID)) throw new Error("The SKU can only be verified against the single expected NewQuip Cin7 instance; it is not.");
     const port = input.kind !== "EXCLUDE" || input.useSavedVersion !== undefined ? buildSaleCreationPort(db, orgId, list[0].id) : { resolveProducts: async () => ({ ids: new Map<string, string>(), missing: [] as string[] }) };
     // A saved mapping is applied as an ordinary audited resolution: the project keeps its own copy and the version it came from.
     let lines = input.lines?.map((l) => ({ sku: l.sku, factor: l.factor, unit: l.unit })); // only sellable products: no role is ever accepted
@@ -286,7 +324,7 @@ export async function createCin7SaleAction(
     const gates = await gatesFor(orgId);
     const db = createServiceRoleClient();
     const instanceId = await singleActiveInstanceId(db, orgId);
-    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("A Sale can only be created on the expected NewQuip POC Cin7 instance; this organisation's active instance is not it.");
+    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("A Sale can only be created on the expected NewQuip Cin7 instance; this organisation's active instance is not it.");
     // Whatever way the account was entered, a known-unsupported one (inactive, special, liability) or an unknown code is refused before any Sale is attempted (read-only).
     if (gates.isManager && gates.writesEnabled && gates.orgEnabled) {
       const accountError = await verifyRevenueAccountForSale(db, orgId, instanceId, input.revenueAccount);
@@ -434,7 +472,7 @@ export async function verifyInvoiceStatusesAction(projectId: string): Promise<Ci
     if (!gates.orgEnabled) throw new Error("Not enabled for this organization.");
     if (!gates.isManager) throw new Error("Only a Manager can verify invoice statuses against Cin7.");
     const instanceId = await singleActiveInstanceId(db, orgId);
-    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("Invoice statuses can only be verified on the expected NewQuip POC Cin7 instance; it is not.");
+    if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("Invoice statuses can only be verified on the expected NewQuip Cin7 instance; it is not.");
     const link = await loadSaleLink(db, orgId, projectId);
     if (!link) throw new Error("No Cin7 Sales Order is linked to this project yet.");
     if (link.instance_id !== instanceId) throw new Error("The linked Sale belongs to a different Cin7 instance than the active one; nothing was read.");

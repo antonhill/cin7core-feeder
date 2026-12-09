@@ -2,10 +2,10 @@
 // requires login and server-side authorisation. Times are always SAST.
 import { DOC_TYPE_LABEL, type ApprovalRequestRow } from "./types";
 import { formatSast } from "./time";
-import { safeReason } from "./email-policy";
+import { deploymentOrigin, safeReason } from "./email-policy";
 
 export type NotificationKind = "SIGNED_OFF_FOR_REP" | "RETURNED_TO_ESTIMATOR_FOR_REP" | "APPROVED_FOR_REP" | "ESTIMATOR_ASSIGNED" | "MANAGER_SUBMITTED" | "RETURNED_TO_ESTIMATOR" | "RETURNED_TO_REP" | "SUBMITTED" | "REASSIGNED" | "REASSIGNED_AWAY" | "APPROVED" | "RETURNED" | "REJECTED" | "RESUBMITTED" | "OVERDUE" | "ESCALATED";
-export interface NotificationSpec { kind: string; recipient: string; subject: string; body: string }
+export interface NotificationSpec { kind: string; recipient: string; subject: string; body: string; /** The environment that queued it (read by approval_enqueue from migration 0145; ignored before). */ origin_env?: string }
 // Plain-text email: deliberately NOT the in-app formatter (src/lib/format-money.ts, which uses non-breaking spaces). This line is unchanged from before the D4 currency work.
 const rand = (c: number) => `R ${(c / 100).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -62,5 +62,5 @@ export function buildNotification(kind: NotificationKind, req: ApprovalRequestRo
     stageLink ? `Open: ${stageLink}` : `Open: ${link}`,
     stageLink ? `Approvals page: ${link}` : "",
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "");
-  return { kind: opts.kindKey ?? kind, recipient: to.toLowerCase(), subject: `NewQuip ${label} ${req.doc_ref}: ${HEADLINE[kind]}`, body: lines.join("\n") };
+  return { kind: opts.kindKey ?? kind, recipient: to.toLowerCase(), subject: `NewQuip ${label} ${req.doc_ref}: ${HEADLINE[kind]}`, body: lines.join("\n"), origin_env: deploymentOrigin(process.env) };
 }

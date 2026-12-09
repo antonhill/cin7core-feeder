@@ -32,5 +32,11 @@
       "path": "/api/notify-ship-by-changes",
       "schedule": "*/5 * * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "feature/newquip-rc2-integration": false,
+      "feature/newquip-hardening": false
+    }
+  }
 }

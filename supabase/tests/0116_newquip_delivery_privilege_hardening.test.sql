@@ -2,6 +2,8 @@
 -- Proves: anon has nothing; authenticated has SELECT only (no INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER); PUBLIC has nothing; RLS still isolates organisations;
 -- direct EXECUTE of the trigger functions is denied while the triggers still fire; the service role still works; no sequences were exposed.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.act_as(uid uuid) returns void language plpgsql as $$
 begin

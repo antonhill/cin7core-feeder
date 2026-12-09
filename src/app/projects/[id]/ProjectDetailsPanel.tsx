@@ -1,5 +1,6 @@
 "use client";
 
+import { displayLabel } from "@/newquip/display-label";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -53,7 +54,7 @@ export function ProjectDetailsPanel({ view, isAdmin, run, working, editable }: {
           ["Originating quote", project.originating_quote_ref ?? "—"], ["Salesperson", project.salesperson ?? "—"],
           ["Project manager", project.project_manager ?? "Not set"], ["Start date", project.start_date ?? "Not set"],
           ["Target completion", project.target_completion_date ?? "Not set"], ["Status", statusText(project.status)],
-          ["Tax", `${project.tax_rule ?? "—"} (${formatBps(project.tax_rate_bps)})`],
+          ["Tax", displayLabel(project.tax_rule ?? "—").includes(formatBps(project.tax_rate_bps)) ? displayLabel(project.tax_rule ?? "—") : `${displayLabel(project.tax_rule ?? "—")} (${formatBps(project.tax_rate_bps)})`],
         ].map(([k, v]) => (
           <div key={k}><dt className="text-xs text-slate-600">{k}</dt><dd className="mt-0.5 font-medium text-slate-900">{v}</dd></div>
         ))}
@@ -73,7 +74,7 @@ export function ProjectDetailsPanel({ view, isAdmin, run, working, editable }: {
             <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={working}>Cancel</Button>
           </div>
           {(working || dateOrder || !changed) && <DisabledReason id={`${uid}-details-save-reason`}>{working ? "Save details is disabled while another action is in progress." : dateOrder ? "Save details is disabled: the target completion date cannot be before the start date." : "Save details is disabled because nothing has changed yet."}</DisabledReason>}
-          <p className="max-w-prose text-xs text-slate-600">Only these three fields can be changed here. The approved quotation, contract value, tax and billing stages are fixed; use a Variation for any change to them.</p>
+          <p className="max-w-prose text-xs text-slate-600">Contract value, tax and billing stages are fixed; changes need a Variation.</p>
         </form>
       )}
       <Feedback k="details" />

@@ -58,7 +58,7 @@ export function DeliveryAllocationPanel({ view, section = "both" }: { view: Proj
     <div className="mt-6 space-y-6">
       {section !== "milestones" && <Panel>
         <div className="flex flex-wrap items-center justify-between gap-3"><PanelTitle>Delivery allocation</PanelTitle><Button size="sm" variant="secondary" disabled={busy} onClick={() => { setBusy(true); void load().finally(() => setBusy(false)); }}>{data ? "Refresh" : "Load deliveries"}</Button></div>
-        <p className="mt-1 text-xs text-slate-600">Deliveries are a logistics plan: which products go on which delivery. An allocation is a plan for invoicing only - it does not reserve stock in Cin7 and does not ship anything. It can never exceed the approved (or ordered) quantity. &quot;?&quot; means unknown, never zero.</p>
+        <p className="mt-1 text-xs text-slate-600">Planning only: no Cin7 stock is reserved or shipped. &quot;?&quot; means unknown, never zero.</p>
         {msg && <div className="mt-2"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
         {reg && reg.positions.length > 0 && (
           <div className="mt-3 overflow-x-auto">

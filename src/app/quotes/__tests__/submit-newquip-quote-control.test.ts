@@ -7,7 +7,7 @@ vi.mock("@/cin7/load-credentials", () => ({ loadCin7Credentials: vi.fn() }));
 vi.mock("@/cin7/customers", () => ({ fetchCustomerDefaults: vi.fn() }));
 vi.mock("@/cin7/reference-lookups", async (orig) => ({ ...(await orig<object>()), fetchAllTaxRules: vi.fn() }));
 vi.mock("@/lib/quote-submit", () => ({
-  claimQuoteCreation: vi.fn(), settleQuoteCreation: vi.fn(), releaseQuoteCreation: vi.fn(), markQuoteCreationAmbiguous: vi.fn(), discardQuoteClaim: vi.fn(), QUOTE_CLAIM_TTL_SECONDS: 600,
+  claimQuoteCreation: vi.fn(), settleQuoteCreation: vi.fn(), releaseQuoteCreation: vi.fn(), markQuoteCreationAmbiguous: vi.fn(), discardQuoteClaim: vi.fn(), readQuoteClaim: vi.fn(async () => null), QUOTE_CLAIM_TTL_SECONDS: 600,
 }));
 
 import { submitQuoteAction } from "../actions";
@@ -81,7 +81,7 @@ describe("NewQuip Toolbox quotation switch (independent of the Grower Cin7 write
     env({ NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED: "true" });
     vi.mocked(createServiceRoleClient).mockReturnValue(db(quote({ instance_id: OTHER_INSTANCE })));
     const r = await submitQuoteAction("q1");
-    expect(r.ok === false && r.error).toMatch(/not linked to the NewQuip POC Cin7 instance/);
+    expect(r.ok === false && r.error).toMatch(/not linked to the NewQuip Cin7 instance/);
     expect(loadCin7Credentials).not.toHaveBeenCalled(); expect(createSaleQuote).not.toHaveBeenCalled();
   });
   it("the module-access check still runs first (a user without Quotes access is refused)", async () => {

@@ -47,7 +47,7 @@ export interface GrowerRuleDef {
   /** Inferred relationship. Display-only; never priced. */
   hypothesis?: (input: GrowerConfigurationInput, hypothesisOf: (key: GrowerItemKey) => Hypothesis | null) => Hypothesis;
   /** Only set once NewQuip has confirmed the rule. Returns the PER-ROOM quantity. */
-  verifiedCompute?: (input: GrowerConfigurationInput) => number;
+  verifiedCompute?: (input: GrowerConfigurationInput) => number | null;
   /**
    * A confirmed MINIMUM / default. Produces a quantity (basis "system_default") that an estimator or the customer may
    * override — visibly, with a reason. Only for rules whose basis NewQuip has confirmed.

@@ -13,11 +13,11 @@ export const TONE_CLASSES: Record<AlertTone, string> = {
  * messages. `role="alert"` on danger/warning so assistive tech announces it
  * without the page needing to remember to add that itself.
  */
-export function Alert({ tone = "info", children }: { tone?: AlertTone; children: React.ReactNode }) {
+export function Alert({ tone = "info", live = true, children }: { tone?: AlertTone; /** False for a static notice that is part of the page: it is not announced as a live region. */ live?: boolean; children: React.ReactNode }) {
   const assertive = tone === "danger" || tone === "warning";
   return (
     <div
-      role={assertive ? "alert" : "status"}
+      role={live ? (assertive ? "alert" : "status") : undefined}
       className={`rounded-lg border px-3 py-2 text-sm ${TONE_CLASSES[tone]}`}
     >
       {children}

@@ -9,6 +9,9 @@ import { narrowTier } from "@/lib/approvals/role-switch-store";
 import { logActivity } from "@/lib/activity-log";
 import { createServiceRoleClient } from "@/supabase/server";
 import { QUOTES_MODULE } from "@/app/module-nav";
+import { assertQuoteAccessFor } from "./actor";
+import { toQuoteRoles } from "@/lib/approvals/roles";
+import { resolveRoles } from "@/lib/approvals/role-store";
 import { requireNewquipPocOrg } from "@/newquip/require-newquip-poc-org";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
@@ -28,7 +31,8 @@ async function actor() {
   let manager = false;
   try { await requireOrgAdmin("manage NewQuip product mappings"); manager = true; } catch { manager = false; } // fail closed
   if (manager) manager = await narrowTier(createServiceRoleClient(), orgId, access.userId, true);
-  return { orgId, userId: access.userId, email: access.email ?? "unknown", manager };
+  const roles = toQuoteRoles(await resolveRoles(createServiceRoleClient(), orgId, access.userId, manager));
+  return { orgId, userId: access.userId, email: access.email ?? "unknown", manager, roles, tier: manager ? ("admin" as const) : ("member" as const) };
 }
 
 /**
@@ -40,13 +44,13 @@ async function readActor() {
   const { orgId } = await requireNewquipPocOrg();
   const access = await requireModuleAccess(QUOTES_MODULE.href, { allowDemo: true });
   const acting = await resolveActing(access, QUOTES_MODULE.href);
-  if (acting.demo) return { orgId, userId: acting.userId, email: acting.email, manager: false };
+  if (acting.demo) return { orgId, userId: acting.userId, email: acting.email, manager: false, roles: toQuoteRoles(await resolveRoles(createServiceRoleClient(), orgId, acting.userId, false)), tier: "member" as const };
   return actor();
 }
 
 export async function getQuoteScopeAction(quoteId: string, draft?: QuoteDraft): Promise<MappingActionResult<QuoteScopeView & { canManageMappings: boolean }>> {
   try {
-    const a = await readActor();
+    const a = await readActor(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) throw new Error("Quote not found.");
@@ -82,7 +86,7 @@ export async function saveReusableMappingAction(packageKey: string, lines: Array
     const inst = await db.from("cin7_instances").select("id").eq("org_id", a.orgId).eq("active", true);
     if (inst.error) throw new Error(inst.error.message);
     const ids = ((inst.data ?? []) as Array<{ id: string }>).map((i) => i.id);
-    if (ids.length !== 1 || ids[0] !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("SKUs can only be verified against the single expected NewQuip POC Cin7 instance; it is not.");
+    if (ids.length !== 1 || ids[0] !== NEWQUIP_POC_CIN7_INSTANCE_ID) throw new Error("SKUs can only be verified against the single expected NewQuip Cin7 instance; it is not.");
     const saved = await saveMappingVersion(db, buildSaleCreationPort(db, a.orgId, ids[0]), { isManager: a.manager }, a.email, { orgId: a.orgId, packageKey, lines: lines.map((l) => ({ sku: l.sku, factor: l.factor, unit: l.unit, confirmQuantity: l.confirmQuantity })), reason }); // roles are never accepted: only sellable products
     await logActivity(db, { orgId: a.orgId, actor: { userId: a.userId, email: a.email }, action: "newquip.package_mapping_saved", summary: `Saved reusable mapping ${saved.package_key} v${saved.version} (no Cin7 write)`, detail: { packageKey: saved.package_key, version: saved.version, lines: saved.lines, reason } });
     return { ok: true, data: saved };

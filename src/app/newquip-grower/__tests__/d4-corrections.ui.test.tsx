@@ -75,10 +75,10 @@ async function open(stage = "2", state?: string, withManager = false) {
 
 // D4 audit corrections (display only). Class-level checks for the layout fixes; wording checks for the rest.
 describe("D4 corrections on the Solution Builder quote page", () => {
-  it("F-03: the page is titled Solution Builder and the breadcrumb says Solution Builder quotes", async () => {
+  it("F-03: the page is titled Solution Builder and the breadcrumb says Quotes", async () => {
     await open();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Solution Builder");
-    expect(screen.getByText(/Solution Builder quotes/)).toBeTruthy();
+    expect(screen.getByText("← Quotes")).toBeTruthy();
     expect(screen.queryByText(/Grower quotes/)).toBeNull();
   }, 30000);
 

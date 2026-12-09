@@ -89,7 +89,7 @@ describe("invoiceAuthorisation: concepts A and C", () => {
   it("A: Posted as INV-n · Reconciled <ts>; C: payment is never inferred", () => {
     const a = invoiceAuthorisation(posted(1, "AUTHORISED"), ref(vi_(1, "AUTHORISED", "AUTHORISED", "SAME")));
     expect(a.posting.text).toBe(`Posted as INV-1 · Reconciled ${T_REC}`);
-    expect(a.payment).toBe("Payment: not known to Toolbox");
+    expect(a.payment).toBe("Payment: not known here");
     expect(PAYMENT_TEXT).toBe(a.payment);
   });
   it("reconciliation without authorisation: reconciled and still not verified, no success", () => {

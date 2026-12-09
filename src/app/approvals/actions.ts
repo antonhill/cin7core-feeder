@@ -13,6 +13,7 @@ import {
   approvalsAvailable, decide, docHistory, failedEmails, recentEmails, retryAndDispatchEmail, sendPendingNow, listRequests, loadRequest, loadSettings, managerEmails, markNotificationsRead, markViewed, myNotifications, reassign, requestHistory, submitForApproval,
   type ApprovalCtx,
 } from "@/lib/approvals/approval-store";
+import { assertDocumentVisible, requestScope } from "@/lib/approvals/quote-scope";
 import { emailConfigStatus, sendEmail } from "@/lib/email/resend";
 import { applyEmailPolicy, approvalBaseUrl, displayEmailStatus, isRestricted, PREVIEW_EMAIL_ALLOWLIST } from "@/lib/approvals/email-policy";
 import { resolveActing } from "@/lib/demo-mode/context";
@@ -58,7 +59,8 @@ export async function getApprovalsDashboardAction(filters: QueueFilters = {}, so
     const db = createServiceRoleClient();
     const nowIso = new Date().toISOString();
     if (!(await approvalsAvailable(db))) return { ok: true, data: { available: false, me: ctx.email, isManager: ctx.isManager, nowIso, summary: summarise([], ctx.email, nowIso), awaitingMeIds: [], rows: [], needsPreparerAction: [], managers: [], failedEmails: [], recentEmails: [], unread: 0, settings: await loadSettings(db, ctx.orgId) } };
-    const all = await listRequests(db, ctx.orgId);
+    const visible = await requestScope(db, ctx);
+    const all = (await listRequests(db, ctx.orgId)).filter(visible);
     const myRoles = await resolveRoles(db, ctx.orgId, ctx.userId, ctx.isManager);
     const notes = await myNotifications(db, ctx.orgId, ctx.email, 200);
     return { ok: true, data: {
@@ -86,6 +88,7 @@ export async function getApprovalDetailAction(requestId: string): Promise<Approv
     const db = createServiceRoleClient();
     const req = await loadRequest(db, ctx.orgId, requestId);
     if (!req) return { ok: false, error: "Approval request not found." };
+    if (!(await requestScope(db, ctx))(req)) return { ok: false, error: "Approval request not found." };
     if (req.status === "PENDING") await markViewed(db, ctx, requestId).catch(() => undefined);
     const pending = req.status === "PENDING";
     const self = req.prepared_by_email === ctx.email;
@@ -126,6 +129,7 @@ export async function getDocumentApprovalAction(docType: ApprovalDocType, docId:
     const ctx = await context();
     const db = createServiceRoleClient();
     if (!(await approvalsAvailable(db))) return { ok: true, data: { available: false, latest: null, history: [] } };
+    await assertDocumentVisible(db, ctx, docType, docId);
     const history = await docHistory(db, ctx.orgId, docType, docId);
     const all = (await listRequests(db, ctx.orgId)).filter((r) => r.doc_type === docType && r.doc_id === docId).sort((a, b) => b.revision - a.revision);
     return { ok: true, data: { available: true, latest: all[0] ?? null, history } };
@@ -139,6 +143,7 @@ export async function submitDocumentForApprovalAction(docType: ApprovalDocType, 
     const ctx = await context();
     const db = createServiceRoleClient();
     if (!(await approvalsAvailable(db))) throw new Error("Approvals are not available yet (database migration pending).");
+    await assertDocumentVisible(db, ctx, docType, docId);
     const row = await submitForApproval(db, ctx, docType, docId, { assignTo });
     if (!ctx.demo) await logActivity(db, { orgId: ctx.orgId, actor: { userId: ctx.userId, email: ctx.email }, action: "approvals.submitted", summary: `Submitted ${docType.toLowerCase()} ${row.doc_ref} (revision ${row.revision}) for approval (no Cin7 write)`, detail: { requestId: row.id, docType, docId, revision: row.revision } });
     return { ok: true, data: row };
@@ -151,6 +156,8 @@ export async function decideApprovalAction(requestId: string, action: ApprovalAc
   try {
     const ctx = await context();
     const db = createServiceRoleClient();
+    const target = await loadRequest(db, ctx.orgId, requestId);
+    if (!target || !(await requestScope(db, ctx))(target)) throw new Error("Approval request not found.");
     const row = await decide(db, ctx, requestId, action, input);
     if (!ctx.demo) await logActivity(db, { orgId: ctx.orgId, actor: { userId: ctx.userId, email: ctx.email }, action: `approvals.${action.toLowerCase()}`, summary: `${action} ${row.doc_type.toLowerCase()} ${row.doc_ref} revision ${row.revision}${row.admin_override ? " (ADMIN OVERRIDE)" : ""} (approval only; no Cin7 write)`, detail: { requestId, docType: row.doc_type, docId: row.doc_id, revision: row.revision, reason: input.reason ?? null, override: row.admin_override } });
     return { ok: true, data: row };
@@ -162,7 +169,10 @@ export async function decideApprovalAction(requestId: string, action: ApprovalAc
 export async function reassignApprovalAction(requestId: string, newApprover: string, expectedVersion: number): Promise<ApprovalResult<ApprovalRequestRow>> {
   try {
     const ctx = await context();
-    return { ok: true, data: await reassign(createServiceRoleClient(), ctx, requestId, newApprover, expectedVersion) };
+    const rdb = createServiceRoleClient();
+    const target = await loadRequest(rdb, ctx.orgId, requestId);
+    if (!target || !(await requestScope(rdb, ctx))(target)) throw new Error("Approval request not found.");
+    return { ok: true, data: await reassign(rdb, ctx, requestId, newApprover, expectedVersion) };
   } catch (e) {
     return { ok: false, error: msg(e) };
   }

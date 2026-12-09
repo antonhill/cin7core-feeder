@@ -4,7 +4,8 @@
 // wrapper (src/lib/email/resend.ts); nothing reaches Cin7. Re-authorised inside EVERY action: the NewQuip org check, then the effective user's role (Demo Mode aware).
 // Sending is an explicit Rep action; recording a response needs the Rep or Manager role. Preview sends obey the server-side recipient allowlist. Only async functions
 // and erased types are exported.
-import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor } from "./actor";
+import { sastDate } from "@/lib/newquip-portal/validity";
+import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor, assertQuoteAccessFor } from "./actor";
 import { deliveryViewOf } from "./page-reads";
 import { createServiceRoleClient } from "@/supabase/server";
 import { loadQuote } from "@/lib/newquip-quotes/quote-store";
@@ -41,6 +42,10 @@ export interface DeliveryView {
   /** Rep / Manager: may verify or reject an emailed acceptance. */
   canReview: boolean;
   links: { state: "NONE" | "ACTIVE" | "EXPIRED" | "REVOKED"; expiresOn: string | null };
+  /** The pending acceptance was recorded by staff and has no evidence file yet (nothing to verify until one is attached). */
+  evidenceNeeded?: boolean;
+  /** Validity of the latest issued document (Africa/Johannesburg date), including any Manager extension. */
+  validity?: { until: string; expired: boolean; extensions: Array<{ until: string; reason: string; by: string; at: string }>; canExtend: boolean } | null;
   /** Cin7 contact emails of the selected customer. In Production any other recipient needs an audited reason. */
   contactEmails: string[];
   /** Preview / non-production: only these mailboxes are emailed. */
@@ -57,7 +62,7 @@ export async function getQuoteDeliveryAction(quoteId: string): Promise<DeliveryA
 /** Rep: email the approved, issued quotation PDF. `idempotencyKey` identifies the dialog, so a double click sends once. */
 export async function sendQuoteToCustomerAction(quoteId: string, req: SendRequest): Promise<DeliveryActionResult<{ view: DeliveryView; status: string; reused: boolean }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep")) throw new Error("Only a Rep can send a quotation to a customer.");
     const db = createServiceRoleClient();
     const r = await sendQuotationToCustomer(db, a.orgId, quoteId, { email: a.email, ownerEmail: ownerEmailOf(a) }, req, defaultDeps(db), process.env);
@@ -69,7 +74,7 @@ export async function sendQuoteToCustomerAction(quoteId: string, req: SendReques
 /** Rep: controlled retry of a FAILED send (one at a time; never an accepted one). */
 export async function retryQuoteSendAction(quoteId: string, sendId: string): Promise<DeliveryActionResult<{ view: DeliveryView; status: string }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep")) throw new Error("Only a Rep can send a quotation to a customer.");
     const db = createServiceRoleClient();
     const row = (await listSends(db, a.orgId, quoteId)).find((s) => s.id === sendId);
@@ -83,11 +88,11 @@ export async function retryQuoteSendAction(quoteId: string, sendId: string): Pro
 /** Rep or Manager: record the customer's acceptance / decline / change request against the current issued document, with evidence. */
 export async function recordCustomerResponseAction(quoteId: string, input: Omit<ResponseInput, "contact" | "responseId" | "evidenceCount"> & { contact?: StaffResponseInput["contact"] }): Promise<DeliveryActionResult<DeliveryView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!canRecordRole(a)) throw new Error("You do not have permission to record a customer response.");
     const db = createServiceRoleClient();
     const who = { email: a.email, ownerEmail: ownerEmailOf(a) };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = sastDate();
     // With a chosen responding contact (migration 0117) the shared record path validates and resolves it; the file-bearing variant is the upload route.
     const r = input.contact
       ? await recordStaffResponse(db, defaultDeps(db).storage, a.orgId, quoteId, who, { documentId: input.documentId, response: input.response, contact: input.contact, respondedOn: input.respondedOn, evidenceRef: input.evidenceRef, note: input.note }, [], today)
@@ -100,7 +105,7 @@ export async function recordCustomerResponseAction(quoteId: string, input: Omit<
 /** Rep or Manager: verify or reject an ACCEPTANCE that arrived through the customer's emailed link. Only a verified acceptance of the current issued document can lead to a Project. */
 export async function reviewCustomerResponseAction(quoteId: string, input: { responseId: string; decision: "VERIFIED" | "REJECTED"; note: string }): Promise<DeliveryActionResult<DeliveryView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!canRecordRole(a)) throw new Error("Only a Rep or Manager can verify a customer's acceptance.");
     const db = createServiceRoleClient();
     const r = await reviewResponse(db, a.orgId, quoteId, { email: a.email, ownerEmail: ownerEmailOf(a) }, input);
@@ -116,7 +121,7 @@ export async function reviewCustomerResponseAction(quoteId: string, input: { res
 /** Rep or Manager: withdraw every active emailed response link of the quotation (for example after a wrong recipient). A later send issues a fresh link. */
 export async function revokeResponseLinksAction(quoteId: string, reason: string): Promise<DeliveryActionResult<DeliveryView>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!canRecordRole(a)) throw new Error("You do not have permission to withdraw response links.");
     if ((reason ?? "").trim().length < 3) throw new Error("Give a reason for withdrawing the links.");
     const db = createServiceRoleClient();

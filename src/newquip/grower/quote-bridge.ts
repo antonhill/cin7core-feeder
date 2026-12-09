@@ -4,7 +4,7 @@ import { BUDGET_BASIS_PLAIN, budgetRateSellingPrice, usableBudgetBasis, type Bud
 import type { FeederVariant, GeneratedLine, GrowerItemKey, PenningPigSize } from "./types";
 import { confirmedBudgetDefaultSku } from "./budget-default-products";
 import { DOOR_SIZE_REQUIRED_REASON } from "./door-sizes";
-import { UAT_PROVISIONAL_PLAIN, uatRateFor, type UatProvisionalRate } from "./uat-provisional-basis";
+import { UAT_PROVISIONAL_PLAIN, UAT_PROVISIONAL_REASON, uatRateFor, type UatProvisionalRate } from "./uat-provisional-basis";
 import { INTERIM_PANEL_PLAIN, INTERIM_PANEL_REASON, interimPanelRate, type PanelSelection } from "./control-panel-interim";
 import { TEMPLATE_REVISION_LEGACY, TEMPLATE_REVISION_CURRENT, coolingPackageFor, type TemplateRevision, alternativesFor, estimatorPricedFor, feederSkuFor, isCatalogueDefaultItem, manualLinesFor, packageAutoConfirmable, packageFor, provisionalPackageBasis, recommendedSkuFor, type PackageComponent } from "./commercial";
 import { PENNING_RATE_PER_RM } from "./workbook-price-source";
@@ -399,7 +399,7 @@ export function buildBudgetQuote(generated: GeneratedLine[], opts: BudgetOptions
     if (uat) {
       const priced = budgetRateSellingPrice({ kind: "rate", amount: uat.amount, basis: "cost", evidence: { asOf: uat.asOf } } as never, opts.budgetMarkupBps ?? null, opts.budgetAsOf ?? new Date().toISOString().slice(0, 10));
       if (priced && budgetAllowed) {
-        bridge.push({ ...priceByPerson(g, priced.unitPriceExVat, "budget_rate", "UAT provisional costing assumption (not an approval)."), provisional: { plain: UAT_PROVISIONAL_PLAIN } });
+        bridge.push({ ...priceByPerson(g, priced.unitPriceExVat, "budget_rate", UAT_PROVISIONAL_REASON), provisional: { plain: UAT_PROVISIONAL_PLAIN } });
         continue;
       }
       if (priced) offered = { kind: "bom_cost_markup", plain: UAT_PROVISIONAL_PLAIN, detail: `${opts.doorSpecification}: BOM cost R${uat.amount.toLocaleString("en-ZA")} plus the project markup once, no freight = R${priced.unitPriceExVat.toLocaleString("en-ZA")} each ex VAT. UAT-only assumption, not an approved NewQuip price.` };

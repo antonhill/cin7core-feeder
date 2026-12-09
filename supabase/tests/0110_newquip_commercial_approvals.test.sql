@@ -2,6 +2,8 @@
 -- Covers: submit/resubmit/supersede, exact digest + version checks, reason rules, separation of duties + override, duplicate decisions, append-only
 -- history, notification dedupe, one PENDING per document, org isolation, grants and RLS.
 begin;
+-- 0141 removes PUBLIC's default EXECUTE; this test calls its own temporary helpers as client roles (rolled back with the test).
+alter default privileges for role postgres grant execute on functions to public;
 
 create or replace function pg_temp.act_as(uid uuid, mail text) returns void language plpgsql as $$
 begin

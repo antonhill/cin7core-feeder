@@ -8,7 +8,7 @@ import type { WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
 import { CHOICE_PRODUCT_NAMES, manualSelectionSkusFor, packageFor, type TemplateRevision } from "@/newquip/grower/commercial";
 import type { GrowerItemKey } from "@/newquip/grower/types";
 import { decodeManualReason, encodeManualReason, manualPriceComplete, money } from "@/newquip/quote/estimator-workspace";
-import { applyEditor, editorFrom, editorProblems, fxContext, isForeign, parseCostText, previewLine, type SkuEditor } from "@/newquip/quote/workspace-submission";
+import { applyEditor, editorFrom, editorProblems, fxContext, isForeign, markupInForceText, parseCostText, previewLine, type SkuEditor } from "@/newquip/quote/workspace-submission";
 import { ProductMappingPicker } from "./ProductMappingPicker";
 import { SupplierCostSection } from "./SupplierCostSection";
 
@@ -96,7 +96,8 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
           </div>
         </Section>
         <Section title="Selling price">
-          <p className="text-sm text-slate-800">The selling price is calculated by the pricing model from the landed cost and the project rule. {pv?.priceCents != null && <strong className="tabular-nums" data-testid="calc-price-inline">{money(pv.priceCents / 100)} each, ex VAT.</strong>}</p>
+          <p className="text-sm text-slate-800">Calculated from landed cost and the project rule. {pv?.priceCents != null && <strong className="tabular-nums" data-testid="calc-price-inline">{money(pv.priceCents / 100)} each, ex VAT.</strong>}</p>
+          <p className="mt-1.5 text-[12.5px] text-slate-700" data-testid="markup-source">{markupInForceText(bundle.current)}</p>
           <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={ed.override.on} disabled={disabled} onChange={(e) => set((d) => { d.override.on = e.target.checked; })} /><span><strong>Quote a different selling price for this product</strong> <span className="text-slate-700">(an exception: needs a reason, shown as an override, audited)</span></span></label>
           {ed.override.on && (
             <div className="mt-2 flex flex-wrap gap-4"><div className="w-44"><Input label="Selling price each (R)" inputMode="decimal" className="tabular-nums" value={ed.override.priceText} disabled={disabled} onChange={(e) => set((d) => { d.override.priceText = e.target.value; })} /></div><div className="min-w-[14rem] flex-1"><Input label="Reason for the override" value={ed.override.reason} disabled={disabled} onChange={(e) => set((d) => { d.override.reason = e.target.value; })} /></div></div>
@@ -112,18 +113,17 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
       </div>
       <aside aria-labelledby={`${testId}-calc`} className="flex min-w-0 flex-[1_1_16rem] flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 text-sm lg:max-w-xs" data-testid="live-calc">
         <h3 id={`${testId}-calc`} className="text-base font-bold">This line, as you type</h3>
-        {!pv ? <p className="text-slate-700">Complete the fields to see the calculated price. Nothing is shown from partly typed values.</p> : (
+        {!pv ? <p className="text-slate-700">Complete the fields to see the price.</p> : (
           <>
             <div className="flex justify-between"><span>Landed cost each</span><span className="tabular-nums">{pv.landedCents == null ? "—" : money(pv.landedCents / 100)}</span></div>
             <div className="flex justify-between font-bold"><span>Selling price each</span><span className="tabular-nums">{pv.priceCents == null ? "not priced" : money(pv.priceCents / 100)}</span></div>
             <div className="flex justify-between border-t border-slate-200 pt-2"><span>× {quantity.toLocaleString("en-ZA").replace(/\s/g, ",")}</span><strong className="tabular-nums">{pv.lineRevenueCents == null ? "—" : money(pv.lineRevenueCents / 100)}</strong></div>
             <div className="flex justify-between text-slate-700"><span>Indicative margin</span><span className="tabular-nums">{pv.margin?.marginPct == null ? "—" : `${pv.margin.marginPct.toFixed(1)}%`}</span></div>
-            <p className="text-xs font-semibold text-amber-900">UNVERIFIED. It becomes a verified margin only after a Manager verifies the cost.</p>
+            <p className="text-xs font-semibold text-amber-900">UNVERIFIED until a Manager verifies the cost.</p>
             {pv.issues.length > 0 && <ul className="list-disc pl-5 text-xs text-amber-900">{pv.issues.map((i) => <li key={i}>{i}</li>)}</ul>}
           </>
         )}
         {row && <p className="border-t border-slate-200 pt-2 text-xs text-slate-700" data-testid="stored-state">Saved state: {row.costStateText}.</p>}
-        <p className="text-xs text-slate-600">The calculation is the existing pricing model. Nothing here changes how a price is worked out.</p>
       </aside>
     </div>
   );
@@ -183,7 +183,7 @@ export function ManualPriceForm({ itemKey, label, quantity, existing, canEdit, p
         <div className="flex justify-between"><span>Price each</span><span className="tabular-nums">{unit && unit > 0 ? money(unit) : "—"}</span></div>
         <div className="flex justify-between text-slate-700"><span>Supplier cost</span><span>not applicable</span></div>
         <div className="flex justify-between text-slate-700"><span>Margin</span><span>none for this line</span></div>
-        {dec.legacy && existing && <p className="text-xs text-amber-900" data-testid="legacy-reason">This price was recorded before reason and evidence were kept separately. Its text is shown as the reason; add the evidence.</p>}
+        {dec.legacy && existing && <p className="text-xs text-amber-900" data-testid="legacy-reason">Earlier entry: its text is shown as the reason. Add the evidence.</p>}
       </aside>
     </div>
   );
@@ -279,7 +279,7 @@ export function M75PriceForm({ itemKey, label, quantity, existing, canEdit, save
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="m75-form">
       <Section title="M75 system price" hint={`${label} · per system, ex VAT`}>
-        <p className="mb-3 text-sm text-slate-800">The M75 system is priced by you, by design (client preference). It is not a product mapping and has no supplier cost, so there is no cost, exchange rate or verification step for it. A zero is never a price.</p>
+        <p className="mb-3 text-sm text-slate-800">Your price, by design: no supplier cost or verification.</p>
         <div className="w-56"><Input label="Price per system (R)" inputMode="decimal" className="tabular-nums" value={price} disabled={!canEdit || busy} onChange={(e) => { setSaved(null); setPrice(e.target.value); }} helperText="Required. Must be more than zero." /></div>
         {ok && unit !== null && <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm tabular-nums">{quantity.toLocaleString("en-ZA").replace(/\s/g, ",")} × {money(unit)} = <strong>{money(unit * quantity)}</strong> ex VAT</p>}
       </Section>

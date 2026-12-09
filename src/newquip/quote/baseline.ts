@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { GROWER_RULESET_VERSION, GROWER_TEMPLATE, POC_TAX } from "../grower/final-feedback";
 import { GROWER_RULES } from "../grower/rules";
+import { ruleDefsToGrowerRules } from "@/lib/newquip-builder/evaluator";
 import type { QuoteDraft } from "../grower/draft";
 import type { QuoteEvaluation } from "../grower/evaluate";
 import type { PricedBy } from "../grower/quote-bridge";
@@ -86,9 +87,16 @@ export interface AcceptedBaseline {
   exceptions?: BaselineException[];
   /** Server-set at approval from the server-owned POC flag AND the environment gate. Absent only on baselines sealed before this field existed (see approvedInPocMode). */
   pocPresentation?: boolean;
+  /**
+   * The published template version (builder, migration 0137) the quotation was pinned to, with the content hashes of the template and of the rule set it resolved to. Additive: absent on every
+   * baseline sealed before pinning existed (legacy, code-defined template), so no existing hash changes. Sealed with the baseline: a later template, rule or product version cannot reach it.
+   */
+  templatePin?: TemplatePin;
   /** Total contract value, ex VAT, integer cents. */
   contractCents: number;
 }
+
+export interface TemplatePin { templateVersionId: string; templateKey: string; version: number; contentHash: string; ruleSetVersionId: string; ruleSetContentHash: string }
 
 const cents = (rands: number): number => Math.round(rands * 100);
 
@@ -129,6 +137,8 @@ export interface BaselineInput {
   pocPresentation?: boolean;
   /** NQ-008B Phase 2: which SKUs with no captured supplier cost the CURRENT, independently verified supplier pricing covers (supplied by the caller; this module never imports the pricing model). */
   phase2Coverage?: (missingSkus: readonly string[]) => ReadonlySet<string>;
+  /** The pinned template version, resolved by the caller from the quotation's template_version_id (absent for a legacy quotation). */
+  templatePin?: TemplatePin;
 }
 
 type Budget = NonNullable<QuoteEvaluation["budget"]>;
@@ -172,13 +182,18 @@ export function buildAcceptedBaseline(i: BaselineInput): { baseline: AcceptedBas
     }];
   } else if (i.baselineException) throw new Error("No baseline exception applies to this quotation: nothing Estimator-priced is blocking the freeze.");
   const physicalCostEstimate = builtEstimate ? { ...builtEstimate, ...(draft.estimator.costBasis ? { costBasis: structuredClone(draft.estimator.costBasis) } : {}) } : undefined;
+  // A pinned quotation: the rule table is the frozen one, the frozen rule blob stays out of the sealed `estimator`, and the pin is recorded as the small, additive `templatePin`.
+  const pinned = draft.estimator.pinnedTemplate;
+  const ruleTable = pinned ? ruleDefsToGrowerRules(pinned.rules) : GROWER_RULES;
+  const { pinnedTemplate: _omit, ...estimatorWithoutPin } = draft.estimator; void _omit;
+  const templatePin: TemplatePin | undefined = i.templatePin ?? (pinned ? { templateVersionId: pinned.templateVersionId, templateKey: pinned.templateKey, version: pinned.version, contentHash: pinned.contentHash, ruleSetVersionId: pinned.ruleSetVersionId, ruleSetContentHash: pinned.ruleSetContentHash } : undefined);
   const baseline: AcceptedBaseline = {
     schemaVersion: 1,
     quote: { ref: i.quoteRef, revision: i.revision, customerName: draft.customerName.trim(), siteName: draft.siteName.trim(), quoteType: draft.quoteType },
     template: { id: GROWER_TEMPLATE.id, name: GROWER_TEMPLATE.name, version: GROWER_TEMPLATE.version, rulesetVersion: GROWER_RULESET_VERSION },
-    rules: GROWER_RULES.map((r) => ({ ruleId: r.id, itemKey: r.itemKey, classification: r.classification, treatment: r.treatment })),
+    rules: ruleTable.map((r) => ({ ruleId: r.id, itemKey: r.itemKey, classification: r.classification, treatment: r.treatment })),
     configuration: draft.config,
-    estimator: draft.estimator,
+    estimator: pinned ? (estimatorWithoutPin as QuoteDraft["estimator"]) : draft.estimator,
     calculatedOutputs: {
       floorAreaM2: ev.calc.derived.floorAreaM2,
       rooms: ev.calc.derived.rooms,
@@ -208,6 +223,7 @@ export function buildAcceptedBaseline(i: BaselineInput): { baseline: AcceptedBas
     ...(exceptions ? { exceptions } : {}),
     // Always an explicit boolean on a new seal: it is the server's own record of the basis, and what tells a new baseline from one sealed before this field existed (see approvedInPocMode).
     pocPresentation: i.pocPresentation === true,
+    ...(templatePin ? { templatePin: { ...templatePin } } : {}),
     contractCents: subtotalCents,
   };
   return { baseline: deepFreeze(baseline), hash: hashOf(baseline) };

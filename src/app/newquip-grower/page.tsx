@@ -63,7 +63,7 @@ export default function NewquipGrowerPage() {
           Grower House quotations: configure, cost and verify, approve, then send to the customer and hand over to a Project.
           Nothing on this page posts to Cin7 or Xero. The customer is emailed only when a Rep sends the quotation.
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/newquip-grower/project-templates" className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">Project templates</Link>
           <Link href="/newquip-grower/company-profile" className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">Company details</Link>
           {canSeeSettings && <Link href="/newquip-grower/commercial-settings" className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">Commercial settings</Link>}
@@ -88,8 +88,8 @@ export default function NewquipGrowerPage() {
               <TBody>
                 {rows.map((q) => (
                   <TR key={q.id}>
-                    <TD><Link className="inline-flex min-h-11 items-center font-medium text-indigo-700 hover:underline" href={`/newquip-grower/${q.id}`}>{q.quote_ref}</Link> <span className="text-xs text-slate-600">rev {q.revision}</span></TD>
-                    <TD>{q.customer_name || "—"}</TD>
+                    <TD className="whitespace-nowrap"><Link className="inline-flex min-h-11 items-center font-medium text-indigo-700 hover:underline" href={`/newquip-grower/${q.id}`}>{q.quote_ref}</Link> <span className="text-xs text-slate-600">rev {q.revision}</span></TD>
+                    <TD className="min-w-40">{q.customer_name || "—"}</TD>
                     <TD>{q.site_name || "—"}</TD>
                     <TD><Status tone={STATE_TONE[q.state]}>{stageLabelOf(q)}</Status></TD>
                     <TD className="text-sm text-slate-800" data-testid="waiting-on">{waitingOn(q)}</TD>

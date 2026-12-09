@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import { FakeDb } from "@/lib/projects/__tests__/fake-db";
 import { evaluateDraft } from "@/newquip/grower/evaluate";
 import { readyDraft } from "@/newquip/grower/__tests__/golden";
@@ -10,8 +10,13 @@ import { buildCustomerSnapshot, withChosenContact } from "../customer-snapshot";
 import { issueQuotationDocument, saveProfile, type DocumentDeps } from "../document-store";
 import { renderCustomerPdf } from "../customer-pdf";
 import { retryFailedSend, sendQuotationToCustomer, validateRequest, type SendFn } from "../send-store";
+import { approveForTest } from "./approve-for-test";
+// The clock stays inside the issued documents' validity; only Date is faked.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-29T08:00:00Z") }); });
+afterEach(() => { vi.useRealTimers(); });
 
-const PROFILE = { brandName: "TestBrand", legalName: "Test Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
+
+const PROFILE = { brandName: "TestBrand", legalName: "Fixture Company (Pty) Ltd", registrationNumber: "2012/123456/07", vatNumber: "4123456789", addressLines: ["1 Test Street", "Testville 0001"], phone: "000", email: "sales@testbrand.example", website: "", validityDays: 30, paymentTerms: "Fictitious fixture: 40% deposit, 55% on delivery, 5% on completion.", deliveryInstallationConditions: "Fictitious fixture: delivery to the site gate; installation on a cleared site.", termsAndConditions: "Fictitious fixture: terms and conditions for automated tests only.", acceptanceInstructions: "Fictitious fixture: reply to the sender to accept this quotation." };
 const PREVIEW: Record<string, string> = { VERCEL_ENV: "preview" }; const PROD: Record<string, string> = { VERCEL_ENV: "production", NEWQUIP_PRODUCTION_EMAIL_ENABLED: "true" };   // Production only sends after the explicit opt-in; PROD_OFF = no opt-in
 const PROD_OFF: Record<string, string> = { VERCEL_ENV: "production" };
 const approvals = { customerConfirmedAt: "t", customerConfirmedCents: 1, customerConfirmedBy: "rep.person@nq.example", handoffBy: "rep.person@nq.example", estimatorSignoffBy: "est.person@nq.example", estimatorSignoffAt: "t", managerApprovedBy: "mgr.person@nq.example", managerApprovedAt: "t" };
@@ -28,6 +33,7 @@ async function world() {
   const snap = withChosenContact(buildCustomerSnapshot({ ID: "c1", Name: "Boerdery (Pty) Ltd", Currency: "ZAR", Addresses: [{ Type: "Billing", Line1: "PO Box 1", DefaultForType: true }], Contacts: [{ Name: "Piet", Email: "piet@boerdery.example" }] }, "t"), { source: "CIN7_CONTACT", contactIndex: 0 });
   db.rows("newquip_quote_customers").push({ id: "s1", org_id: "org-a", quote_id: "q1", seq: 1, cin7_customer_id: "c1", snapshot: snap, snapshot_hash: "h", captured_by_email: "rep@x" });
   await saveProfile(db as never, "org-a", PROFILE, "m@x");
+  await approveForTest(db, "org-a", "q1");
   const { document } = await issueQuotationDocument(db as never, "org-a", "q1", { email: "mgr@x" }, NEWQUIP_STANDARD_SCHEDULE, deps);
   return { db, quote, deps, files, doc: document };
 }
@@ -182,9 +188,17 @@ describe("duplicate prevention, resend and retry", () => {
     });
     it("refuses an address that is neither a Cin7 contact of the customer nor an approved alternative", async () => {
       const w = await world(); const r = await go(w, bad(), { to: ["rep@sparkconsulting.co.za"] });
-      const row = w.db.rows("newquip_quote_sends")[0] as Record<string, unknown>; row.subject = "Quotation NQ-Q-0009 (revision 1) from X"; row.suppressed_emails = [];   // as if prepared outside Preview
+      const row = w.db.rows("newquip_quote_sends")[0] as Record<string, unknown>; row.subject = "Quotation NQ-Q-0009 (revision 1) from X"; row.suppressed_emails = []; row.origin_env = "production";   // as if prepared in Production
       const good = ok();
       await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PROD, good)).rejects.toThrow(/not a Cin7 contact/);
+      expect(good).not.toHaveBeenCalled(); expect(row.status).toBe("FAILED");
+    });
+    it("refuses a send tagged by another environment, and an untagged one, even when its subject and recipients look Production-like", async () => {
+      const w = await world(); const r = await go(w, bad(), { to: ["piet@boerdery.example"] }, PROD);
+      const row = w.db.rows("newquip_quote_sends")[0] as Record<string, unknown>; expect(row.origin_env).toBe("production");   // stamped at creation from the deployment's own environment
+      const good = ok();
+      row.origin_env = "uat"; await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PROD, good)).rejects.toThrow(/queued by the uat environment/);
+      row.origin_env = null; await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PROD, good)).rejects.toThrow(/no environment tag/);
       expect(good).not.toHaveBeenCalled(); expect(row.status).toBe("FAILED");
     });
     it("allows a Production-prepared send to the customer's own Cin7 contact", async () => {
@@ -232,5 +246,22 @@ describe("duplicate prevention, resend and retry", () => {
     expect(res.error.message).toMatch(/only the delivery outcome/);
     const res2 = (await w.db.from("newquip_quote_sends").update({ status: "FAILED" }).eq("id", r.send.id)) as unknown as { error: { message: string } };
     expect(res2.error.message).toMatch(/settled send/);
+  });
+});
+
+describe("a document issued earlier with test values cannot go out", () => {
+  const taint = (w: Awaited<ReturnType<typeof world>>) => { (w.db.rows("newquip_quote_documents")[0] as unknown as { content: { company: { email: string } } }).content.company.email = "sales@example.com"; };
+  it("send and re-send are refused and nothing is emailed", async () => {
+    const w = await world(); const send = ok();
+    const first = await go(w, send);
+    taint(w);
+    await expect(go(w, send, { idempotencyKey: "key-0002-bbbb", resendOfId: first.send.id, resendReason: "customer lost it" })).rejects.toThrow(/not sent: the company email is a test address/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it("a retry of a failed send is refused", async () => {
+    const w = await world(); const r = await go(w, bad()); const good = ok();
+    taint(w);
+    await expect(retryFailedSend(w.db as never, "org-a", r.send.id, w.deps, PREVIEW, good)).rejects.toThrow(/test address/);
+    expect(good).not.toHaveBeenCalled();
   });
 });

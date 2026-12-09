@@ -49,8 +49,20 @@ export interface EstimatorState {
    * 2026-11 reconfiguration (and it hashes exactly as before). Set only by createQuote for a NEW quotation and by the explicit adoption action; a saved draft can never set, clear or change it.
    */
   templateRevision?: "grower-2026-11";
+  /**
+   * SERVER-OWNED. The published builder template version this quotation was created under, WITH the frozen rule set it resolved to (migration 0137, `newquip_quotes.template_version_id`). Set only by createQuote, only while
+   * the pinned-template setting is on; ABSENT on every other quotation (which is then calculated from the built-in Grower rules and hashes exactly as before). A save can never set, change or clear it.
+   */
+  pinnedTemplate?: PinnedTemplate;
   /** Free-text assumptions that travel with the quote and are frozen in the baseline. */
   assumptions: string;
+}
+
+/** A frozen copy of what a quotation was pinned to: the template version, its content hash, and the exact rule set (with its own hash) the calculation runs from. Verified on every evaluation. */
+export interface PinnedTemplate {
+  templateVersionId: string; templateKey: string; version: number; contentHash: string;
+  ruleSetVersionId: string; ruleSetContentHash: string;
+  rules: import("@/lib/newquip-builder/rule-schema").RuleDef[];
 }
 
 export interface QuoteDraft {

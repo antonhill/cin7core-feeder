@@ -2,7 +2,7 @@
 
 // NewQuip: the BUDGET QUOTATION actions (customer UAT feedback). A Rep previews a provisional PDF and may send it to a customer (UAT: only an authorised test mailbox). LOCAL ONLY: nothing here reaches
 // Cin7, approves, issues, accepts or creates a Project; the only record is the audit trail. Re-authorised inside EVERY action. Only async functions and erased types are exported.
-import { authoriseActor, errText } from "./actor";
+import { authoriseActor, errText, assertQuoteAccessFor } from "./actor";
 import { createServiceRoleClient } from "@/supabase/server";
 import { budgetSendRefusal, prepareBudget, sendBudgetQuotation } from "@/lib/newquip-quotes/budget-quotation";
 import { latestProfile } from "@/lib/newquip-quotes/document-store";
@@ -25,7 +25,7 @@ const ID = /^[0-9a-f-]{36}$/i;
 
 export async function getBudgetStatusAction(quoteId: string): Promise<BudgetActionResult<BudgetStatus>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep") && !a.roles.has("estimator") && !a.roles.has("manager")) throw new Error("Not authorised.");
     if (!ID.test(quoteId)) throw new Error("Quotation not found.");
     const db = createServiceRoleClient();
@@ -44,7 +44,7 @@ export async function getBudgetStatusAction(quoteId: string): Promise<BudgetActi
  */
 export async function completeBudgetPricingAction(quoteId: string): Promise<BudgetActionResult<{ stillToRead: number; done: boolean; status: string }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep")) throw new Error("Only a Rep prices a draft.");
     if (!ID.test(quoteId)) throw new Error("Quotation not found.");
     const o = await completeAutoPricing(createServiceRoleClient(), { orgId: a.orgId, userId: a.userId, roles: a.roles, demo: !!a.demo }, quoteId, { budgetMs: 85_000 });
@@ -57,7 +57,7 @@ export async function completeBudgetPricingAction(quoteId: string): Promise<Budg
 
 export async function sendBudgetQuotationAction(quoteId: string, req: { to: string; message?: string; idempotencyKey: string; expectedDraftHash: string; acknowledgeIncomplete?: boolean }): Promise<BudgetActionResult<{ status: string; to: string; reused: boolean; testMode: boolean; incompleteCount: number }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!ID.test(quoteId)) throw new Error("Quotation not found.");
     const r = await sendBudgetQuotation(createServiceRoleClient(), { orgId: a.orgId, userId: a.userId, email: a.email, isRep: a.roles.has("rep") }, quoteId, req, process.env);
     if (r.status !== "ACCEPTED") return { ok: false, error: r.status === "SUPPRESSED" ? "Nothing was sent: that address is not permitted from this environment." : "The email provider did not accept the message. Nothing was delivered." };

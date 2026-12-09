@@ -211,6 +211,33 @@ describe("GATE 1 → 2 — Quote → Project, with no engineering recalculation"
   });
 });
 
+describe("retry after a partially created project", () => {
+  const partial = async () => {
+    const db = new FakeDb();
+    seedGoldenCatalogue(db as never, ORG);
+    const { id } = await acceptedQuote(db);
+    const { projectId } = await createProjectFromAcceptedQuote(db as never, ORG, "m@nq", id, POC_SIX_STAGE_SCHEDULE);
+    const allocations = db.rows("project_stage_allocations").length;
+    // as left by a crash before the allocations, activation and quote link
+    db.tables.project_stage_allocations = [];
+    db.rows("projects")[0].status = "DRAFT";
+    db.rows("newquip_quotes")[0].project_id = null;
+    return { db, id, projectId, allocations };
+  };
+  it("completes the draft before linking it", async () => {
+    const { db, id, projectId, allocations } = await partial();
+    expect(await createProjectFromAcceptedQuote(db as never, ORG, "m@nq", id, POC_SIX_STAGE_SCHEDULE)).toEqual({ projectId, created: false });
+    expect(db.rows("projects")[0].status).toBe("ACTIVE");
+    expect(db.rows("project_stage_allocations")).toHaveLength(allocations);
+  });
+  it("refuses to link a draft whose rows do not match the baseline", async () => {
+    const { db, id } = await partial();
+    db.rows("project_stages").pop();
+    expect(await err(createProjectFromAcceptedQuote(db as never, ORG, "m@nq", id, POC_SIX_STAGE_SCHEDULE))).toMatch(/does not match the approved baseline/);
+    expect(db.rows("newquip_quotes")[0].project_id).toBeNull();
+  });
+});
+
 describe("GATE 2 — progress, the R950,000 golden claim, Variation V001, revised contract", () => {
   async function projectAtGoldenPosition() {
     const db = new FakeDb();

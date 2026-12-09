@@ -121,7 +121,7 @@ export function currencyStatus(s: CustomerSnapshot): CurrencyStatus {
   const c = fieldValue(s.currency);
   if (!c) return { status: "MISSING", message: "Cin7 holds no currency for this customer; the quotation is in ZAR." };
   if (c.toUpperCase() === "ZAR") return { status: "ZAR" };
-  return { status: "INCOMPATIBLE", currency: c, message: `This customer is set up in ${c}. NewQuip customer quotations are ZAR only in this POC, so a quotation cannot be issued to them.` };
+  return { status: "INCOMPATIBLE", currency: c, message: `This customer is set up in ${c}. NewQuip customer quotations are ZAR only, so a quotation cannot be issued to them.` };
 }
 
 /** What is still missing before a customer document can be issued. Empty when nothing blocks. */

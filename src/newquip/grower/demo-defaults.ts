@@ -94,7 +94,7 @@ export function applyDemoDefaults(current: QuoteDraft): DemoLoad {
     // The customer the Rep selected is NOT part of the demonstration: it is kept exactly as it is (blank stays blank).
     customerName: current.customerName,
     // The template revision belongs to the QUOTATION, not to the demonstration values: it is carried over (a demonstration load must not move a quotation between templates).
-    estimator: { ...demo.estimator, ...(current.estimator.templateRevision ? { templateRevision: current.estimator.templateRevision } : {}), ...(current.estimator.costOverrides ? { costOverrides: structuredClone(current.estimator.costOverrides) } : {}) },
+    estimator: { ...demo.estimator, ...(current.estimator.templateRevision ? { templateRevision: current.estimator.templateRevision } : {}), ...(current.estimator.pinnedTemplate ? { pinnedTemplate: current.estimator.pinnedTemplate } : {}), ...(current.estimator.costOverrides ? { costOverrides: structuredClone(current.estimator.costOverrides) } : {}) },
   };
   return { draft, replaced };
 }
