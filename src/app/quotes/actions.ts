@@ -8,8 +8,8 @@ import { SETTLING_MESSAGE, hasSettled } from "@/lib/projects/posting-staleness";
 import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/toolbox-quote-write";
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
-import { guardProductionCin7Write } from "@/lib/projects/production-write-guard";
-import { enterWritePermit } from "@/lib/projects/production-write-permit";
+import { guardProductionCin7Write } from "@/lib/cin7-control/production-write-guard";
+import { enterWritePermit } from "@/lib/cin7-control/production-write-permit";
 import { fetchCustomerDefaults, type Cin7CustomerDefaults } from "@/cin7/customers";
 import { fetchProductTierPrices } from "@/cin7/products";
 import {

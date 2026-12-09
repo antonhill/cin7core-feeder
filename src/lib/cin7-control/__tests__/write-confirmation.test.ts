@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { FakeDb } from "./fake-db";
+import { FakeDb } from "@/lib/projects/__tests__/fake-db";
 import { consumeWriteConfirmation, issueWriteConfirmation, payloadHash, stableStringify } from "../write-confirmation";
 import { guardProductionCin7Write } from "../production-write-guard";
 import { currentWritePermit, runWithWritePermit, type WritePermit } from "../production-write-permit";
 import { decideProductionWrite, PRODUCTION_WRITE_ALLOWLIST, PRODUCTION_WRITES_FLAG } from "../production-write-control";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID as INST, NEWQUIP_POC_ORG_IDS } from "@/newquip/access";
-import { NEWQUIP_REQUIRED_SUPABASE_REF } from "../write-flag";
+import { NEWQUIP_REQUIRED_SUPABASE_REF } from "@/lib/projects/write-flag";
 
 vi.mock("server-only", () => ({}));
 const ORG = NEWQUIP_POC_ORG_IDS[0], ACCT = "11111111-2222-3333-4444-555555555555";

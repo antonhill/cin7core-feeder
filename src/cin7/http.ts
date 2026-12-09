@@ -2,7 +2,7 @@ import "server-only";
 import type { Cin7Credentials } from "@/cin7/types";
 import { buildCin7Url } from "@/cin7/api-origin";
 import { cin7ReadOnly } from "@/cin7/read-only";
-import { protectedWriteRefusal } from "@/lib/projects/production-write-permit";
+import { protectedWriteRefusal } from "@/lib/cin7-control/production-write-permit";
 import { acquireCin7Slot, reportCin7RateLimitCooldown } from "@/cin7/rate-limit";
 
 /** Cin7 Core returns 503 (not 429) when the 60/min limit is hit, with no Retry-After header. */

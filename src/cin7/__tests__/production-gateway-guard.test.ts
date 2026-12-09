@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cin7Request } from "../http";
-import { runWithWritePermit } from "@/lib/projects/production-write-permit";
+import { runWithWritePermit } from "@/lib/cin7-control/production-write-permit";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID as INST, NEWQUIP_POC_ORG_IDS } from "@/newquip/access";
 
 vi.mock("server-only", () => ({}));

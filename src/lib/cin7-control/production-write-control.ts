@@ -10,7 +10,7 @@
 // The caller must ALSO hold a single-use Manager confirmation for the exact write (write-confirmation.ts); this module only decides whether a write is permitted at all.
 // Nothing here enables anything: the switch and the allowlist are not set in any environment.
 import { cin7ReadOnly } from "@/cin7/read-only";
-import { supabaseWiring } from "./write-flag";
+import { supabaseWiring } from "@/lib/projects/write-flag";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID, NEWQUIP_POC_ORG_IDS } from "@/newquip/access";
 
 export const PRODUCTION_WRITES_FLAG = "NEWQUIP_PRODUCTION_CIN7_WRITES_ENABLED";

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { decideProductionWrite, isProtectedTarget, isUnrestrictedProduction, parseAllowlist, PRODUCTION_WRITE_ALLOWLIST, PRODUCTION_WRITES_FLAG, type WriteTarget } from "../production-write-control";
 import { currentWritePermit, protectedWriteRefusal, runWithWritePermit } from "../production-write-permit";
 import { NEWQUIP_POC_CIN7_INSTANCE_ID, NEWQUIP_POC_ORG_IDS } from "@/newquip/access";
-import { NEWQUIP_REQUIRED_SUPABASE_REF } from "../write-flag";
+import { NEWQUIP_REQUIRED_SUPABASE_REF } from "@/lib/projects/write-flag";
 
 vi.mock("server-only", () => ({}));
 
