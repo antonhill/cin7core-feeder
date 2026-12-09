@@ -14,7 +14,7 @@ create table if not exists newquip_quote_document_pdfs (
   created_at timestamptz not null default now()
 );
 alter table newquip_quote_document_pdfs enable row level security;
-revoke all on newquip_quote_document_pdfs from anon, authenticated, public;
+revoke all on newquip_quote_document_pdfs from anon, authenticated, public, service_role;   -- 0141's default privileges would otherwise leave service_role DELETE and TRUNCATE on write-once evidence
 grant select, insert on newquip_quote_document_pdfs to service_role;
 
 -- the copy is evidence of what was issued: it can be written once and never changed

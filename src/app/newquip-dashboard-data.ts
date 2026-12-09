@@ -7,6 +7,7 @@ import { requireModuleAccess } from "@/lib/authorization";
 import { PROJECTS_MODULE } from "@/app/module-nav";
 import { authoriseActor } from "@/app/newquip-grower/actor";
 import { filterVisibleQuotes } from "@/lib/newquip-quotes/quote-access";
+import { requestScope } from "@/lib/approvals/quote-scope";
 import { listQuotes } from "@/lib/newquip-quotes/quote-store";
 import { listRequests } from "@/lib/approvals/approval-store";
 import { listProjectViews } from "@/lib/projects/project-store";
@@ -30,16 +31,19 @@ export async function loadNewquipDashboard(orgId: string): Promise<NewquipDashbo
   const out: NewquipDashboardData = { roles: [], quotes: null, queue: [], approvalsPending: null, approvalsEnabled: !APPROVALS_DISABLED, activeProjects: null, claims: null };
   if (!isNewquipPocOrg(orgId)) return out; // defence in depth: only the NewQuip org is ever summarised here
 
+  let actor0: Awaited<ReturnType<typeof authoriseActor>> | null = null;
   try {
-    const actor = await authoriseActor(); // NewQuip org + Quotes module access + the viewer's effective process roles
+    const actor = await authoriseActor();
+    actor0 = actor; // NewQuip org + Quotes module access + the viewer's effective process roles
     out.roles = [...actor.roles];
     const rows = filterVisibleQuotes(actor, await listQuotes(db, actor.orgId));
     out.quotes = quoteStageCounts(rows.map((q) => ({ state: q.state, signed_off: !!q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash })));
     out.queue = queueFor(actor.roles, out.quotes);
   } catch { /* quotations unavailable to this viewer: that card shows as unavailable */ }
 
-  if (!APPROVALS_DISABLED) {
-    try { out.approvalsPending = (await listRequests(db, orgId)).filter((r) => r.status === "PENDING").length; } catch { /* unavailable */ }
+  if (!APPROVALS_DISABLED && actor0) {
+    const v0 = actor0;
+    try { { const visible = await requestScope(db, { orgId, userId: v0.userId, email: v0.email, isManager: v0.tier === "admin" }); out.approvalsPending = (await listRequests(db, orgId)).filter(visible).filter((r) => r.status === "PENDING").length; } } catch { /* unavailable */ }
   }
 
   try {

@@ -146,6 +146,31 @@ set role anon;
 do $$ begin if portal_link_pdf((select v from portal_fx where k = 'la')::uuid, repeat('1', 64), 'preview') is not null then raise exception 'a revoked link served its pdf'; end if; end $$;
 reset role;
 
+-- messages, not just "some error": contact validation, and a second link on a quotation that already has an acceptance waiting for verification
+do $$
+declare oa uuid := (select v from portal_fx where k = 'oa')::uuid; qa uuid := (select v from portal_fx where k = 'qa')::uuid; da uuid := (select v from portal_fx where k = 'da')::uuid; sa uuid; lc uuid := gen_random_uuid();
+begin
+  select send_id into sa from newquip_response_links where id = (select v from portal_fx where k = 'la')::uuid;
+  insert into newquip_response_links (id, org_id, quote_id, document_id, send_id, document_hash, baseline_hash, revision, customer_name, recipients, allowed_actions, token_hash, environment, expires_at, created_by_email)
+    values (lc, oa, qa, da, sa, repeat('d', 64), repeat('a', 64), 1, 'A', array['c2@x.test'], array['ACCEPTED','DECLINED'], repeat('3', 64), 'preview', now() + interval '7 days', 'rep-a@x.test');
+  insert into portal_fx values ('lc', lc::text);
+end $$;
+set role anon;
+do $$
+declare lc uuid := (select v from portal_fx where k = 'lc')::uuid; da uuid := (select v from portal_fx where k = 'da')::uuid; m text;
+begin
+  begin perform portal_record_response(lc, repeat('3', 64), 'preview', jsonb_build_object('response','DECLINED','document_id',da,'contact_name','','contact_company','','contact_email','nope'), '{"event":"DECLINED","subject":"s","body":"b"}'::jsonb); m := 'none';
+  exception when others then m := sqlerrm; end;
+  if m not like '%invalid contact details%' then raise exception 'contact validation did not run (%)', m; end if;
+  begin perform portal_record_response(lc, repeat('3', 64), 'preview', jsonb_build_object('response','DECLINED','document_id',da,'contact_name','Pieter','contact_company','Farm A','contact_email','p@a.test'), '{"event":"DECLINED","subject":"s","body":"b"}'::jsonb); m := 'none';
+  exception when others then m := sqlerrm; end;
+  if m not like '%acceptance pending%' then raise exception 'a response was allowed beside a pending acceptance (%)', m; end if;
+  begin perform portal_record_response(lc, repeat('3', 64), 'production', jsonb_build_object('response','DECLINED','document_id',da,'contact_name','Pieter','contact_company','Farm A','contact_email','p@a.test'), '{}'::jsonb); m := 'none';
+  exception when others then m := sqlerrm; end;
+  if m not like '%invalid link%' then raise exception 'wrong environment gave a different answer (%)', m; end if;
+end $$;
+reset role;
+
 select 'responses for A: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'oa')::uuid;
 select 'responses for B: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'ob')::uuid;
 select 'notifications (IN_APP SENT / EMAIL PENDING tagged / disallowed kind skipped): ' || string_agg(channel || ':' || status || ':' || coalesce(origin_env, 'null'), ', ' order by channel) from approval_notifications where dedupe_key in ('dk-1', 'dk-2', 'dk-3');

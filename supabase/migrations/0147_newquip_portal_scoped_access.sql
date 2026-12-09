@@ -56,35 +56,36 @@ declare
   l newquip_response_links; q newquip_quotes; d newquip_quote_documents; new_row newquip_quote_responses; v_request uuid; v_event text; v_rec text; v_channel text;
   v_printed text; v_until text; v_profile jsonb; v_today text := to_char((clock_timestamp() at time zone 'Africa/Johannesburg')::date, 'YYYY-MM-DD');
   v_name text := left(btrim(coalesce(p_response->>'contact_name', '')), 120); v_company text := left(btrim(coalesce(p_response->>'contact_company', '')), 160);
-  v_email text := left(lower(btrim(coalesce(p_response->>'contact_email', ''))), 254); v_note text := left(coalesce(p_response->>'note', ''), 2000);
+  v_email text := left(lower(btrim(coalesce(p_response->>'contact_email', ''))), 254); v_note text := left(coalesce(p_response->>'note', ''), 6000);
 begin
   select * into l from newquip_response_links where id = p_link_id for update;
   if not found or l.token_hash is distinct from p_secret_hash then raise exception 'portal: invalid link' using errcode = 'P0001'; end if;
   if l.environment is distinct from p_env then raise exception 'portal: invalid link' using errcode = 'P0001'; end if;
   if l.revoked_at is not null or l.expires_at <= clock_timestamp() or l.attempts >= 25 then raise exception 'portal: link not usable' using errcode = 'P0001'; end if;
-  if not ((p_response->>'response') = any (l.allowed_actions)) then raise exception 'portal: response not allowed for this link' using errcode = 'P0001'; end if;
+  if p_response->>'response' is null or not ((p_response->>'response') = any (l.allowed_actions)) then raise exception 'portal: response not allowed for this link' using errcode = 'P0001'; end if;
   if (p_response->>'document_id')::uuid is distinct from l.document_id then raise exception 'portal: wrong document' using errcode = 'P0001'; end if;
   if length(v_name) < 2 or length(v_company) < 2 or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'portal: invalid contact details' using errcode = 'P0001'; end if;
 
   -- the quotation and document must still be the ones the link was issued for
   select * into q from newquip_quotes where org_id = l.org_id and id = l.quote_id;
   if not found or q.state <> 'MANAGER_APPROVED_FINAL' or q.baseline_hash is distinct from l.baseline_hash or q.revision is distinct from l.revision then raise exception 'portal: quotation superseded' using errcode = 'P0001'; end if;
-  select * into d from newquip_quote_documents x where x.org_id = l.org_id and x.quote_id = l.quote_id
-    order by (coalesce(x.content->>'testOnly', 'false') = 'true'), x.version desc limit 1;   -- the latest REAL document (a UAT test document never supersedes it)
+  -- current document = the newest one (a UAT test document's own flow) or the latest REAL one (a test document never supersedes it): the application's isCurrentDocument
+  select * into d from newquip_quote_documents x where x.org_id = l.org_id and x.quote_id = l.quote_id and x.id = l.document_id
+    and (x.id = (select n.id from newquip_quote_documents n where n.org_id = l.org_id and n.quote_id = l.quote_id order by n.version desc limit 1)
+      or x.id = (select n.id from newquip_quote_documents n where n.org_id = l.org_id and n.quote_id = l.quote_id order by (coalesce(n.content->>'testOnly', 'false') = 'true'), n.version desc limit 1));
   if not found or d.id <> l.document_id or d.content_hash <> l.document_hash or d.revision <> l.revision or d.baseline_hash <> l.baseline_hash then raise exception 'portal: quotation superseded' using errcode = 'P0001'; end if;
   if exists (select 1 from newquip_quote_responses r where r.link_id = l.id) then raise exception 'portal: link already used' using errcode = '23505'; end if;
 
-  if p_response->>'response' = 'ACCEPTED' then
-    if exists (select 1 from newquip_quote_responses r where r.org_id = l.org_id and r.quote_id = l.quote_id and r.response = 'ACCEPTED' and (
+  if exists (select 1 from newquip_quote_responses r where r.org_id = l.org_id and r.quote_id = l.quote_id and r.response = 'ACCEPTED' and (
           (coalesce(r.origin, 'STAFF') = 'STAFF' and (r.contact_source is null or exists (select 1 from newquip_response_evidence e where e.response_id = r.id)))
        or (r.origin = 'CUSTOMER_LINK' and exists (select 1 from newquip_response_reviews v where v.response_id = r.id and v.decision = 'VERIFIED')))) then
-      raise exception 'portal: already accepted' using errcode = 'P0001';
-    end if;
-    if exists (select 1 from newquip_quote_responses r where r.org_id = l.org_id and r.quote_id = l.quote_id and r.document_id = d.id and r.response = 'ACCEPTED' and (
-          (r.origin = 'CUSTOMER_LINK' and not exists (select 1 from newquip_response_reviews v where v.response_id = r.id))
-       or (coalesce(r.origin, 'STAFF') = 'STAFF' and r.contact_source is not null and not exists (select 1 from newquip_response_evidence e where e.response_id = r.id)))) then
-      raise exception 'portal: acceptance pending' using errcode = 'P0001';
-    end if;
+    raise exception 'portal: already accepted' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from newquip_quote_responses r where r.org_id = l.org_id and r.quote_id = l.quote_id and r.document_id = d.id and r.response = 'ACCEPTED' and r.origin = 'CUSTOMER_LINK'
+        and not exists (select 1 from newquip_response_reviews v where v.response_id = r.id)) then
+    raise exception 'portal: acceptance pending' using errcode = 'P0001';
+  end if;
+  if p_response->>'response' = 'ACCEPTED' then
     select profile into v_profile from newquip_company_profiles where org_id = l.org_id order by version desc limit 1;
     v_printed := d.content->'quote'->>'validUntil';
     select max(x->>'until') into v_until from jsonb_array_elements(case when jsonb_typeof(v_profile->'validityExtensions') = 'array' then v_profile->'validityExtensions' else '[]'::jsonb end) x where x->>'documentId' = d.id::text and (x->>'until') ~ '^\d{4}-\d{2}-\d{2}$';
