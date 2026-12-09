@@ -129,3 +129,46 @@ Expected afterwards: the app states that it cannot replace the voided documents 
 **Stop at once if** a second document appears, any amount differs, a status is other than stated, or the app reports an uncertain outcome that its recovery check cannot settle.
 
 **Not covered live:** an ambiguous network failure cannot be forced safely, so it stays covered by automated tests only.
+
+## 6. Hardening cycle (`feature/newquip-hardening`): what changed, switches and deploy order
+
+Nothing in this section is applied, deployed or enabled anywhere. Every new database object below is in the repository only.
+
+**Application changes (no migration needed)**
+
+| Change | Effect |
+|---|---|
+| Verification independence | A person who created, handed off, sent, issued the response link for or recorded an acceptance cannot verify it. Rejecting stays allowed. A staff acceptance still waiting for its evidence file blocks verifying a competing emailed acceptance. |
+| Direct approval paths | When the approvals engine is off, claim, variation and quotation approval refuse the preparer. The engine's own audited override is unchanged. |
+| Invoice posting | Requires the single active instance and the linked Sale instance to be the pinned one. |
+| Test email | The UAT test-PDF email goes through the shared email policy. |
+
+**Migrations (numbering: 0142 and 0143 stay reserved for the designs in sections 3 and 4)**
+
+| Migration | Purpose | Depends on | Notes |
+|---|---|---|---|
+| 0144 | Serialises claim approval per project (advisory lock inside the existing guard). | 0101, 0103 | Replays the 0103 function plus one statement; a test fails if they drift. Two-session race script: `supabase/tests/claim-approval-race.sh`. |
+| 0145 | `origin_env` on the notification and send outboxes; write-once; `approval_enqueue` stores it. | 0110 (0117 for sends) | Nullable. Existing rows stay untagged. The application works before and after it. |
+| 0146 | Single-use Manager confirmations for Production Cin7 writes. | organisations | Service role only. |
+| 0147 | Three token-verified functions for the public portal. | 0117, 0110, 0145 | The portal uses them only with `NEWQUIP_PORTAL_DB_MODE=rpc`. |
+
+All four apply on a database without 0135 to 0141 and still apply when 0135 to 0141 follow (checked locally in both orders). They are written for 0141's rules: no `anon` or `authenticated` table grants; each function lists its grants.
+
+**Switches (all default OFF or unchanged; none is set anywhere)**
+
+| Variable | Meaning |
+|---|---|
+| `NEWQUIP_PRODUCTION_CIN7_WRITES_ENABLED` | Exactly `true`: the Production Cin7 write control may permit a write. Separate from the Preview/UAT switch and from the Toolbox quote switch. |
+| `NEWQUIP_PRODUCTION_CIN7_WRITE_ALLOWLIST` | Server-only list of `orgId:instanceId:cin7AccountId`. Empty or any malformed entry denies everything. |
+| `NEWQUIP_PORTAL_DB_MODE` | Exactly `rpc` selects the scoped portal functions; anything else keeps the service-role path. |
+
+**Production Cin7 write control.** In an unrestricted Production, a write for the NewQuip organisation or instance is refused by the Cin7 gateway unless the request holds a permit. A permit is issued only when the separate switch is on, the exact allowlist entry exists, the credential's Cin7 company is the approved one, the organisation has exactly one active instance, and a different Manager's single-use confirmation of that exact write (bound to organisation, instance, action and a hash of the payload, valid ten minutes) is spent. The audit entry is written before anything is sent. This also means the Toolbox quote switch cannot open Production by itself. Not built: the Manager confirmation screen and the wiring for Sale creation and invoice posting (they never run in Production today).
+
+**Data step needing owner approval (not run).** After 0145, queued emails from before the migration have no tag and an unrestricted Production will not send them. Decide whether to leave them (they stay suppressed), or to mark specific rows. Counting them first is read-only:
+
+```sql
+select channel, status, count(*) from approval_notifications where origin_env is null group by 1, 2 order by 1, 2;
+select status, count(*) from newquip_quote_sends where origin_env is null group by 1 order by 1;
+```
+
+**Deploy order when approved.** (1) Application code, which works without the migrations. (2) 0144 and 0145, then check that new notifications carry a tag. (3) 0146 with the control still OFF. (4) 0147, then separately switch the portal with `NEWQUIP_PORTAL_DB_MODE=rpc` on a preview first. Stored PDFs are read from Storage, so the portal project still holds a storage-capable credential until the issued PDF is made available some other way.
