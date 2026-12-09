@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -24,8 +24,7 @@ describe("0144 claim approval serialisation", () => {
     expect(iApproved).toBeGreaterThan(0); expect(iLock).toBeGreaterThan(iApproved); expect(iCheck).toBeGreaterThan(iLock);
   });
   it("no later migration redefines the guard (so 0144 is the current definition)", () => {
-    const { readdirSync } = require("node:fs") as typeof import("node:fs");
-    const later = readdirSync(dir).filter((f) => f.endsWith(".sql") && f > "0144_" && readFileSync(join(dir, f), "utf8").includes("function project_claims_guard"));
+    const later = readdirSync(dir).filter((f) => f.endsWith(".sql") && f.slice(0, 4) > "0144" && readFileSync(join(dir, f), "utf8").includes("function project_claims_guard"));
     expect(later).toEqual([]);
   });
 });
