@@ -2,5 +2,10 @@
   "framework": "nextjs",
   "installCommand": "cd .. && npm ci",
   "buildCommand": "next build",
-  "crons": []
+  "crons": [],
+  "git": {
+    "deploymentEnabled": {
+      "feature/newquip-hardening": false
+    }
+  }
 }
