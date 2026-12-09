@@ -16,6 +16,7 @@ export function settingsEntries(v: { isOrgAdmin: boolean; canSeeCost: boolean; d
   if (v.isManager) e.push({ href: "/newquip-grower/commercial-settings", label: "Commercial settings", description: "Cost-age escalation, exchange rates, freight and markup used by automatic supplier pricing (Manager only)." });
   if (v.isManager) e.push({ href: "/newquip-grower/builder", label: "Product catalogue and rules", description: "Versioned products, packages and quantity rules: draft, test, publish and retire (Manager publishes; Estimators draft)." });
   if (v.isManager || v.isOrgAdmin) e.push({ href: "/newquip-grower/team", label: "Team and invitations", description: "Invite people to NewQuip and choose their role: Rep, Estimator or Manager (Manager only)." });
+  if (v.isManager && !v.demo) e.push({ href: "/newquip-grower/write-confirmations", label: "Production write confirmations", description: "Confirm one specific Production Cin7 write for someone else to submit. Production writes stay off unless the separate controls are enabled (Manager only)." });
   if (v.isOrgAdmin) e.push({ href: "/settings/members", label: "Members", description: "Invite people and manage who can use NewQuip." });
   e.push(
     { href: "/settings/security", label: "Security", description: "Two-factor authentication and sign-in security." },

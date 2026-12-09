@@ -9,6 +9,7 @@ import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/too
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
 import { guardProductionCin7Write } from "@/lib/cin7-control/production-write-guard";
+import { TOOLBOX_QUOTE_SUBMIT_ACTION, toolboxQuoteSubmitPayload } from "@/lib/cin7-control/toolbox-quote-payload";
 import { enterWritePermit } from "@/lib/cin7-control/production-write-permit";
 import { fetchCustomerDefaults, type Cin7CustomerDefaults } from "@/cin7/customers";
 import { fetchProductTierPrices } from "@/cin7/products";
@@ -603,7 +604,7 @@ export async function submitQuoteAction(quoteId: string, productionConfirmationI
     if (newquip) {
       // PRODUCTION control (default OFF): in an unrestricted Production the NewQuip company needs the separate switch, the exact allowlist entry, the matching Cin7 company, a single active
       // instance and a single-use Manager confirmation of THIS write. It also stops the Cin7 gateway itself, so the Toolbox quote switch above can never open it on its own.
-      const pg = await guardProductionCin7Write(db, process.env, { orgId, instanceId: q.instance_id, action: "toolbox.quote.submit", payload: { quoteId, instanceId: q.instance_id, customer: q.customer_name, location: q.location, lines: lineRows }, confirmationId: productionConfirmationId ?? null, actor: { userId, email: email ?? "unknown" } });
+      const pg = await guardProductionCin7Write(db, process.env, { orgId, instanceId: q.instance_id, action: TOOLBOX_QUOTE_SUBMIT_ACTION, payload: toolboxQuoteSubmitPayload({ quoteId, instanceId: q.instance_id, customer: q.customer_name, location: q.location }, lineRows ?? []), confirmationId: productionConfirmationId ?? null, actor: { userId, email: email ?? "unknown" } });
       if (!pg.ok) return { ok: false, error: pg.error };
       if (pg.permit) enterWritePermit(pg.permit);
     }
