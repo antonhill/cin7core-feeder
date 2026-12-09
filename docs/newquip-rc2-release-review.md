@@ -172,3 +172,34 @@ select status, count(*) from newquip_quote_sends where origin_env is null group 
 ```
 
 **Deploy order when approved.** (1) Application code, which works without the migrations. (2) 0144 and 0145, then check that new notifications carry a tag. (3) 0146 with the control still OFF. (4) 0147, then separately switch the portal with `NEWQUIP_PORTAL_DB_MODE=rpc` on a preview first. Stored PDFs are read from Storage, so the portal project still holds a storage-capable credential until the issued PDF is made available some other way.
+
+### 6.1 Completion of the release blockers (same branch)
+
+| Blocker | What was done | Still open |
+|---|---|---|
+| Rep isolation | One policy (`src/lib/newquip-quotes/quote-access.ts`): a Manager (or organisation admin) sees every quotation; an Estimator sees quotations that have reached estimating plus their own; a Rep sees quotations they created or handed off. Enforced on the server in every quotation action (a source test fails if a new action takes a quotation id without the check), the six quotation download/preview/upload routes, the quotation list, the dashboard, every report, and the approvals queue, detail, history, submit, decide and reassign. A refusal reads exactly like "not found". No migration. | Projects, claims and variations are not Rep-scoped (Project creation is Manager-only). Reassigning a quotation to another Rep is not built: a Manager acts on it. Existing quotations with no recorded creator are visible to Managers only. |
+| Portal Storage credential | Migration 0148 stores a write-once database copy of each issued PDF and adds `portal_link_pdf` (secret-verified, bound to the link's own current document). In rpc mode the portal never creates a service-role client. | Documents issued before 0148 have no copy until an owner-approved `backfillDocumentPdfCopies` run (it verifies each file against its issued SHA-256). Until then the portal in rpc mode says the PDF is unavailable. The key can be removed from the portal project only after the backfill and a preview test. |
+| 0147 recipients, content, superseded quotations | Reviewed independently; two blocking findings fixed (recipients and content were caller-controlled; superseded quotations were not refused). Re-review requested after the fix; see the release report. | |
+| Manager confirmation screen | Settings, Production write confirmations (Manager, two-factor, never Demo Mode). Shows the exact quotation, refuses unless the Production control would otherwise permit the write, issues a single-use ten-minute code bound to the reviewed content. The submitter pastes the code into Quotes; a different person must submit. Confirm and submit hash the same canonical payload. | Only Toolbox quotation submits are wired. Sale creation and invoice posting for Projects are protected by the Cin7 gateway guard but have no confirmation flow, and never run in Production today. |
+| `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED` | See 6.2. | Value unreadable. |
+| Independent approval restriction | See 6.3. | Owner confirmation. |
+| Untagged queued emails | Left exactly as they are: nothing marks, releases, suppresses or re-queues them. An unrestricted Production does not send them; Preview and UAT now also leave other environments' rows untouched. | Owner decides later. |
+
+**Order matters.** Apply migrations in numeric order. 0141 revokes `anon` EXECUTE on every function present when it runs, so applying 0141 after 0147 or 0148 would silently disable the portal functions (they fail closed).
+
+### 6.2 `NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED` (inspected, not changed)
+
+Read-only inspection with the Vercel CLI (metadata only, no value requested, nothing pulled):
+
+| Project | Environment | Entry |
+|---|---|---|
+| cin7core-feeder | Production | exists; type "Secret" (Vercel sensitive: the value is write-only and is never returned by the API, the CLI or the dashboard); last set about 12 days before this check |
+| cin7core-feeder | Preview, Development | not present |
+
+So the setting exists but its value cannot be read by anyone, including the owner. **Treat it as unknown.** The only ways to learn it are a controlled read-only observation (not possible without attempting a write, which is not allowed) or to overwrite it, which is a production change that needs your approval. The Production write control in this branch makes the question moot once deployed: the Cin7 gateway refuses every NewQuip write in an unrestricted Production unless the separate switch, allowlist, company check and a different Manager's confirmation all hold, whatever this variable says. Until that deployment, a `true` value could allow Toolbox quotation submits to reach Cin7. If you want certainty before then, the safe change is to set it to `false` (your decision; not done).
+
+### 6.3 The independent-approval restriction
+
+Scope, from the code: the verification rule (nobody who created, handed off, sent, issued a link for or recorded an acceptance may verify it) is in the NewQuip quotation module, which no other customer uses. The "preparer cannot approve" rule on the direct (non-engine) paths applies to NewQuip quotations and variations (NewQuip-only actions) and, after this change, to claims only for NewQuip organisations; every other organisation keeps its previous behaviour. The direct paths run only when the approvals engine is off or its migration is missing; with the engine on, the engine's own rules apply as before, including its audited override.
+
+One-person organisations: with the engine on, a single person can still approve with the engine's audited override. With the engine off, the direct path has no override, so a one-person NewQuip organisation cannot approve its own claim, variation or quotation. A one-person organisation can never verify its own customer acceptance (no override exists). That is deliberate for a commercial control, but it is **your decision to confirm**: the alternative is an audited override for verification, reason recorded, Manager only.

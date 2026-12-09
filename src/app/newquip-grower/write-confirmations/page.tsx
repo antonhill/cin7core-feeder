@@ -74,7 +74,7 @@ export default function WriteConfirmationsPage() {
             <PanelTitle>Recent confirmations</PanelTitle>
             {ov.recent.length === 0 ? <p className="mt-1 text-sm text-slate-600">None yet.</p> : (
               <ul className="mt-2 divide-y text-sm">
-                {ov.recent.map((c) => <li key={c.id} className="py-2">{new Date(c.created_at).toLocaleString("en-ZA")} · {c.confirmed_by_email} · {c.consumed_at ? `used by ${c.consumed_by_email}` : new Date(c.expires_at).getTime() < Date.now() ? "expired unused" : "open"} · {c.reason}</li>)}
+                {ov.recent.map((c) => <li key={c.id} className="py-2">{new Date(c.created_at).toLocaleString("en-ZA")} · {c.confirmed_by_email} · {c.consumed_at ? `used by ${c.consumed_by_email}` : `unused, expires ${new Date(c.expires_at).toLocaleTimeString("en-ZA")}`} · {c.reason}</li>)}
               </ul>
             )}
           </Panel>

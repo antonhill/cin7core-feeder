@@ -242,7 +242,7 @@ export async function approveClaimAction(projectId: string, claimId: string): Pr
     await requireBusinessManager("approve a progress claim");
     const db = createServiceRoleClient();
     if (await approvalsAvailable(db)) await decideDocument(db, legacyCtx(orgId, userId, email, true), "CLAIM", claimId, "APPROVE"); // one approval path: separation of duties, digest, history
-    else await approveClaim(db, orgId, email ?? "unknown", projectId, claimId, { enforceSeparation: true });
+    else await approveClaim(db, orgId, email ?? "unknown", projectId, claimId, { enforceSeparation: isNewquipPocOrg(orgId) }); // other organisations keep their existing behaviour
     await logActivity(db, { orgId, actor: { userId, email }, action: "projects.claim_approved", summary: "Approved a project progress claim (value reserved; no Cin7 write)", detail: { projectId, claimId } });
     return { ok: true, data: null };
   } catch (e) {

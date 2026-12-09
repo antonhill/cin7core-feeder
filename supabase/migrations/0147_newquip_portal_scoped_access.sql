@@ -3,6 +3,8 @@
 -- switched over (NEWQUIP_PORTAL_DB_MODE=rpc, a separate owner-approved configuration change). Until then the portal behaves exactly as before.
 -- Depends on 0117 (response links, responses, reviews, evidence), 0110 (approval_notifications) and 0145 (origin_env on approval_notifications); standalone otherwise.
 --
+-- ORDER: apply in numeric order. 0141 revokes anon EXECUTE on every function that exists when it runs, so if 0141 is applied AFTER 0147/0148 the portal functions stop working (they fail closed, never open).
+--
 -- Why: the portal used the service-role key, which can read and write every table in every organisation. These three functions are the ONLY database operations the portal needs. Each:
 --   * is SECURITY DEFINER with a fixed search_path, executable by anon and service_role only (PUBLIC revoked);
 --   * authenticates by the SHA-256 of the emailed secret (the same value the link row stores) and answers "no such link" for any mismatch, so it reveals nothing about other links;

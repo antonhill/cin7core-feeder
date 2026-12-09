@@ -24,7 +24,7 @@ describe("a quote whose Cin7 outcome is unknown", () => {
     const retry = await screen.findByRole("button", { name: "Check Cin7 & retry" });
     expect(screen.queryByText(/Submitted to Cin7 — read only/)).toBeNull();
     fireEvent.click(retry);
-    await waitFor(() => expect(actions.submitQuoteAction).toHaveBeenCalledWith("q1"));
+    await waitFor(() => expect(actions.submitQuoteAction).toHaveBeenCalledWith("q1", undefined));
     expect(actions.saveQuoteAction).not.toHaveBeenCalled();
     await screen.findByText(/Submitted to Cin7 as SO-1/);
   });
