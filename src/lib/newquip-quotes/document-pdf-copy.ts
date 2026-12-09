@@ -35,6 +35,9 @@ export async function backfillDocumentPdfCopies(
     if (l.error) throw new Error(`backfill: ${l.error.message}`);
     linked = new Set(((l.data ?? []) as Array<{ document_id: string }>).map((x) => x.document_id));
   }
+  // PostgREST returns at most 1000 rows per query: refuse rather than plan from a silently truncated list
+  for (const [n, r] of [["documents", docs.data], ["copies", have.data]] as const) if ((r ?? []).length >= 1000) throw new Error(`backfill: ${n} list reached the 1000-row query limit; page the query before relying on these counts`);
+  if (linked && linked.size >= 1000) throw new Error("backfill: link list reached the 1000-row query limit; page the query before relying on these counts");
   const out = { copied: 0, already: 0, mismatched: [] as string[], failed: [] as string[], skippedUnlinked: 0, dryRun };
   for (const d of (docs.data ?? []) as Array<{ id: string; storage_path: string; content_hash: string }>) {
     if (done.has(d.id)) { out.already += 1; continue; }

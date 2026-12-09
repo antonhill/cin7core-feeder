@@ -46,9 +46,9 @@ $$;
 -- Everything that decides WHO is told, WHAT the audit says and WHETHER the response is allowed is computed here, not taken from the caller:
 --   * org, quotation, document, origin, link and environment come from the link; the response must be one the link allows;
 --   * the quotation must still be approved at the link's revision and baseline, the link's document must be the current one with the link's hash,
---     the link must be unrevoked, unexpired, under its attempt cap and unused, and an ACCEPTANCE is refused when the quotation is already accepted, an acceptance is
---     waiting for verification, a staff acceptance is waiting for its evidence, or the validity date (with any Manager extension) has passed;
---   * recipients are only the staff on the quotation (creator, hand-off Rep) and the link's issuer; the notification kind is one of five fixed events; the dedupe key,
+--     the link must be unrevoked, unexpired, under its attempt cap and unused, and an ACCEPTANCE is refused when the quotation is already accepted, an acceptance (of any response kind) is
+--     waiting for verification, or, for an ACCEPTED response, the validity date (with any Manager extension) has passed;
+--   * recipients are only the staff on the quotation (creator, hand-off Rep) and the link's issuer; the notification kind is one of three fixed events (ACCEPTED_PENDING, DECLINED, CHANGES_REQUESTED); the dedupe key,
 --     environment tag and audit entry are built here. The caller supplies only the event name and the human-readable subject and body (capped).
 create or replace function portal_record_response(p_link_id uuid, p_secret_hash text, p_env text, p_response jsonb, p_notification jsonb) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$

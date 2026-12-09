@@ -24,6 +24,7 @@ async function main(): Promise<void> {
     if (dry.mismatched.length || dry.failed.length) throw new Error("Refusing: some files do not verify. Resolve those first.");
   }
   const r = await run(url, key, org, !apply);
+  if (apply && r.copied !== Number(arg("expect-copy"))) console.error(`WARNING: copied ${r.copied}, not the approved ${arg("expect-copy")}. Investigate before continuing.`);
   console.log(JSON.stringify({ mode: apply ? "APPLIED" : "DRY RUN (nothing written)", wouldCopyOrCopied: r.copied, alreadyCopied: r.already, notLinkedSkipped: r.skippedUnlinked, hashMismatches: r.mismatched.length, failures: r.failed.length, mismatchedDocumentIds: r.mismatched, failedDocumentIds: r.failed }, null, 2));
 }
 
