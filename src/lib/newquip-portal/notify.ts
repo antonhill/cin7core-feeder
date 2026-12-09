@@ -62,12 +62,9 @@ export interface NotifyParams {
   internalBaseUrl?: string | null;
 }
 
-export async function queueResponseNotifications(db: Db, p: NotifyParams): Promise<{ notified: number }> {
+/** The notification text and one row per recipient and channel. Pure: both the service path (inserts them) and the portal's rpc path (passes them to the database function) use it. */
+export function buildResponseNotifications(p: NotifyParams, requestId: string | null): { kind: string; subject: string; body: string; rows: Array<{ recipient: string; channel: "IN_APP" | "EMAIL"; dedupe_key: string }> } {
   const to = uniq(p.recipients);
-  if (!to.length) return { notified: 0 };
-  let requestId: string | null = null;
-  const rq = await db.from("approval_requests").select("id, revision").eq("org_id", p.orgId).eq("doc_type", "QUOTE").eq("doc_id", p.quoteId);
-  if (!rq.error) requestId = ((rq.data ?? []) as Array<{ id: string; revision: number }>).sort((a, b) => b.revision - a.revision)[0]?.id ?? null;
   const copy = COPY[p.event];
   const r = p.response;
   const who = safeCustomerText(r.origin === "CUSTOMER_LINK" ? `${r.contact_name}${r.contact_company ? `, ${r.contact_company}` : ""}` : r.contact_name, 160);
@@ -82,16 +79,23 @@ export async function queueResponseNotifications(db: Db, p: NotifyParams): Promi
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
   const subject = `NewQuip Quotation ${p.quoteRef}: ${copy.headline}`;
   const kind = `CUSTOMER_${p.event}`;
+  const rows = to.flatMap((recipient) => (["IN_APP", "EMAIL"] as const).map((channel) => ({ recipient, channel, dedupe_key: `${kind}:${requestId ?? p.quoteId}:${recipient}:${channel}:${r.id}` })));
+  return { kind, subject, body, rows };
+}
+
+export async function queueResponseNotifications(db: Db, p: NotifyParams): Promise<{ notified: number }> {
+  if (!uniq(p.recipients).length) return { notified: 0 };
+  let requestId: string | null = null;
+  const rq = await db.from("approval_requests").select("id, revision").eq("org_id", p.orgId).eq("doc_type", "QUOTE").eq("doc_id", p.quoteId);
+  if (!rq.error) requestId = ((rq.data ?? []) as Array<{ id: string; revision: number }>).sort((a, b) => b.revision - a.revision)[0]?.id ?? null;
+  const { kind, subject, body, rows } = buildResponseNotifications(p, requestId);
   let notified = 0;
-  for (const recipient of to) {
-    for (const channel of ["IN_APP", "EMAIL"] as const) {
-      const dedupe = `${kind}:${requestId ?? p.quoteId}:${recipient}:${channel}:${r.id}`;
-      const ins = await insertWithOrigin((tag) => db.from("approval_notifications").insert({
-        org_id: p.orgId, request_id: requestId, quote_id: p.quoteId, kind, recipient_email: recipient, channel, subject, body, dedupe_key: dedupe, ...tag,
-        ...(channel === "IN_APP" ? { status: "SENT", sent_at: new Date().toISOString() } : { status: "PENDING" }),
-      }));
-      if (!ins.error && channel === "IN_APP") notified++; // a duplicate-key error means this exact notification already exists
-    }
+  for (const { recipient, channel, dedupe_key: dedupe } of rows) {
+    const ins = await insertWithOrigin((tag) => db.from("approval_notifications").insert({
+      org_id: p.orgId, request_id: requestId, quote_id: p.quoteId, kind, recipient_email: recipient, channel, subject, body, dedupe_key: dedupe, ...tag,
+      ...(channel === "IN_APP" ? { status: "SENT", sent_at: new Date().toISOString() } : { status: "PENDING" }),
+    }));
+    if (!ins.error && channel === "IN_APP") notified++; // a duplicate-key error means this exact notification already exists
   }
   return { notified };
 }

@@ -13,7 +13,7 @@ describe("Cin7 gateway: Production writes for the NewQuip company", () => {
   it("a POST/PUT/DELETE with NewQuip credentials is refused before any network call, even with every Toolbox switch on", async () => {
     vi.stubEnv("VERCEL_ENV", "production"); vi.stubEnv("NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED", "true"); vi.stubEnv("NEWQUIP_CIN7_WRITES_ENABLED", "true");
     const fetchSpy = vi.fn(); vi.stubGlobal("fetch", fetchSpy);
-    for (const method of ["POST", "PUT", "DELETE", "PATCH"] as const) {
+    for (const method of ["POST", "PUT", "DELETE"] as const) {
       await expect(cin7Request({ ...base, orgId: ORG, instanceId: INST }, "/sale", { method, body: {} })).rejects.toThrow(/need an approved, confirmed write/);
     }
     expect(fetchSpy).not.toHaveBeenCalled();

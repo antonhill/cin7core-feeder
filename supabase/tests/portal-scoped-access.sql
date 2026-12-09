@@ -1,0 +1,97 @@
+-- LOCAL rehearsal database only, after 0145 and 0147 are applied. Builds two throwaway organisations with a quotation, issued document and emailed link each, then proves what the three
+-- portal functions allow and refuse, including calling them as the anon role. Never run against a hosted database.
+\set ON_ERROR_STOP 1
+delete from organizations where name in ('portal-test-a', 'portal-test-b');
+-- fixture only: the state-machine guards would force a quotation through every approval step, which is not what is under test here
+alter table newquip_quotes disable trigger newquip_quotes_guard_trg;
+alter table newquip_quote_documents disable trigger newquip_quote_documents_guard_trg;
+alter table newquip_quote_customers disable trigger newquip_quote_customers_guard_trg;
+create temp table portal_fx (k text primary key, v text);
+grant all on portal_fx to anon;
+do $$
+declare
+  h64 text := repeat('a', 64); oa uuid; ob uuid; qa uuid; qb uuid; ca uuid; cb uuid; pa uuid; pb uuid; da uuid; db_ uuid; sa uuid; sb uuid; la uuid := gen_random_uuid(); lb uuid := gen_random_uuid();
+begin
+  insert into organizations (name) values ('portal-test-a') returning id into oa;
+  insert into organizations (name) values ('portal-test-b') returning id into ob;
+  insert into newquip_quotes (org_id, quote_ref, state, accepted_baseline, baseline_hash, contract_cents, approved_by_email, approved_at, created_by_email, handoff_by_email, customer_confirmed_cents, estimator_signoff_hash, draft_hash) values (oa, 'NQ-A-1', 'MANAGER_APPROVED_FINAL', '{}'::jsonb, h64, 100000, 'm@x.test', now(), 'rep-a@x.test', 'rep-a@x.test', 100000, h64, h64) returning id into qa;
+  insert into newquip_quotes (org_id, quote_ref, state, accepted_baseline, baseline_hash, contract_cents, approved_by_email, approved_at, created_by_email, handoff_by_email, customer_confirmed_cents, estimator_signoff_hash, draft_hash) values (ob, 'NQ-B-1', 'MANAGER_APPROVED_FINAL', '{}'::jsonb, h64, 100000, 'm@x.test', now(), 'rep-b@x.test', 'rep-b@x.test', 100000, h64, h64) returning id into qb;
+  insert into newquip_company_profiles (org_id, profile, entered_by_email) values (oa, '{"validityExtensions":[]}'::jsonb, 'm@x.test') returning id into pa;
+  insert into newquip_company_profiles (org_id, profile, entered_by_email) values (ob, '{"only_b":"B-ONLY-PROFILE"}'::jsonb, 'm@x.test') returning id into pb;
+  insert into newquip_quote_customers (org_id, quote_id, seq, cin7_customer_id, snapshot, snapshot_hash, captured_by_email) values (oa, qa, 1, 'c1', '{}'::jsonb, h64, 'm@x.test') returning id into ca;
+  insert into newquip_quote_customers (org_id, quote_id, seq, cin7_customer_id, snapshot, snapshot_hash, captured_by_email) values (ob, qb, 1, 'c1', '{}'::jsonb, h64, 'm@x.test') returning id into cb;
+  insert into newquip_quote_documents (org_id, quote_id, quote_ref, revision, version, baseline_hash, customer_snapshot_id, company_profile_id, storage_path, content_hash, byte_size, content, issued_by_email) values (oa, qa, 'NQ-A-1', 1, 1, h64, ca, pa, 'a/doc.pdf', repeat('d', 64), 10, '{"customer":{"name":"A"}}'::jsonb, 'm@x.test') returning id into da;
+  insert into newquip_quote_documents (org_id, quote_id, quote_ref, revision, version, baseline_hash, customer_snapshot_id, company_profile_id, storage_path, content_hash, byte_size, content, issued_by_email) values (ob, qb, 'NQ-B-1', 1, 1, h64, cb, pb, 'b/doc.pdf', repeat('e', 64), 10, '{"customer":{"name":"B-ONLY-DOC"}}'::jsonb, 'm@x.test') returning id into db_;
+  insert into newquip_quote_sends (org_id, quote_id, document_id, idempotency_key, to_emails, subject, sent_by_email) values (oa, qa, da, 'k-a', array['c@x.test'], 's', 'rep-a@x.test') returning id into sa;
+  insert into newquip_quote_sends (org_id, quote_id, document_id, idempotency_key, to_emails, subject, sent_by_email) values (ob, qb, db_, 'k-b', array['c@x.test'], 's', 'rep-b@x.test') returning id into sb;
+  insert into newquip_response_links (id, org_id, quote_id, document_id, send_id, document_hash, baseline_hash, revision, customer_name, recipients, allowed_actions, token_hash, environment, expires_at, created_by_email)
+    values (la, oa, qa, da, sa, repeat('d', 64), h64, 1, 'A', array['c@x.test'], array['ACCEPTED','DECLINED'], repeat('1', 64), 'preview', now() + interval '7 days', 'rep-a@x.test');
+  insert into newquip_response_links (id, org_id, quote_id, document_id, send_id, document_hash, baseline_hash, revision, customer_name, recipients, allowed_actions, token_hash, environment, expires_at, created_by_email)
+    values (lb, ob, qb, db_, sb, repeat('e', 64), h64, 1, 'B', array['c@x.test'], array['ACCEPTED','DECLINED','CHANGES_REQUESTED'], repeat('2', 64), 'preview', now() + interval '7 days', 'rep-b@x.test');
+  insert into portal_fx values ('la', la::text), ('lb', lb::text), ('da', da::text), ('db', db_::text), ('oa', oa::text), ('ob', ob::text), ('qa', qa::text);
+end $$;
+
+alter table newquip_quotes enable trigger newquip_quotes_guard_trg;
+alter table newquip_quote_documents enable trigger newquip_quote_documents_guard_trg;
+alter table newquip_quote_customers enable trigger newquip_quote_customers_guard_trg;
+
+set role anon;
+do $$
+declare la uuid := (select v from portal_fx where k = 'la')::uuid; lb uuid := (select v from portal_fx where k = 'lb')::uuid; da uuid := (select v from portal_fx where k = 'da')::uuid; db_ uuid := (select v from portal_fx where k = 'db')::uuid;
+  r jsonb; txt text; resp jsonb; failed boolean;
+begin
+  -- as anon the tables themselves are closed
+  begin perform count(*) from newquip_response_links; raise exception 'anon read a table'; exception when insufficient_privilege then null; end;
+  begin perform count(*) from newquip_quote_documents; raise exception 'anon read documents'; exception when insufficient_privilege then null; end;
+
+  -- the right secret opens only its own quotation's data
+  r := portal_link_bundle(la, repeat('1', 64));
+  if r is null then raise exception 'valid link refused'; end if;
+  txt := r::text;
+  if txt like '%B-ONLY%' or txt like '%rep-b@%' then raise exception 'organisation B data leaked into A bundle'; end if;
+  if r->'link' ? 'token_hash' then raise exception 'token hash returned'; end if;
+  if jsonb_array_length(r->'docs') <> 1 or (r->'quote'->>'created_by_email') <> 'rep-a@x.test' then raise exception 'bundle scope wrong'; end if;
+  if r->'quote' ? 'accepted_baseline' or r->'quote' ? 'contract_cents' or r->'docs'->0 ? 'customer_snapshot_id' then raise exception 'internal columns returned'; end if;
+
+  -- wrong secret, B's secret on A's link, unknown id: all the same answer (null), nothing else
+  if portal_link_bundle(la, repeat('2', 64)) is not null then raise exception 'cross-link secret accepted'; end if;
+  if portal_link_bundle(la, repeat('9', 64)) is not null then raise exception 'wrong secret accepted'; end if;
+  if portal_link_bundle(gen_random_uuid(), repeat('1', 64)) is not null then raise exception 'unknown id answered'; end if;
+
+  -- a stranger who knows only the link id cannot burn its attempts; the holder can
+  perform portal_note_failed_attempt(la, repeat('9', 64));
+  perform portal_note_failed_attempt(la, repeat('1', 64));
+end $$;
+reset role;
+select 'attempts after one stranger call and one holder call: ' || attempts from newquip_response_links where id = (select v from portal_fx where k = 'la')::uuid;
+
+set role anon;
+do $$
+declare la uuid := (select v from portal_fx where k = 'la')::uuid; lb uuid := (select v from portal_fx where k = 'lb')::uuid; da uuid := (select v from portal_fx where k = 'da')::uuid; db_ uuid := (select v from portal_fx where k = 'db')::uuid;
+  resp jsonb; good jsonb; act jsonb := '{"summary":"s","detail":{"k":1}}'::jsonb;
+  notes jsonb := '[{"kind":"CUSTOMER_ACCEPTED_PENDING","recipient":"Rep-A@x.test","channel":"IN_APP","subject":"s","body":"b","dedupe_key":"dk-1"},{"kind":"CUSTOMER_ACCEPTED_PENDING","recipient":"rep-a@x.test","channel":"EMAIL","subject":"s","body":"b","dedupe_key":"dk-2","origin_env":"preview"},{"kind":"NOT_ALLOWED_KIND","recipient":"x@x.test","channel":"EMAIL","subject":"s","body":"b","dedupe_key":"dk-3"}]'::jsonb;
+  failed boolean;
+begin
+  good := jsonb_build_object('response','ACCEPTED','document_id',da,'contact_name','Piet','responded_on','2026-12-09','evidence_ref','Customer response link','note','n','recorded_by_email','p@c.test','contact_email','p@c.test','contact_company','Farm','authority_confirmed',true,'document_hash',repeat('d',64),'origin_hint','abc');
+  -- invariants: wrong secret, wrong environment, disallowed response, another link's document, another organisation: all refused
+  failed := false; begin perform portal_record_response(la, repeat('9', 64), 'preview', good, act, notes); exception when others then failed := true; end; if not failed then raise exception 'wrong secret recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'production', good, act, notes); exception when others then failed := true; end; if not failed then raise exception 'wrong environment recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good || '{"response":"CHANGES_REQUESTED"}', act, notes); exception when others then failed := true; end; if not failed then raise exception 'disallowed response recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good || jsonb_build_object('document_id', db_), act, notes); exception when others then failed := true; end; if not failed then raise exception 'foreign document recorded'; end if;
+  -- the valid call records one response, forcing org, quotation, origin and link from the link itself
+  resp := portal_record_response(la, repeat('1', 64), 'preview', good || '{"origin":"STAFF","org_id":"00000000-0000-0000-0000-000000000000","link_id":null}'::jsonb, act, notes);
+  if resp->>'origin' <> 'CUSTOMER_LINK' or (resp->>'link_id')::uuid <> la or resp->>'contact_source' <> 'CUSTOMER_PROVIDED' then raise exception 'forced fields not forced'; end if;
+  -- a second response on the same link is refused (one-shot)
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good, act, notes); exception when unique_violation then failed := true; end; if not failed then raise exception 'second response on one link recorded'; end if;
+  -- link B is untouched by all of this
+  if portal_link_bundle(lb, repeat('2', 64)) is null then raise exception 'link B broken'; end if;
+end $$;
+reset role;
+
+select 'responses for A: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'oa')::uuid;
+select 'responses for B: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'ob')::uuid;
+select 'notifications (IN_APP SENT / EMAIL PENDING tagged / disallowed kind skipped): ' || string_agg(channel || ':' || status || ':' || coalesce(origin_env, 'null'), ', ' order by channel) from approval_notifications where dedupe_key in ('dk-1', 'dk-2', 'dk-3');
+select 'activity rows: ' || count(*) from activity_log where action = 'newquip.customer_link_accepted' and org_id = (select v from portal_fx where k = 'oa')::uuid;
+select 'anon can execute: ' || string_agg(p.proname, ', ' order by p.proname) from pg_proc p where p.proname like 'portal\_%' and has_function_privilege('anon', p.oid, 'execute');
+select 'public can execute: ' || count(*) from pg_proc p where p.proname like 'portal\_%' and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0 and a.privilege_type = 'EXECUTE');
+select 'portal scoped access: all checks passed';
