@@ -352,9 +352,9 @@ async function deliverRows(db: Db, rows: ApprovalNotificationRow[], send: typeof
   for (const row of rows) {
     const n = { ...row }; // work on a copy: the attempt counter we compare-and-set against must not move under us
     if (n.attempts >= MAX_EMAIL_ATTEMPTS) continue;
-    // a row queued by another environment (or untagged, in an unrestricted Production) never leaves from here
+    // a row queued by another environment (or untagged, in an unrestricted Production) never leaves from here, and is left untouched for the environment that owns it
     const origin = originAllows(n.origin_env, env);
-    if (!origin.ok) { if (await markSuppressed(db, n.id, origin.reason, statuses)) suppressed += 1; continue; }
+    if (!origin.ok) continue;
     // the outbound policy is decided BEFORE an attempt is claimed: a suppressed email costs no attempt and reaches no provider
     const decision = applyEmailPolicy(env, { to: n.recipient_email, subject: n.subject, text: n.body });
     if (decision.action === "SUPPRESS") { if (await markSuppressed(db, n.id, decision.reason, statuses)) suppressed += 1; continue; }

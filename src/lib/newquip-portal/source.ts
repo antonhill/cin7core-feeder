@@ -94,10 +94,9 @@ export function rpcSource(client: Pick<SupabaseClient, "rpc">, log: (where: stri
     async profileOf(orgId) { return profiles.get(orgId) ?? null; },
     async noteFailedAttempt(link, secretHash) { await client.rpc("portal_note_failed_attempt", { p_link_id: link.id, p_secret_hash: secretHash }); },
     async record(link, secretHash, env, input) {
-      // The text and rows are built here (the same builder the service path uses); the function stores them under the link's own organisation and quotation.
+      // The database function decides recipients, audit text, kind, dedupe keys and the environment tag itself; it takes only the event name and the human-readable text.
       const built = buildResponseNotifications({ ...input.notify, response: { ...input.response, created_at: new Date().toISOString() } as unknown as StoredResponse }, null);
-      const notifications = built.rows.map((x) => ({ kind: built.kind, recipient: x.recipient, channel: x.channel, subject: built.subject, body: built.body, dedupe_key: x.dedupe_key, origin_env: deploymentOrigin(process.env) }));
-      const r = await client.rpc("portal_record_response", { p_link_id: link.id, p_secret_hash: secretHash, p_env: env, p_response: input.response, p_activity: input.activity, p_notifications: notifications });
+      const r = await client.rpc("portal_record_response", { p_link_id: link.id, p_secret_hash: secretHash, p_env: env, p_response: input.response, p_notification: { event: input.notify.event, subject: built.subject, body: built.body } });
       if (r.error) {
         if (/duplicate key|unique/i.test(r.error.message ?? "") || r.error.code === "23505") return { ok: false, reason: "USED" };
         log("portal_record_response", r.error); return { ok: false, reason: "UNAVAILABLE" };

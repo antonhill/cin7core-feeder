@@ -150,7 +150,7 @@ Nothing in this section is applied, deployed or enabled anywhere. Every new data
 | 0144 | Serialises claim approval per project (advisory lock inside the existing guard). | 0101, 0103 | Replays the 0103 function plus one statement; a test fails if they drift. Two-session race script: `supabase/tests/claim-approval-race.sh`. |
 | 0145 | `origin_env` on the notification and send outboxes; write-once; `approval_enqueue` stores it. | 0110 (0117 for sends) | Nullable. Existing rows stay untagged. The application works before and after it. |
 | 0146 | Single-use Manager confirmations for Production Cin7 writes. | organisations | Service role only. |
-| 0147 | Three token-verified functions for the public portal. | 0117, 0110, 0145 | The portal uses them only with `NEWQUIP_PORTAL_DB_MODE=rpc`. |
+| 0147 | Three token-verified functions for the public portal. The recording function re-checks the quotation state, revision, baseline, current document, validity, existing acceptances and contact details itself, and builds recipients (staff on the quotation), notification kind, audit entry and tag in SQL. | 0117, 0110, 0145 | The portal uses them only with `NEWQUIP_PORTAL_DB_MODE=rpc`. |
 
 All four apply on a database without 0135 to 0141 and still apply when 0135 to 0141 follow (checked locally in both orders). They are written for 0141's rules: no `anon` or `authenticated` table grants; each function lists its grants.
 
@@ -164,7 +164,7 @@ All four apply on a database without 0135 to 0141 and still apply when 0135 to 0
 
 **Production Cin7 write control.** In an unrestricted Production, a write for the NewQuip organisation or instance is refused by the Cin7 gateway unless the request holds a permit. A permit is issued only when the separate switch is on, the exact allowlist entry exists, the credential's Cin7 company is the approved one, the organisation has exactly one active instance, and a different Manager's single-use confirmation of that exact write (bound to organisation, instance, action and a hash of the payload, valid ten minutes) is spent. The audit entry is written before anything is sent. This also means the Toolbox quote switch cannot open Production by itself. Not built: the Manager confirmation screen and the wiring for Sale creation and invoice posting (they never run in Production today).
 
-**Data step needing owner approval (not run).** After 0145, queued emails from before the migration have no tag and an unrestricted Production will not send them. Decide whether to leave them (they stay suppressed), or to mark specific rows. Counting them first is read-only:
+**Data step needing owner approval (not run).** After 0145, queued emails from before the migration have no tag and an unrestricted Production will not send them, and no environment changes their status (they stay PENDING). Decide whether to leave them, or to mark specific rows. Counting them first is read-only:
 
 ```sql
 select channel, status, count(*) from approval_notifications where origin_env is null group by 1, 2 order by 1, 2;

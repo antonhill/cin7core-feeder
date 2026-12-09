@@ -68,26 +68,53 @@ select 'attempts after one stranger call and one holder call: ' || attempts from
 set role anon;
 do $$
 declare la uuid := (select v from portal_fx where k = 'la')::uuid; lb uuid := (select v from portal_fx where k = 'lb')::uuid; da uuid := (select v from portal_fx where k = 'da')::uuid; db_ uuid := (select v from portal_fx where k = 'db')::uuid;
-  resp jsonb; good jsonb; act jsonb := '{"summary":"s","detail":{"k":1}}'::jsonb;
-  notes jsonb := '[{"kind":"CUSTOMER_ACCEPTED_PENDING","recipient":"Rep-A@x.test","channel":"IN_APP","subject":"s","body":"b","dedupe_key":"dk-1"},{"kind":"CUSTOMER_ACCEPTED_PENDING","recipient":"rep-a@x.test","channel":"EMAIL","subject":"s","body":"b","dedupe_key":"dk-2","origin_env":"preview"},{"kind":"NOT_ALLOWED_KIND","recipient":"x@x.test","channel":"EMAIL","subject":"s","body":"b","dedupe_key":"dk-3"}]'::jsonb;
+  resp jsonb; good jsonb;
+  notes jsonb := '{"event":"ACCEPTED_PENDING","subject":"s","body":"b","recipient":"victim@example.com","kind":"PHISH"}'::jsonb;
   failed boolean;
 begin
   good := jsonb_build_object('response','ACCEPTED','document_id',da,'contact_name','Piet','responded_on','2026-12-09','evidence_ref','Customer response link','note','n','recorded_by_email','p@c.test','contact_email','p@c.test','contact_company','Farm','authority_confirmed',true,'document_hash',repeat('d',64),'origin_hint','abc');
   -- invariants: wrong secret, wrong environment, disallowed response, another link's document, another organisation: all refused
-  failed := false; begin perform portal_record_response(la, repeat('9', 64), 'preview', good, act, notes); exception when others then failed := true; end; if not failed then raise exception 'wrong secret recorded'; end if;
-  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'production', good, act, notes); exception when others then failed := true; end; if not failed then raise exception 'wrong environment recorded'; end if;
-  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good || '{"response":"CHANGES_REQUESTED"}', act, notes); exception when others then failed := true; end; if not failed then raise exception 'disallowed response recorded'; end if;
-  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good || jsonb_build_object('document_id', db_), act, notes); exception when others then failed := true; end; if not failed then raise exception 'foreign document recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('9', 64), 'preview', good, notes); exception when others then failed := true; end; if not failed then raise exception 'wrong secret recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'production', good, notes); exception when others then failed := true; end; if not failed then raise exception 'wrong environment recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good || '{"response":"CHANGES_REQUESTED"}', notes); exception when others then failed := true; end; if not failed then raise exception 'disallowed response recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good || jsonb_build_object('document_id', db_), notes); exception when others then failed := true; end; if not failed then raise exception 'foreign document recorded'; end if;
   -- the valid call records one response, forcing org, quotation, origin and link from the link itself
-  resp := portal_record_response(la, repeat('1', 64), 'preview', good || '{"origin":"STAFF","org_id":"00000000-0000-0000-0000-000000000000","link_id":null}'::jsonb, act, notes);
+  resp := portal_record_response(la, repeat('1', 64), 'preview', good || '{"origin":"STAFF","org_id":"00000000-0000-0000-0000-000000000000","link_id":null}'::jsonb, notes);
   if resp->>'origin' <> 'CUSTOMER_LINK' or (resp->>'link_id')::uuid <> la or resp->>'contact_source' <> 'CUSTOMER_PROVIDED' then raise exception 'forced fields not forced'; end if;
   -- a second response on the same link is refused (one-shot)
-  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good, act, notes); exception when unique_violation then failed := true; end; if not failed then raise exception 'second response on one link recorded'; end if;
+  failed := false; begin perform portal_record_response(la, repeat('1', 64), 'preview', good, notes); exception when unique_violation then failed := true; end; if not failed then raise exception 'second response on one link recorded'; end if;
   -- link B is untouched by all of this
   if portal_link_bundle(lb, repeat('2', 64)) is null then raise exception 'link B broken'; end if;
 end $$;
 reset role;
 
+-- what the function itself decided: recipients, kind, audit actor and tag come from the quotation and link, never from the caller
+do $$
+declare oa uuid := (select v from portal_fx where k = 'oa')::uuid; n int;
+begin
+  select count(*) into n from approval_notifications where org_id = oa and recipient_email = 'victim@example.com'; if n <> 0 then raise exception 'caller chose a recipient'; end if;
+  select count(*) into n from approval_notifications where org_id = oa and kind = 'PHISH'; if n <> 0 then raise exception 'caller chose a kind'; end if;
+  select count(*) into n from approval_notifications where org_id = oa and kind = 'CUSTOMER_ACCEPTED_PENDING' and recipient_email in ('rep-a@x.test') and origin_env = 'preview'; if n < 2 then raise exception 'staff notifications missing or untagged (%)', n; end if;
+  select count(*) into n from approval_notifications where org_id = oa and kind = 'CUSTOMER_ACCEPTED_PENDING' and recipient_email not like '%@x.test'; if n <> 0 then raise exception 'notification to a non-staff address'; end if;
+  select count(*) into n from activity_log where org_id = oa and action = 'newquip.customer_link_accepted' and actor_email like 'Customer response link (%'; if n <> 1 then raise exception 'audit entry missing or forged (%)', n; end if;
+end $$;
+-- a superseded quotation (revision moved on) and an unusable state refuse a response through the function, whatever the link says
+alter table newquip_quotes disable trigger newquip_quotes_guard_trg;
+update newquip_quotes set revision = revision + 1 where org_id = (select v from portal_fx where k = 'ob')::uuid;
+alter table newquip_quotes enable trigger newquip_quotes_guard_trg;
+set role anon;
+do $$
+declare lb uuid := (select v from portal_fx where k = 'lb')::uuid; db_ uuid := (select v from portal_fx where k = 'db')::uuid; failed boolean := false;
+begin
+  begin perform portal_record_response(lb, repeat('2', 64), 'preview', jsonb_build_object('response','DECLINED','document_id',db_,'contact_name','Pieter','contact_company','Farm B','contact_email','p@b.test','note','n'), '{"event":"DECLINED","subject":"s","body":"b"}'::jsonb);
+  exception when others then failed := true; end;
+  if not failed then raise exception 'a response was recorded for a superseded quotation'; end if;
+  failed := false;
+  begin perform portal_record_response(lb, repeat('2', 64), 'preview', jsonb_build_object('response','DECLINED','document_id',db_,'contact_name','','contact_company','','contact_email','nope','note','n'), '{}'::jsonb);
+  exception when others then failed := true; end;
+  if not failed then raise exception 'invalid contact details recorded'; end if;
+end $$;
+reset role;
 select 'responses for A: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'oa')::uuid;
 select 'responses for B: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'ob')::uuid;
 select 'notifications (IN_APP SENT / EMAIL PENDING tagged / disallowed kind skipped): ' || string_agg(channel || ':' || status || ':' || coalesce(origin_env, 'null'), ', ' order by channel) from approval_notifications where dedupe_key in ('dk-1', 'dk-2', 'dk-3');

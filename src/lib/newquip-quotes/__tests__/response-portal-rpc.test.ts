@@ -116,8 +116,10 @@ function fakeRpc(db: FakeDb, env: string) {
         if (rows<Record<string, any>>("newquip_quote_responses").some((r) => r.link_id === l.id)) return { data: null, error: { message: "duplicate key value violates unique constraint", code: "23505" } }; // eslint-disable-line @typescript-eslint/no-explicit-any
         const row = { ...a.p_response, org_id: l.org_id, quote_id: l.quote_id, origin: "CUSTOMER_LINK", link_id: l.id, contact_source: "CUSTOMER_PROVIDED", created_at: new Date().toISOString() };
         rows("newquip_quote_responses").push(row as never);
-        rows("activity_log").push({ org_id: l.org_id, actor_email: a.p_activity.actor_email, action: `newquip.customer_link_${String(row.response).toLowerCase()}`, summary: a.p_activity.summary, detail: a.p_activity.detail } as never);
-        for (const n of a.p_notifications as Array<Record<string, any>>) if (String(n.kind).startsWith("CUSTOMER_") && !rows<Record<string, any>>("approval_notifications").some((x) => x.dedupe_key === n.dedupe_key)) rows("approval_notifications").push({ ...n, id: `n-${n.dedupe_key}`, org_id: l.org_id, quote_id: l.quote_id, recipient_email: String(n.recipient).toLowerCase(), status: n.channel === "IN_APP" ? "SENT" : "PENDING", attempts: 0 } as never); // eslint-disable-line @typescript-eslint/no-explicit-any
+        rows("activity_log").push({ org_id: l.org_id, actor_email: `Customer response link (${String(row.contact_email)})`, action: `newquip.customer_link_${String(row.response).toLowerCase()}` } as never);
+        const q2 = rows<Record<string, any>>("newquip_quotes").find((x) => x.id === l.quote_id); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const staff = [...new Set([l.created_by_email, q2?.handoff_by_email, q2?.created_by_email].filter(Boolean).map((e: string) => e.toLowerCase()))];
+        if (["ACCEPTED_PENDING", "DECLINED", "CHANGES_REQUESTED"].includes(a.p_notification?.event)) for (const rec of staff) for (const channel of ["IN_APP", "EMAIL"]) rows("approval_notifications").push({ id: `n-${rec}-${channel}`, org_id: l.org_id, quote_id: l.quote_id, kind: `CUSTOMER_${a.p_notification.event}`, recipient_email: rec, channel, subject: a.p_notification.subject, body: a.p_notification.body, dedupe_key: `${a.p_notification.event}:${rec}:${channel}:${row.id}`, status: channel === "IN_APP" ? "SENT" : "PENDING", attempts: 0, origin_env: l.environment } as never);
         return { data: row, error: null };
       }
       return { data: null, error: { message: `unknown function ${name}` } };

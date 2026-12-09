@@ -39,23 +39,21 @@ describe("deployment origin", () => {
 });
 
 describe("the outbox drain with Production email ON", () => {
-  it("sends only Production-tagged rows; rows queued by Preview, UAT or nobody are terminally suppressed and never reach the provider", async () => {
+  it("sends only Production-tagged rows; rows queued by Preview, UAT or nobody never reach the provider and are left PENDING for their own environment", async () => {
     const db = new FakeDb(); db.approvalsApplied = true; db.notificationStatuses.push("SUPPRESSED");
     row(db, "a", "customer@farm.example", "production"); row(db, "bb", "customer@farm.example", "preview"); row(db, "ccc", "customer@farm.example", "uat"); row(db, "dddd", "customer@farm.example", null);
     const send = ok();
-    expect(await deliverPendingEmails(db as never, send as never, 50, { env: PROD_ON })).toEqual({ sent: 1, failed: 0, suppressed: 3 });
+    expect(await deliverPendingEmails(db as never, send as never, 50, { env: PROD_ON })).toEqual({ sent: 1, failed: 0, suppressed: 0 });
     expect(send).toHaveBeenCalledTimes(1);
     expect(get(db, "a").status).toBe("SENT");
-    for (const id of ["bb", "ccc", "dddd"]) expect(get(db, id).status).toBe("SUPPRESSED");
-    expect(get(db, "bb").last_error).toMatch(/queued by the preview environment/);
-    expect(get(db, "dddd").last_error).toMatch(/no environment tag/);
+    for (const id of ["bb", "ccc", "dddd"]) expect(get(db, id).status).toBe("PENDING");
   });
   it("a Preview drain does not send Production's rows either, but does send its own and untagged ones (allowlist rules still apply)", async () => {
     const db = new FakeDb(); db.approvalsApplied = true; db.notificationStatuses.push("SUPPRESSED");
     row(db, "a", "anton@sparkconsulting.co.za", "production"); row(db, "bb", "anton@sparkconsulting.co.za", "preview"); row(db, "ccc", "anton@sparkconsulting.co.za", null);
     const send = ok();
-    expect(await deliverPendingEmails(db as never, send as never, 50, { env: PREVIEW })).toEqual({ sent: 2, failed: 0, suppressed: 1 });
-    expect(get(db, "a").status).toBe("SUPPRESSED");
+    expect(await deliverPendingEmails(db as never, send as never, 50, { env: PREVIEW })).toEqual({ sent: 2, failed: 0, suppressed: 0 });
+    expect(get(db, "a").status).toBe("PENDING");
   });
   it("before migration 0145 (no column) the drain behaves exactly as it did", async () => {
     const db = new FakeDb(); db.approvalsApplied = true;
