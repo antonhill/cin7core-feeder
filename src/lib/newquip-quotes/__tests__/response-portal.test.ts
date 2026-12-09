@@ -308,11 +308,19 @@ describe("internal verification of an emailed acceptance", () => {
     const resp = (await listResponses(w.db as never, ORG, w.id))[0];
     return { w, doc, s, resp };
   };
+  it("the person who created, handed off or sent the quotation cannot verify its acceptance, but can reject it", async () => {
+    const { w, resp } = await accepted();
+    for (const who of [{ email: "rep@nq" }, { email: "rep@sparkconsulting.co.za" }, { email: "somebody@nq", ownerEmail: "REP@nq" }]) {
+      expect(await err(reviewResponse(w.db as never, ORG, w.id, who, { responseId: resp.id, decision: "VERIFIED", note: "" }))).toMatch(/someone else must verify/);
+    }
+    expect(w.db.rows("newquip_response_reviews")).toHaveLength(0);
+    expect((await reviewResponse(w.db as never, ORG, w.id, { email: "rep@nq" }, { responseId: resp.id, decision: "REJECTED", note: "wrong signatory" })).created).toBe(true);
+  });
   it("VERIFIED makes it the formal acceptance of the exact document: the gate opens and the Project is created from it (still by an explicit action)", async () => {
     const { w, doc, resp } = await accepted();
-    const r = await reviewResponse(w.db as never, ORG, w.id, { email: "rep@nq", ownerEmail: "own@x.co" }, { responseId: resp.id, decision: "VERIFIED", note: "phoned Piet on 011 555 0100" });
+    const r = await reviewResponse(w.db as never, ORG, w.id, { email: "verifier@nq", ownerEmail: "own@x.co" }, { responseId: resp.id, decision: "VERIFIED", note: "phoned Piet on 011 555 0100" });
     expect(r.created).toBe(true);
-    expect(w.db.rows("newquip_response_reviews")[0]).toMatchObject({ decision: "VERIFIED", reviewed_by_email: "rep@nq", reviewed_by_owner_email: "own@x.co" });
+    expect(w.db.rows("newquip_response_reviews")[0]).toMatchObject({ decision: "VERIFIED", reviewed_by_email: "verifier@nq", reviewed_by_owner_email: "own@x.co" });
     const q = (await loadQuote(w.db as never, ORG, w.id))!;
     expect(commercialStatus(q, doc, [], await listResponses(w.db as never, ORG, w.id), await listReviews(w.db as never, ORG, w.id))).toBe("CUSTOMER_ACCEPTED");
     expect(w.db.rows("projects")).toHaveLength(0); // verification itself creates nothing

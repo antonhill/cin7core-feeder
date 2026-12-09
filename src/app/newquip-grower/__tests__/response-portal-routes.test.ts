@@ -233,9 +233,11 @@ describe("staff review actions and the project gate", () => {
     as(["ESTIMATOR"], { demo: true, email: "estimator@sparkconsulting.co.za" }); expect((await delivery.reviewCustomerResponseAction("11111111-2222-3333-4444-555555555555", { responseId: rid, decision: "VERIFIED", note: "" })).ok).toBe(false);
     expect(db.rows("newquip_response_reviews")).toHaveLength(0);
     as(["REP"], { demo: true, email: "rep@sparkconsulting.co.za" });
+    expect((await delivery.reviewCustomerResponseAction("11111111-2222-3333-4444-555555555555", { responseId: rid, decision: "VERIFIED", note: "phoned" })).error).toMatch(/someone else must verify/);   // the same Rep prepared it
+    as(["MANAGER"], { demo: true, email: "verifier@sparkconsulting.co.za" });
     const ok = await delivery.reviewCustomerResponseAction("11111111-2222-3333-4444-555555555555", { responseId: rid, decision: "VERIFIED", note: "phoned" });
     expect(ok.data!.status).toBe("CUSTOMER_ACCEPTED");
-    expect(db.rows("newquip_response_reviews")[0]).toMatchObject({ reviewed_by_email: "rep@sparkconsulting.co.za", reviewed_by_owner_email: "testing@sparkconsulting.co.za" });
+    expect(db.rows("newquip_response_reviews")[0]).toMatchObject({ reviewed_by_email: "verifier@sparkconsulting.co.za", reviewed_by_owner_email: "testing@sparkconsulting.co.za" });
     expect(db.rows("approval_notifications").some((n) => (n as Record<string, string>).kind === "CUSTOMER_VERIFIED")).toBe(true);
   });
   it("another organisation's quotation is 'not found' to review and to withdraw links", async () => {

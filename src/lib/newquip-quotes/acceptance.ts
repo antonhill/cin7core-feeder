@@ -14,6 +14,9 @@ import { loadQuote } from "./quote-store";
 import { latestGovernance, listDocuments, type StoredDocument } from "./document-store";
 import { currentDocumentOf, effectiveValidUntil, isCurrentDocument, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import type { StoredSend } from "./send-store";
+import { listSends } from "./send-store";
+import { listLinks } from "./response-links";
+import { verificationConflict } from "./verification-independence";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 import type { CustomerResponse, StoredResponse, StoredReview } from "@/lib/newquip-portal/core";
@@ -194,6 +197,11 @@ export async function reviewResponse(
   }
   if (input.decision === "VERIFIED" && doc && expiredOn(effectiveValidUntil(doc, (await latestGovernance(db, orgId)).extensions), sastDate(new Date(resp.created_at)))) throw new Error("That acceptance was given after the quotation expired, so it cannot be verified. Reject it, or have a Manager extend the validity first.");
   if (input.decision === "VERIFIED" && responses.some((r) => r.id !== resp.id && countsAsAcceptance(r, reviews, evidence))) throw new Error("This quotation already has a formal acceptance.");
+  if (input.decision === "VERIFIED") { // separation of duties: the person who prepared, sent or recorded this cannot also verify it
+    const [sends, links] = await Promise.all([listSends(db, orgId, quoteId), listLinks(db, orgId, quoteId)]);
+    const conflict = verificationConflict(who, { quote: q, sends, links, response: resp });
+    if (conflict) throw new Error(conflict);
+  }
   const ins = await db.from("newquip_response_reviews").insert({
     org_id: orgId, quote_id: quoteId, response_id: resp.id, decision: input.decision, note, reviewed_by_email: who.email, reviewed_by_owner_email: who.ownerEmail ?? null,
   }).select("*").single();

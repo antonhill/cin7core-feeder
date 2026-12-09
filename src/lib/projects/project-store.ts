@@ -2,6 +2,7 @@ import "server-only";
 // Projects POC — persistence orchestration. LOCAL ONLY: this module never imports anything from
 // src/cin7 and never calls fetch; a structural test pins that. Every query is scoped by org_id, and
 // a project belonging to another org is indistinguishable from "not found".
+import { assertNotOwnApproval } from "@/lib/approvals/own-approval";
 import { createHash } from "node:crypto";
 import type { createServiceRoleClient } from "@/supabase/server";
 import {
@@ -389,11 +390,12 @@ async function claimLineRequests(db: Db, orgId: string, claimId: string): Promis
  * drafted snapshot hash exactly — a stale draft (progress or prior claims moved) must be re-drafted.
  * Approval freezes the snapshot; it does NOT create anything in Cin7.
  */
-export async function approveClaim(db: Db, orgId: string, approverEmail: string, projectId: string, claimId: string): Promise<void> {
-  const c = await db.from("project_claims").select("id, status, snapshot_hash, baseline_hash").eq("org_id", orgId).eq("project_id", projectId).eq("id", claimId).maybeSingle();
+export async function approveClaim(db: Db, orgId: string, approverEmail: string, projectId: string, claimId: string, opts: { enforceSeparation?: boolean } = {}): Promise<void> {
+  const c = await db.from("project_claims").select("id, status, snapshot_hash, baseline_hash, author_email").eq("org_id", orgId).eq("project_id", projectId).eq("id", claimId).maybeSingle();
   if (c.error) fail(c.error.message);
-  const claim = c.data as { status: string; snapshot_hash: string; baseline_hash: string } | null;
+  const claim = c.data as { status: string; snapshot_hash: string; baseline_hash: string; author_email: string | null } | null;
   if (!claim) fail("Claim not found.");
+  if (opts.enforceSeparation) assertNotOwnApproval(approverEmail, [claim.author_email], "this claim"); // the direct path only: the approvals engine has decided already, including any audited override
   if (claim.status !== "READY_FOR_APPROVAL") fail("Only a claim that is READY_FOR_APPROVAL can be approved.");
   const req = await claimLineRequests(db, orgId, claimId);
   let fresh: ClaimPreview;

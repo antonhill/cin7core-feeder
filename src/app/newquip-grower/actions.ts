@@ -1,5 +1,6 @@
 "use server";
 
+import { assertNotOwnApproval } from "@/lib/approvals/own-approval";
 import { pinForNewQuote } from "@/lib/newquip-builder/template-store";
 import { runAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
 import { requireModuleAccess } from "@/lib/authorization";
@@ -568,7 +569,11 @@ export async function approveGrowerQuoteAction(quoteId: string, opts?: { baselin
     if (await stagedAvailable(db)) await decideDocument(db, ctxOf(a), "QUOTE", quoteId, "APPROVE", { stage: "MANAGER", ...(bx ? { reason: recorded!.text, baselineException: bx } : {}) });
     else if (await approvalsAvailable(db)) await decideDocument(db, ctxOf(a, a.roles.has("manager")), "QUOTE", quoteId, "APPROVE", bx ? { reason: recorded!.text, baselineException: bx } : {});
     // Approval evaluates with cost withheld; the INTERNAL margin sheet is frozen from a second, cost-visible evaluation of the same draft.
-    else await managerApprove(db, a.orgId, a.roles, a.email, quoteId, evaluationContext(true), evaluationContext(false), bx ? { baselineException: bx } : undefined);
+    else {
+      const pq = await loadQuote(db, a.orgId, quoteId);
+      if (pq) assertNotOwnApproval(a.email, [pq.created_by_email, pq.handoff_by_email, pq.estimator_signoff_by_email], "this quotation");
+      await managerApprove(db, a.orgId, a.roles, a.email, quoteId, evaluationContext(true), evaluationContext(false), bx ? { baselineException: bx } : undefined);
+    }
     if (!recorded) return;
     // The exception is now sealed in the baseline. It also gets its own audit record (who, when, which version, which items, why).
     const detail = { quoteId, revision: recorded.revision, draftHash: recorded.draftHash, unresolved: recorded.items.map((i) => ({ itemKey: i.itemKey, label: i.label, pricedBy: i.pricedBy })), reason: recorded.reason, approvedBy: a.email, ...(pocAuto ? { basis: "poc_presentation_server_flag", pocPresentation: true, autoRecorded: true, actorRole: "manager" } : { basis: "manager_recorded_exception", pocPresentation: !!(await loadQuote(db, a.orgId, quoteId))?.accepted_baseline?.pocPresentation }) };
