@@ -55,7 +55,7 @@ describe("Project Journey - Setup", () => {
   it("Opening commitments: optional while none; locked once a claim exists, with the real 'locks at first claim' dependency while open", () => {
     const open = st(journeyOf([base()]), "setup-opening");
     expect(open.status).toBe("not_started");
-    expect(open.detail).toMatch(/Optional/);
+    expect(open.detail).toMatch(/None entered/);
     expect(open.needs.join(" ")).toMatch(/before the first claim/);
     const locked = st(journeyOf([base({ claims: [claim("c1", 1, "DRAFT", R(100))] })]), "setup-opening");
     expect(locked.status).toBe("completed");

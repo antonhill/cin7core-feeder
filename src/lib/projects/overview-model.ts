@@ -145,9 +145,9 @@ export interface ProjectOverview {
   exceptions: ExceptionItem[];
 }
 
-export const XERO_NOTE = "Xero bank and payment reconciliation is not connected or verified. Reconciled does not mean paid.";
+export const XERO_NOTE = "Xero reconciliation is not connected. Reconciled does not mean paid.";
 export const CIN7_NOTE = "Cin7 invoice status is as last recorded; it is not a live read of Cin7.";
-export const STOCK_NOTE = "Cin7 stock is account-wide. It is not reserved for this project.";
+export const STOCK_NOTE = "Cin7 stock is account-wide, not reserved for this project.";
 export const PICK_PACK_NOTE = "Shipped only: picked and packed quantities are not included.";
 
 const LIVE_INVOICE = new Set(["DRAFT_CREATED", "AUTHORISED", "CREATED_OTHER"]);
@@ -389,7 +389,7 @@ export interface JourneyInput {
   verification?: { verifiedByClaimId: Record<string, VerifiedRef | undefined>; /** Claims whose workspace's last Verify failed to read Cin7. */ failedClaimIds: ReadonlyArray<string> };
 }
 
-export const JOURNEY_FOOTNOTE = "Progress only: there is no project completion or closure state.";
+export const JOURNEY_FOOTNOTE = "Progress only; there is no completion or closure state.";
 
 const OPEN_CLAIM = ["DRAFT", "READY_FOR_APPROVAL"];
 const INVOICED_KINDS = ["DRAFT_CREATED", "AUTHORISED", "CREATED_OTHER"];
@@ -503,7 +503,7 @@ export function buildJourney(input: JourneyInput): Journey {
     const set = [bv.project.project_manager, bv.project.start_date, bv.project.target_completion_date].filter((x) => !!x && String(x).trim() !== "").length;
     setup.push(station({
       id: "setup-details", label: "Project details", informational: true, status: set === 0 ? "not_started" : set === 3 ? "completed" : "in_progress",
-      detail: `${set} of 3 set (project manager, start date, target completion). Informational; nothing waits on them.`,
+      detail: `${set} of 3 set (manager, start date, target completion).`,
     }));
     setup.push(station({
       id: "setup-schedule", label: "Billing schedule", status: bv.commercial.scheduleBalanced ? "completed" : "needs_attention",
@@ -512,7 +512,7 @@ export function buildJourney(input: JourneyInput): Journey {
     const oc = bv.openingCommitments.length;
     setup.push(station({
       id: "setup-opening", label: "Opening commitments", status: bv.openingCommitmentsLocked ? "completed" : oc > 0 ? "in_progress" : "not_started", statusLabel: bv.openingCommitmentsLocked ? "Locked" : undefined,
-      detail: bv.openingCommitmentsLocked ? `${oc === 0 ? "None entered" : plural(oc, "commitment") + " entered"}; locked because claims exist.` : oc > 0 ? `${plural(oc, "commitment")} entered.` : "Optional: none entered.",
+      detail: bv.openingCommitmentsLocked ? `${oc === 0 ? "None entered" : plural(oc, "commitment") + " entered"}; locked because claims exist.` : oc > 0 ? `${plural(oc, "commitment")} entered.` : "None entered.",
       needs: bv.openingCommitmentsLocked ? [] : ["Needs: entered before the first claim; they lock once a claim exists."], link: claimsTab,
     }));
   }
@@ -589,7 +589,7 @@ export function buildJourney(input: JourneyInput): Journey {
   const fulfilTab = { tab: "physical" as const, label: "Open Products & Stock" };
   const procTab = { tab: "procurement" as const, label: "Open Procurement" };
   if (p.state === "not_loaded") {
-    physical.push(unknownStation("physical-fulfilment", "Fulfilment", "Cin7 is read only when you ask. Quantities are unknown, not zero.", fulfilTab));
+    physical.push(unknownStation("physical-fulfilment", "Fulfilment", "Not read from Cin7 yet. Unknown, not zero.", fulfilTab));
     physical.push(unknownStation("physical-procurement", "Procurement", "Stock shortfalls are unknown until Cin7 is read.", procTab));
   } else if (p.state === "error" || !p.totals) {
     physical.push(unknownStation("physical-fulfilment", "Fulfilment", "Cin7 fulfilment could not be read.", fulfilTab));
@@ -607,7 +607,7 @@ export function buildJourney(input: JourneyInput): Journey {
       : station({ id: "physical-procurement", label: "Procurement", status: "completed", detail: "No stock shortfall at the last Cin7 read (whole-account stock).", link: procTab }));
   }
   // Milestone confirmations live in the delivery register rows, which the Overview does not load (only counts).
-  physical.push({ ...unknownStation("physical-milestones", "Milestone confirmations", "Evidence only: a confirmation does not release claimable value. The rows are read on the Deliveries tab.", delivTab), permanentUnknown: true });
+  physical.push({ ...unknownStation("physical-milestones", "Milestone confirmations", "Evidence only; it does not release claimable value.", delivTab), permanentUnknown: true });
 
   // ── Variations lane (one station per variation; each reads only its OWN billing scope) ──
   const variations: JourneyStation[] = (base?.view.variations ?? []).map((vr) => variationStation(vr.code, vr.title, vr.status, vr.amount_cents, input.scopes.find((s) => s.scope === "VARIATION" && s.variationCode === vr.code), input.verification));

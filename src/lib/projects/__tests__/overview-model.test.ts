@@ -157,7 +157,7 @@ describe("C4 reconciliation - Cin7 invoices, not Xero", () => {
   it("states plainly that Xero reconciliation is not verified here", () => {
     expect(o.reconciliation.xeroNote).toBe(XERO_NOTE);
     expect(XERO_NOTE).toMatch(/Xero/);
-    expect(XERO_NOTE).toMatch(/not connected or verified/);
+    expect(XERO_NOTE).toMatch(/not connected/);
   });
   it("failed and uncertain postings are critical; a missing Sale link is called out", () => {
     const i = demoInput();

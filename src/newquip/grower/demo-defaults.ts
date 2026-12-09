@@ -150,4 +150,4 @@ export function demoPresetQuantityKeys(draft: QuoteDraft): string[] {
   return same.length >= 8 && distinctive.length >= 4 ? same : [];
 }
 
-export const DEMO_PRESET_QUANTITY_NOTICE = "Some per-room quantities match the UAT demonstration preset, which is not approved engineering data. Check each quantity before you rely on this Budget.";
+export const DEMO_PRESET_QUANTITY_NOTICE = "Some quantities follow the UAT preset (not approved engineering data). Check them before relying on this Budget.";

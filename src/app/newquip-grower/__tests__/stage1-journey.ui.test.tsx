@@ -385,7 +385,7 @@ describe("quantity defaults: demonstration preset vs approved rules vs manual en
   it("a draft carrying the demonstration quantities is flagged on the Review step (not changed)", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     await open({ view: snapshotView(true), step: "5", draftOver: { config: { ...goodConfig, optionalEquipment: { ...base.config.optionalEquipment, controller: true }, estimatorQuantities: { feeder: 18, pvc_door: 2, bulk_tank: 1, cone_fans: 4, controller: 2, flex_auger: 1, cup_drinker: 54, manure_plug: 2, pad_cooling: 3, concrete_slat: 1320, control_panel: 2, silo_weighing: 2, emergency_windows: 2 } } } });
-    expect(screen.getByTestId("demo-quantity-notice").textContent).toMatch(/UAT demonstration preset/);
+    expect(screen.getByTestId("demo-quantity-notice").textContent).toMatch(/UAT preset/);
   }, 30000);
 });
 

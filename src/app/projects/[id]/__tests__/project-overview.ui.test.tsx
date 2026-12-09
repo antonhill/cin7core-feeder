@@ -41,7 +41,7 @@ describe("Executive overview - populated", () => {
     expect(tables.some((t) => within(t).queryByText("INV-5") !== null)).toBe(true);
     expect(tables.some((t) => within(t).queryByText("INV-V1") !== null)).toBe(true);
     expect(screen.getByTestId("invoiced-total").textContent).toContain(formatCents(R(10_572_000)));
-    expect(screen.getByText(/Xero bank and payment reconciliation is not connected or verified/)).toBeTruthy();
+    expect(screen.getByText(/Xero reconciliation is not connected/)).toBeTruthy();
     // the unreconciled invoice needs attention
     expect(within(screen.getByTestId("exceptions")).getByText(/created but not reconciled/)).toBeTruthy();
   });
