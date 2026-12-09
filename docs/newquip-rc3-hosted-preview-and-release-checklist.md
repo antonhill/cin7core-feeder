@@ -105,7 +105,7 @@ URL: the Vercel-generated Preview URL of the new project (`https://newquip-previ
 
 ### D6. Interface readiness: what was checked, what changed, what remains
 
-Checked locally on RC-1 with synthetic data at desktop and tablet widths: dashboard, quotation list, builder (Estimator and Manager views), approvals, approved quotation, projects list and project overview. Layout holds at 820 px (no horizontal overflow except the intentional "scroll sideways" tables). The compact SaaS look is in place on the dashboard, lists and builder header.
+Checked locally on RC-1 with synthetic data at desktop and tablet widths: dashboard, quotation list, builder (Estimator and Manager views), approvals, approved quotation, projects list and project overview. Tablet (820 px) screenshots of the project overview and builder were inspected by eye: no broken layout seen; a systematic overflow measurement was not run. The compact SaaS look is in place on the dashboard, lists and builder header.
 
 Changed in PR #336 (wording only, 10 strings): quotations list intro, dashboard subtitle, budget demonstration notice, and eight project-overview notes (Xero, stock, journey footnote, setup, opening commitments, fulfilment, milestones).
 
