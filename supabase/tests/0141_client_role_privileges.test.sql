@@ -25,7 +25,10 @@ begin
     and has_table_privilege('authenticated', c.oid, 'insert,update,delete,truncate,references,trigger,maintain');
   if n <> 0 then raise exception 'authenticated still holds write/truncate/references/trigger/maintain on % relations', n; end if;
 
-  select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute');
+  -- The ONLY functions anon may execute are the three token-verified public-portal functions of migration 0147 (each re-checks the link secret itself; see supabase/tests/portal-scoped-access.sql).
+  -- Adding to this list is a deliberate, reviewed change to a public boundary.
+  select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
+    and p.proname not in ('portal_link_bundle', 'portal_note_failed_attempt', 'portal_record_response');
   if n <> 0 then raise exception 'anon can still execute % functions', n; end if;
 
   if has_sequence_privilege('anon', 'public.zz_priv_probe_seq', 'usage,select,update') then raise exception 'new sequence granted to anon'; end if;

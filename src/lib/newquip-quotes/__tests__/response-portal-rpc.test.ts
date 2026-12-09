@@ -28,6 +28,8 @@ import { listDocuments } from "../document-store";
 import { listSends } from "../send-store";
 
 vi.mock("server-only", () => ({}));
+// the real Supabase client needs a WebSocket that older Node versions lack; these tests never talk to a database
+vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ rpc: async () => ({ data: null, error: null }), from: () => ({}) }) }));
 vi.mock("@/lib/email/resend", () => ({ sendEmail: vi.fn(async () => ({ ok: true, messageId: "msg-n" })), emailConfigStatus: () => ({ configured: true, missing: [], senderDomain: "x.test" }) }));
 
 const ORG = "org-newquip"; const rep = rolesFor("member"); const mgr = rolesFor("admin"); const ctx = { priceSource: testPriceSource(), withholdCost: true };
