@@ -36,7 +36,7 @@ describe("the restriction does not reach other customers", () => {
     expect(read("src/lib/projects/project-store.ts")).toMatch(/if \(opts\.enforceSeparation\) assertNotOwnApproval/);
   });
   it("only NewQuip modules import the independence helpers (no Toolbox report, planner, sync or other-customer module does)", () => {
-    
+
     const files = execSync("grep -rlE \"own-approval|verification-independence|enforceSeparation\" src --include=*.ts --include=*.tsx | grep -v __tests__", { encoding: "utf8" }).split("\n").filter(Boolean);
     const allowed = /^src\/(app\/projects|app\/newquip-grower|lib\/projects|lib\/approvals|lib\/newquip-quotes)\//;
     expect(files.filter((f) => !allowed.test(f))).toEqual([]);
