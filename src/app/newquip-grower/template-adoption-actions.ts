@@ -10,7 +10,7 @@ import { resyncApprovalsLogged } from "@/lib/newquip-quotes/confirmation-reconci
 import { returnByOf } from "@/lib/newquip-quotes/return-store";
 import { evaluationContext } from "@/lib/newquip-quotes/context";
 import { adoptedDraft, adoptionImpact, type AdoptionImpact } from "@/newquip/quote/template-adoption";
-import { authoriseActor, auditActor, errText } from "./actor";
+import { authoriseActor, auditActor, assertQuoteAccessFor, errText } from "./actor";
 
 export interface AdoptionResult<T> { ok: boolean; error?: string; data?: T }
 export interface AdoptionPreview { impact: AdoptionImpact; draftHash: string; revision: number; state: string }
@@ -29,6 +29,7 @@ export async function previewTemplateAdoptionAction(quoteId: string): Promise<Ad
   try {
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64) throw new Error("The request was not valid.");
     const a = await estimatorActor();
+    await assertQuoteAccessFor(a, quoteId);
     const q = await loadQuote(createServiceRoleClient(), a.orgId, quoteId);
     if (!q) return { ok: false, error: "Quote not found." };
     return { ok: true, data: { impact: adoptionImpact(q.draft, stateOf(q), evaluationContext(false)), draftHash: q.draft_hash, revision: q.revision, state: q.state } };
@@ -43,6 +44,7 @@ export async function adoptTemplateRevisionAction(quoteId: string, input: { reas
   try {
     if (typeof quoteId !== "string" || quoteId.length === 0 || quoteId.length > 64 || !input || typeof input.reason !== "string" || typeof input.expectedDraftHash !== "string") throw new Error("The request was not valid.");
     const a = await estimatorActor();
+    await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) return { ok: false, error: "Quote not found." };

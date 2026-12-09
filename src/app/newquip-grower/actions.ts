@@ -1,5 +1,7 @@
 "use server";
 
+import { assertQuoteAccessFor } from "./actor";
+import { filterVisibleQuotes } from "@/lib/newquip-quotes/quote-access";
 import { assertNotOwnApproval } from "@/lib/approvals/own-approval";
 import { pinForNewQuote } from "@/lib/newquip-builder/template-store";
 import { runAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
@@ -219,7 +221,7 @@ export async function getGrowerViewerAction(): Promise<GrowerActionResult<{ role
 export async function listGrowerQuotesAction(): Promise<GrowerActionResult<Array<Pick<QuoteRecord, "id" | "quote_ref" | "revision" | "customer_name" | "site_name" | "state" | "contract_cents" | "project_id" | "created_at"> & { signed_off: boolean }>>> {
   try {
     const a = await authorise();
-    const rows = await listQuotes(createServiceRoleClient(), a.orgId);
+    const rows = filterVisibleQuotes(a, await listQuotes(createServiceRoleClient(), a.orgId));
     return { ok: true, data: rows.map((q) => ({ id: q.id, quote_ref: q.quote_ref, revision: q.revision, customer_name: q.customer_name, site_name: q.site_name, state: q.state, contract_cents: q.contract_cents, project_id: q.project_id, created_at: q.created_at, signed_off: !!q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash })) };
   } catch (e) {
     return { ok: false, error: errMsg(e) };
@@ -289,7 +291,7 @@ export async function pocDemonstrationAvailableAction(): Promise<GrowerActionRes
 
 export async function getGrowerQuoteAction(quoteId: string): Promise<GrowerActionResult<QuoteView>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) return { ok: false, error: "Quote not found." };
@@ -334,7 +336,7 @@ const settled = async <T,>(p: Promise<T>): Promise<BundlePart<T>> => { try { ret
  */
 export async function getQuotePageBundleAction(quoteId: string): Promise<GrowerActionResult<QuotePageBundle>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const q = await loadQuote(db, a.orgId, quoteId);
     if (!q) return { ok: false, error: "Quote not found." };
@@ -378,7 +380,7 @@ export async function searchCin7CatalogueForMappingAction(query: string): Promis
 
 export async function saveGrowerDraftAction(quoteId: string, draft: QuoteDraft): Promise<GrowerActionResult<QuoteView>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const prior = await loadQuote(db, a.orgId, quoteId);
     // Once the quotation has a Cin7 customer snapshot, the snapshot is the ONLY source of the customer name: a typed or edited name in the submitted draft is replaced by it.
@@ -421,6 +423,7 @@ async function step(
 ): Promise<GrowerActionResult<QuoteView>> {
   try {
     const a = await authorise();
+    await assertQuoteAccessFor(a, quoteId);
     const db = createServiceRoleClient();
     const extra = await run(a, db);
     await audit(db, a, { action, summary: `${summary} (local only; no Cin7 write)`, detail: { quoteId, ...(extra ?? {}) } });
@@ -587,7 +590,7 @@ export interface CreatedProjectResult { projectId: string; created: boolean; bil
 
 export async function createProjectFromGrowerQuoteAction(quoteId: string, scheduleChoice?: ScheduleChoice): Promise<GrowerActionResult<CreatedProjectResult>> {
   try {
-    const a = await authorise();
+    const a = await authorise(); await assertQuoteAccessFor(a, quoteId);
     if (!hasAny(a.roles, PROJECT_CREATE_ROLES)) throw new Error("Only a Manager can create a Project from an accepted quotation.");
     const db = createServiceRoleClient();
     const applied = await resolveProjectSchedule(db, a.orgId, scheduleChoice);

@@ -6,6 +6,7 @@ import { createServiceRoleClient } from "@/supabase/server";
 import { requireModuleAccess } from "@/lib/authorization";
 import { PROJECTS_MODULE } from "@/app/module-nav";
 import { authoriseActor } from "@/app/newquip-grower/actor";
+import { filterVisibleQuotes } from "@/lib/newquip-quotes/quote-access";
 import { listQuotes } from "@/lib/newquip-quotes/quote-store";
 import { listRequests } from "@/lib/approvals/approval-store";
 import { listProjectViews } from "@/lib/projects/project-store";
@@ -32,7 +33,7 @@ export async function loadNewquipDashboard(orgId: string): Promise<NewquipDashbo
   try {
     const actor = await authoriseActor(); // NewQuip org + Quotes module access + the viewer's effective process roles
     out.roles = [...actor.roles];
-    const rows = await listQuotes(db, actor.orgId);
+    const rows = filterVisibleQuotes(actor, await listQuotes(db, actor.orgId));
     out.quotes = quoteStageCounts(rows.map((q) => ({ state: q.state, signed_off: !!q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash })));
     out.queue = queueFor(actor.roles, out.quotes);
   } catch { /* quotations unavailable to this viewer: that card shows as unavailable */ }

@@ -2,6 +2,7 @@
 //   record - record the customer's response with its responding contact AND evidence files (one request, so an acceptance is never recorded without its evidence);
 //   attach - add evidence files to an existing response.
 // Authenticated, organisation-checked, Rep / Manager only; file type is verified from the CONTENT, size-limited, hashed and stored privately. Nothing reaches Cin7.
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
 import { sastDate } from "@/lib/newquip-portal/validity";
 import { authoriseActor, auditActor, ownerEmailOf } from "@/app/newquip-grower/actor";
 import { createServiceRoleClient } from "@/supabase/server";
@@ -33,6 +34,7 @@ export async function POST(req: Request): Promise<Response> {
       files.push({ name: v.name, bytes: new Uint8Array(await v.arrayBuffer()) });
     }
     const db = createServiceRoleClient();
+    await assertQuoteAccess(db, a, quoteId);
     const who = { email: a.email, ownerEmail: ownerEmailOf(a) };
     const storage = defaultDeps(db).storage;
     if (str("intent") === "attach") {

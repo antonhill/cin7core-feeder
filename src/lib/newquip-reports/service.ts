@@ -4,12 +4,29 @@ import "server-only";
 import type { createServiceRoleClient } from "@/supabase/server";
 import { applyFilters, inRange, isMine, ageText, fmtDate, overviewOf, paginate, pipelineRows, sortRows, OUTSTANDING_CATEGORIES, CATEGORY_LABEL, type Category, type Filters, type Overview, type PipelineRow, type Viewer } from "./ops";
 import { costingTotals, MARGIN_BASIS_LABEL, type CostingRow, type CostingTotals, type MarginBasis } from "./costing-model";
-import { loadCostingRows, loadOperationalData, COSTING_CAP } from "./load";
+import { loadCostingRows, loadOperationalData as loadAllOperationalData, COSTING_CAP } from "./load";
+import { canAccessQuote } from "@/lib/newquip-quotes/quote-access";
+import type { ReportData } from "./ops";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 export type ReportKind = "overview" | "pipeline" | "costing" | "bottlenecks";
 export const REPORT_KINDS: readonly ReportKind[] = ["overview", "pipeline", "costing", "bottlenecks"];
 export interface ReportViewer extends Viewer { orgId: string; canSeeCost: boolean }
+
+/** Rep isolation: every report is built from ONLY the quotations (and their approvals, documents, sends, responses, reviews and Project) this viewer may see. Managers see everything. */
+export async function loadOperationalData(db: Db, v: ReportViewer): Promise<ReportData> {
+  const d = await loadAllOperationalData(db, v.orgId);
+  const actor = { orgId: v.orgId, email: v.email, tier: "member", roles: v.roles };
+  if (v.roles.has("manager")) return d;
+  const quotes = d.quotes.filter((q) => canAccessQuote(actor, q));
+  const ids = new Set(quotes.map((q) => q.id)); const projectIds = new Set(quotes.map((q) => q.project_id).filter((x): x is string => !!x));
+  const responseIds = new Set(d.responses.filter((r) => ids.has(r.quote_id)).map((r) => r.id));
+  return {
+    quotes, approvals: d.approvals.filter((a) => ids.has(a.doc_id)), documents: d.documents.filter((x) => ids.has(x.quote_id)), sends: d.sends.filter((x) => ids.has(x.quote_id)),
+    responses: d.responses.filter((r) => ids.has(r.quote_id)), reviews: d.reviews.filter((r) => ids.has(r.quote_id)),
+    evidence: new Map([...d.evidence].filter(([rid]) => responseIds.has(rid))), projects: d.projects.filter((p) => projectIds.has(p.id)),
+  };
+}
 
 import type { CostingFilters } from "./service-types";
 export type { CostingFilters };
@@ -21,14 +38,14 @@ const inList = (rows: readonly PipelineRow[]) => ({
 });
 
 export async function overviewReport(db: Db, v: ReportViewer, f: Filters, now = new Date()): Promise<{ overview: Overview; filtered: number }> {
-  const d = await loadOperationalData(db, v.orgId);
+  const d = await loadOperationalData(db, v);
   const rows = applyFilters(pipelineRows(d, now), { from: f.from, to: f.to }, v);
   const projects = d.projects.filter((p) => inRange(p.created_at, f.from, f.to));
   return { overview: overviewOf(rows, projects, now), filtered: rows.length };
 }
 
 export async function pipelineReport(db: Db, v: ReportViewer, f: Filters, now = new Date()) {
-  const d = await loadOperationalData(db, v.orgId);
+  const d = await loadOperationalData(db, v);
   const all = pipelineRows(d, now);
   const filtered = sortRows(applyFilters(all, f, v), f.sort ?? "created", f.dir ?? "desc");
   return { generatedAt: now.toISOString(), facets: inList(all), count: filtered.length, valueCents: filtered.reduce((n, r) => n + (r.valueCents ?? 0), 0), withoutValue: filtered.filter((r) => r.valueCents == null).length, all: filtered, ...paginate(filtered, f.page, f.pageSize) };
@@ -36,7 +53,7 @@ export async function pipelineReport(db: Db, v: ReportViewer, f: Filters, now = 
 
 export interface BottleneckRow extends PipelineRow { blockers?: string[] }
 export async function bottleneckReport(db: Db, v: ReportViewer, f: Filters, now = new Date()) {
-  const d = await loadOperationalData(db, v.orgId);
+  const d = await loadOperationalData(db, v);
   let open = pipelineRows(d, now).filter((r) => r.outstanding);
   // "All outstanding actions" is a Manager view. Anyone else's "all" is their own role's queue: work waiting on a role they hold (a Rep's Rep items are those they created).
   if (!v.roles.has("manager")) open = open.filter((r) => isMine(r, v) || (v.roles.has("estimator") && r.waitingOn === "Estimator") || (v.roles.has("rep") && (r.waitingOn === "Rep" || r.waitingOn === "Rep or Manager") && (r.createdBy ?? "").toLowerCase() === v.email.toLowerCase()));
@@ -57,7 +74,7 @@ export async function bottleneckReport(db: Db, v: ReportViewer, f: Filters, now 
 
 export async function costingReport(db: Db, v: ReportViewer, f: CostingFilters, now = new Date()) {
   if (!v.canSeeCost) throw new Error("Costing and margin reporting is restricted to Estimators and Managers.");
-  const d = await loadOperationalData(db, v.orgId);
+  const d = await loadOperationalData(db, v);
   const ops = applyFilters(pipelineRows(d, now), { from: f.from, to: f.to, customer: f.customer, q: f.q, creator: f.creator }, v);
   const { rows, truncated } = await loadCostingRows(db, v.orgId, v, ops.map((r) => r.id));
   let list: CostingRow[] = rows;

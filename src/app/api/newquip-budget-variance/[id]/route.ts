@@ -1,4 +1,5 @@
 // BUDGET vs FINAL variance (INTERNAL, cost-bearing). Estimator / Manager with cost visibility only: a Rep is refused (403) and receives nothing. Read-only; nothing is stored or changed.
+import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
 import { authoriseActor } from "@/app/newquip-grower/actor";
 import { createServiceRoleClient } from "@/supabase/server";
 import { loadBudgetVariance } from "@/lib/newquip-quotes/budget-variance-store";
@@ -15,6 +16,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: H });
   try {
     const db = createServiceRoleClient();
+    await assertQuoteAccess(db, actor, id);
     return new Response(JSON.stringify(await loadBudgetVariance(db, actor.orgId, id, supabaseStorage(db))), { status: 200, headers: H });
   } catch (e) { return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unavailable" }), { status: 409, headers: H }); }
 }

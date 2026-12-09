@@ -4,7 +4,7 @@
 // action. Manager approval authorises issue; issuing needs the Rep or Manager role. Company details are controlled configuration changed by a Manager only.
 // Only async functions and erased types are exported.
 import { sastDate } from "@/lib/newquip-portal/validity";
-import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor } from "./actor";
+import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor, assertQuoteAccessFor } from "./actor";
 import { documentsViewOf } from "./page-reads";
 import { createServiceRoleClient } from "@/supabase/server";
 import { missingProfileFields, type CompanyProfile } from "@/lib/newquip-quotes/company-profile";
@@ -52,7 +52,7 @@ export async function getQuoteDocumentsAction(quoteId: string): Promise<Document
 /** Generates the customer PDF from the approved baseline (Rep or Manager). Re-issuing identical inputs returns the same document; a changed input creates the next version. */
 export async function issueQuoteDocumentAction(quoteId: string, scheduleChoice?: ScheduleChoice): Promise<DocumentActionResult<{ documentId: string; version: number; created: boolean }>> {
   try {
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep") && !a.roles.has("manager")) throw new Error("You do not have permission to issue a customer quotation.");
     const db = createServiceRoleClient();
     const applied = await resolveProjectSchedule(db, a.orgId, scheduleChoice);
@@ -66,7 +66,7 @@ export async function issueQuoteDocumentAction(quoteId: string, scheduleChoice?:
 export async function sendTestPdfToRepAction(quoteId: string): Promise<DocumentActionResult<{ sentTo: string }>> {
   try {
     if (!testPdfEmailEnabled(process.env)) throw new Error("Test PDF email is available only on the UAT deployment.");
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep") && !a.roles.has("manager")) throw new Error("Only a Rep or Manager can send the test PDF.");
     if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error("Quotation not found.");
     const db = createServiceRoleClient();
@@ -98,7 +98,7 @@ const UAT_TEST_CUSTOMER_DEFAULT = "anton@sparkconsulting.co.za";
 export async function sendTestQuotationToCustomerAction(quoteId: string): Promise<DocumentActionResult<{ sentTo: string; status: string }>> {
   try {
     if (!testPdfEmailEnabled(process.env)) throw new Error("The test customer email is available only on the UAT deployment.");
-    const a = await authoriseActor();
+    const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
     if (!a.roles.has("rep")) throw new Error("Only a Rep sends the quotation to the customer.");
     if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error("Quotation not found.");
     const to = (process.env.NEWQUIP_UAT_TEST_CUSTOMER_EMAIL?.trim() || UAT_TEST_CUSTOMER_DEFAULT).toLowerCase();
