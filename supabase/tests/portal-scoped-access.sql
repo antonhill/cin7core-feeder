@@ -115,6 +115,37 @@ begin
   if not failed then raise exception 'invalid contact details recorded'; end if;
 end $$;
 reset role;
+-- migration 0148: the database copy of the issued PDF, served only by link secret
+do $$
+declare da uuid := (select v from portal_fx where k = 'da')::uuid; db_ uuid := (select v from portal_fx where k = 'db')::uuid; oa uuid := (select v from portal_fx where k = 'oa')::uuid; ob uuid := (select v from portal_fx where k = 'ob')::uuid;
+  pa bytea := 'PDF-A-BYTES'::bytea; pb bytea := 'PDF-B-ONLY-BYTES'::bytea; failed boolean := false;
+begin
+  insert into newquip_quote_document_pdfs (document_id, org_id, pdf, sha256) values (da, oa, pa, encode(sha256(pa), 'hex')), (db_, ob, pb, encode(sha256(pb), 'hex'));
+  begin insert into newquip_quote_document_pdfs (document_id, org_id, pdf, sha256) values (gen_random_uuid(), oa, pa, repeat('0', 64)); exception when others then failed := true; end;
+  if not failed then raise exception 'a copy with a wrong sha256 was stored'; end if;
+  failed := false; begin update newquip_quote_document_pdfs set pdf = pb where document_id = da; exception when others then failed := true; end;
+  if not failed then raise exception 'a stored copy was changed'; end if;
+end $$;
+set role anon;
+do $$
+declare la uuid := (select v from portal_fx where k = 'la')::uuid; lb uuid := (select v from portal_fx where k = 'lb')::uuid; r jsonb;
+begin
+  begin perform count(*) from newquip_quote_document_pdfs; raise exception 'anon read the pdf table'; exception when insufficient_privilege then null; end;
+  r := portal_link_pdf(la, repeat('1', 64), 'preview');
+  if r is null or convert_from(decode(r->>'b64', 'base64'), 'UTF8') <> 'PDF-A-BYTES' then raise exception 'link A did not get its own PDF'; end if;
+  if r::text like '%B-ONLY%' then raise exception 'B leaked into A'; end if;
+  if portal_link_pdf(la, repeat('2', 64), 'preview') is not null then raise exception 'B secret opened A pdf'; end if;
+  if portal_link_pdf(la, repeat('9', 64), 'preview') is not null then raise exception 'wrong secret opened a pdf'; end if;
+  if portal_link_pdf(la, repeat('1', 64), 'production') is not null then raise exception 'wrong environment opened a pdf'; end if;
+  if portal_link_pdf(gen_random_uuid(), repeat('1', 64), 'preview') is not null then raise exception 'unknown link opened a pdf'; end if;
+  if portal_link_pdf(lb, repeat('2', 64), 'preview') is not null then raise exception 'a superseded quotation still served its pdf'; end if;
+end $$;
+reset role;
+update newquip_response_links set revoked_at = now(), revoked_reason = 'test revoke' where id = (select v from portal_fx where k = 'la')::uuid;
+set role anon;
+do $$ begin if portal_link_pdf((select v from portal_fx where k = 'la')::uuid, repeat('1', 64), 'preview') is not null then raise exception 'a revoked link served its pdf'; end if; end $$;
+reset role;
+
 select 'responses for A: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'oa')::uuid;
 select 'responses for B: ' || count(*) from newquip_quote_responses where org_id = (select v from portal_fx where k = 'ob')::uuid;
 select 'notifications (IN_APP SENT / EMAIL PENDING tagged / disallowed kind skipped): ' || string_agg(channel || ':' || status || ':' || coalesce(origin_env, 'null'), ', ' order by channel) from approval_notifications where dedupe_key in ('dk-1', 'dk-2', 'dk-3');

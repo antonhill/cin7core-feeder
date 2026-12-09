@@ -17,7 +17,6 @@ import {
 import { effectiveValidUntil, isCurrentDocument, expiredOn, extensionsOf, sastDate } from "./validity";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
-const BUCKET = "newquip-quote-documents";
 /** A database/credential failure is NOT an invalid link: an unknown token returns no error and no row. Logged without the token, the key or any row data (status/code/message are Supabase's own safe error fields). */
 export function noteStoreFailure(where: string, e: { message?: string; code?: string; status?: number } | null | undefined): void {
   console.error(`[newquip-portal] ${where} failed: status=${e?.status ?? "?"} code=${e?.code ?? "?"} message=${String(e?.message ?? "").slice(0, 160)}`);
@@ -59,14 +58,12 @@ export async function resolveLink(db: Db, rawToken: string, env: LinkEnv, now = 
   return { ok: true, link, doc, quote: q };
 }
 
-/** The issued PDF a valid token is bound to, re-verified against the SHA-256 recorded at issue (a tampered or substituted file is refused). */
+/** The issued PDF a valid token is bound to (from Storage, or from the database copy in rpc mode), re-verified against the SHA-256 recorded at issue (a tampered or substituted file is refused). */
 export async function readTokenDocument(db: Db, rawToken: string, env: LinkEnv, src: PortalSource = defaultSource(db)): Promise<{ ok: true; bytes: Uint8Array; fileName: string } | { ok: false }> {
-  // `db` is used here ONLY for the stored file (Storage); the link, quotation and document are read through `src`.
   const r = await resolveLink(db, rawToken, env, new Date(), src);
   if (!r.ok) return { ok: false }; // every failure shows nothing
-  const dl = await db.storage.from(BUCKET).download(r.doc.storage_path);
-  if (dl.error || !dl.data) return { ok: false };
-  const bytes = new Uint8Array(await dl.data.arrayBuffer());
+  const bytes = await src.readPdf(r.link, sha(parseToken(rawToken)!.secret), r.doc);
+  if (!bytes) return { ok: false };
   if (createHash("sha256").update(bytes).digest("hex") !== r.doc.content_hash) return { ok: false };
   return { ok: true, bytes, fileName: `${r.doc.quote_ref}-r${r.doc.revision}.pdf` };
 }

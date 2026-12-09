@@ -8,7 +8,8 @@
 --   * authenticates by the SHA-256 of the emailed secret (the same value the link row stores) and answers "no such link" for any mismatch, so it reveals nothing about other links;
 --   * is scoped by that link to ONE organisation and ONE quotation: nothing a caller passes can select another organisation, quotation or document;
 --   * returns or writes only the columns listed here (no internal costs, no staff emails other than the sender's own address already on the link, no tokens).
--- The business rules (state, revision, expiry, who may respond) stay in application code, which is unchanged; SQL only authenticates, scopes and enforces the invariants below.
+-- portal_record_response ALSO enforces the business rules itself (quotation still approved at the link's revision and baseline, current document, validity, no existing acceptance, contact details) and
+-- builds recipients, audit text, kind, dedupe key and environment tag in SQL, because it is the public boundary: a caller who skips the application gets no extra power.
 
 create or replace function portal_link_bundle(p_link_id uuid, p_secret_hash text) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$

@@ -15,8 +15,9 @@ import { extendValidity } from "../governance";
 import { renderCustomerPdf } from "../customer-pdf";
 import { sendQuotationToCustomer } from "../send-store";
 import { listLinks, newToken, parseToken, revokeActiveLinks, MAX_LINK_ATTEMPTS } from "../response-links";
-import { loadPublicQuotation, submitPublicResponse, type PublicSubmit } from "@/lib/newquip-portal/store";
-import { portalDbMode, rpcSource } from "@/lib/newquip-portal/source";
+import { loadPublicQuotation, readTokenDocument, submitPublicResponse, type PublicSubmit } from "@/lib/newquip-portal/store";
+import { storePdfCopy, backfillDocumentPdfCopies } from "../document-pdf-copy";
+import { portalDbMode, rpcSource, serviceSource } from "@/lib/newquip-portal/source";
 import { portalAccess } from "@/lib/newquip-portal/entry";
 import { recordStaffResponse } from "../response-record";
 import { countsAsAcceptance, listReviews, reviewResponse } from "../acceptance";
@@ -88,7 +89,7 @@ const notes = (w: W, channel: string) => (w.db.rows("approval_notifications") as
 beforeEach(() => { vi.stubEnv("VERCEL_ENV", "preview"); vi.mocked(sendEmail).mockClear(); resetRateLimits(); });
 
 // ── a faithful in-memory stand-in for the three database functions of migration 0147 (the real ones are exercised against Postgres by supabase/tests/portal-scoped-access.sql) ──
-function fakeRpc(db: FakeDb, env: string) {
+function fakeRpc(db: FakeDb, env: string, files?: Map<string, Uint8Array>) {
   const calls: string[] = [];
   const rows = <T,>(t: string) => db.rows(t) as unknown as T[];
   const linkOf = (id: string, hash: string) => { const l = rows<Record<string, any>>("newquip_response_links").find((x) => x.id === id); return l && l.token_hash === hash ? l : null; }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -111,6 +112,11 @@ function fakeRpc(db: FakeDb, env: string) {
           profile: rows<Record<string, any>>("newquip_company_profiles").filter((p) => p.org_id === l.org_id).sort((x, y) => y.version - x.version)[0]?.profile ?? null, // eslint-disable-line @typescript-eslint/no-explicit-any
         } };
       }
+      if (name === "portal_link_pdf") {
+        const l = linkOf(a.p_link_id, a.p_secret_hash); if (!l || l.environment !== a.p_env || l.revoked_at) return { data: null, error: null };
+        const d = rows<Record<string, any>>("newquip_quote_documents").find((x) => x.id === l.document_id); const bytes = d && files?.get(d.storage_path); // eslint-disable-line @typescript-eslint/no-explicit-any
+        return { data: bytes ? { b64: Buffer.from(bytes).toString("base64"), sha256: d!.content_hash } : null, error: null };
+      }
       if (name === "portal_note_failed_attempt") { const l = linkOf(a.p_link_id, a.p_secret_hash); if (l) l.attempts += 1; return { data: null, error: null }; }
       if (name === "portal_record_response") {
         const l = linkOf(a.p_link_id, a.p_secret_hash);
@@ -130,7 +136,7 @@ function fakeRpc(db: FakeDb, env: string) {
   void env;
   return { client, calls };
 }
-const viaRpc = (w: W) => { const f = fakeRpc(w.db, "preview"); return { ...f, src: rpcSource(f.client as never) }; };
+const viaRpc = (w: W) => { const f = fakeRpc(w.db, "preview", w.files); return { ...f, src: rpcSource(f.client as never) }; };
 const DENIED = new Proxy({}, { get() { throw new Error("service client used in rpc mode"); } }) as never;
 
 describe("the portal through the scoped database functions (NEWQUIP_PORTAL_DB_MODE=rpc)", () => {
@@ -176,18 +182,63 @@ describe("the portal through the scoped database functions (NEWQUIP_PORTAL_DB_MO
   });
 });
 
+describe("the PDF through the database copy (no Storage credential)", () => {
+  it("serves exactly the bound document's bytes, verified against the issued hash, with no service client", async () => {
+    const { w, doc } = await ready(); const s = await sendWithLinks(w, doc.id); const { src, calls } = viaRpc(w);
+    const r = await readTokenDocument(DENIED, s.token, PREVIEW, src);
+    expect(r.ok).toBe(true); if (r.ok) { expect(Buffer.from(r.bytes).equals(Buffer.from(w.files.get(doc.storage_path)!))).toBe(true); expect(r.fileName).toBe(`${doc.quote_ref}-r${doc.revision}.pdf`); }
+    expect(calls).toContain("portal_link_pdf");
+  });
+  it("refuses a wrong secret, a revoked link, a document with no copy, and a tampered copy", async () => {
+    const { w, doc } = await ready(); const s = await sendWithLinks(w, doc.id); const { src } = viaRpc(w);
+    const t = parseToken(s.token)!;
+    expect(await readTokenDocument(DENIED, `${t.id}.${"x".repeat(t.secret.length)}`, PREVIEW, src)).toEqual({ ok: false });
+    const tampered = new Map(w.files); tampered.set(doc.storage_path, new Uint8Array([1, 2, 3]));
+    const f2 = fakeRpc(w.db, "preview", tampered);
+    expect(await readTokenDocument(DENIED, s.token, PREVIEW, rpcSource(f2.client as never))).toEqual({ ok: false });
+    const f3 = fakeRpc(w.db, "preview", new Map());
+    expect(await readTokenDocument(DENIED, s.token, PREVIEW, rpcSource(f3.client as never))).toEqual({ ok: false });
+    await revokeActiveLinks(w.db as never, ORG, w.id, "test", "m@nq");
+    expect(await readTokenDocument(DENIED, s.token, PREVIEW, src)).toEqual({ ok: false });
+  });
+  it("the default (service) source still reads Storage", async () => {
+    const { w, doc } = await ready(); const s = await sendWithLinks(w, doc.id);
+    const db = { ...w.db, storage: { from: () => ({ download: async (p: string) => ({ data: { arrayBuffer: async () => w.files.get(p)!.buffer.slice(0) }, error: null }) }) } } as never;
+    const svc = serviceSource(Object.assign(Object.create(Object.getPrototypeOf(w.db)), w.db, { storage: (db as { storage: unknown }).storage }) as never, async () => ({ ok: false, reason: "UNAVAILABLE" }));
+    const bytes = await svc.readPdf({ id: "x", environment: "preview" } as never, "h", { id: doc.id, storage_path: doc.storage_path });
+    expect(bytes && Buffer.from(bytes).equals(Buffer.from(w.files.get(doc.storage_path)!))).toBe(true);
+  });
+});
+
+describe("document PDF copies (migration 0148)", () => {
+  it("stores once, reports an existing copy, and tells the caller when the table is not there yet", async () => {
+    const db = new FakeDb();
+    expect(await storePdfCopy(db as never, ORG, "d1", new Uint8Array([1, 2, 3]))).toBe("stored");
+    expect(db.rows("newquip_quote_document_pdfs")[0]).toMatchObject({ document_id: "d1", org_id: ORG, pdf: "\\x010203" });
+    const broken = { from: () => ({ insert: async () => ({ error: { message: 'relation "newquip_quote_document_pdfs" does not exist' } }) }) } as never;
+    expect(await storePdfCopy(broken, ORG, "d1", new Uint8Array([1]))).toBe("unavailable");
+  });
+  it("the backfill copies only documents without a copy and refuses a file that does not match its issued hash", async () => {
+    const db = new FakeDb(); db.deliveryApplied = true; db.portalApplied = true; const good = new Uint8Array([9, 9, 9]); const h = (await import("node:crypto")).createHash("sha256").update(good).digest("hex");
+    db.rows("newquip_quote_documents").push({ id: "d1", org_id: ORG, storage_path: "p1", content_hash: h } as never, { id: "d2", org_id: ORG, storage_path: "p2", content_hash: h } as never, { id: "d3", org_id: ORG, storage_path: "p3", content_hash: "0".repeat(64) } as never);
+    db.rows("newquip_quote_document_pdfs").push({ document_id: "d1", org_id: ORG } as never);
+    const r = await backfillDocumentPdfCopies(db as never, ORG, async () => good);
+    expect(r).toEqual({ copied: 1, already: 1, mismatched: ["d3"], failed: [] });
+  });
+});
+
 describe("portal entry selection", () => {
   it("defaults to the service path, and rpc only for exactly 'rpc'", () => {
     for (const v of [undefined, "", "RPC", "rpc ", "true", "service"]) expect(portalDbMode({ NEWQUIP_PORTAL_DB_MODE: v })).toBe("service");
     expect(portalDbMode({ NEWQUIP_PORTAL_DB_MODE: "rpc" })).toBe("rpc");
   });
-  it("in rpc mode only the PDF route may create the service client; every other portal operation gets a client that throws", () => {
+  it("in rpc mode NO portal operation, the PDF route included, can create or use the service client", () => {
     const env = { NEWQUIP_PORTAL_DB_MODE: "rpc", SUPABASE_URL: "https://aaaaaaaaaaaaaaaaaaaa.supabase.co", NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc" };
     vi.stubEnv("SUPABASE_URL", env.SUPABASE_URL); vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "svc");   // createServiceRoleClient reads the process environment
     const a = portalAccess({}, env);
     expect(a.src?.mode).toBe("rpc");
     expect(() => (a.db as unknown as { from: unknown }).from).toThrow(/not available/);
-    expect(portalAccess({ needsStorage: true }, env).db).toBeTruthy();
+    expect(() => (portalAccess({ needsStorage: true }, env).db as unknown as { storage: unknown }).storage).toThrow(/not available/);
     expect(portalAccess({}, { SUPABASE_URL: env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: "svc" }).src).toBeUndefined();
   });
 });

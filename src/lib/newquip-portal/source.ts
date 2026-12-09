@@ -29,7 +29,11 @@ export interface PortalSource {
   profileOf(orgId: string): Promise<unknown>;
   noteFailedAttempt(link: StoredLink, secretHash: string): Promise<void>;
   record(link: StoredLink, secretHash: string, env: string, input: RecordInput): Promise<RecordResult>;
+  /** The issued PDF of the document the link is bound to, or null when it cannot be read. The service source reads Storage (today's behaviour); the rpc source reads the database copy of migration 0148. */
+  readPdf(link: StoredLink, secretHash: string, doc: { id: string; storage_path: string }): Promise<Uint8Array | null>;
 }
+
+export const PDF_BUCKET = "newquip-quote-documents";
 
 export const portalDbMode = (env: Readonly<Record<string, string | undefined>>): "service" | "rpc" => (env.NEWQUIP_PORTAL_DB_MODE === "rpc" ? "rpc" : "service");
 
@@ -62,6 +66,10 @@ export function serviceSource(db: Db, record: (link: StoredLink, input: RecordIn
       await db.from("newquip_response_links").update({ attempts: link.attempts + 1 }).eq("org_id", link.org_id).eq("id", link.id).eq("attempts", link.attempts);
     },
     record: (_l, _s, _e, input) => record(_l, input),
+    async readPdf(_l, _s, doc) {
+      const dl = await db.storage.from(PDF_BUCKET).download(doc.storage_path);
+      return dl.error || !dl.data ? null : new Uint8Array(await dl.data.arrayBuffer());
+    },
   };
 }
 async function serviceRest(db: Db, link: StoredLink): Promise<LinkRest> {
@@ -102,6 +110,12 @@ export function rpcSource(client: Pick<SupabaseClient, "rpc">, log: (where: stri
         log("portal_record_response", r.error); return { ok: false, reason: "UNAVAILABLE" };
       }
       return { ok: true, response: r.data as StoredResponse };
+    },
+    async readPdf(link, secretHash) {
+      const r = await client.rpc("portal_link_pdf", { p_link_id: link.id, p_secret_hash: secretHash, p_env: link.environment });
+      if (r.error) { log("portal_link_pdf", r.error); return null; }
+      const b64 = (r.data as { b64?: string } | null)?.b64;
+      return typeof b64 === "string" ? new Uint8Array(Buffer.from(b64, "base64")) : null;
     },
   };
 }
