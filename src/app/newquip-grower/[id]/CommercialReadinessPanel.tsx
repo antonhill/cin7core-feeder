@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { Status } from "@/components/ui/Status";
 import type { BadgeTone } from "@/components/ui/Badge";
 import { formatSast } from "@/lib/approvals/time";
@@ -43,16 +43,15 @@ export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: {
   };
 
   return (
-    <Panel>
-      <PanelTitle>Commercial readiness</PanelTitle>
+    <Section title="Commercial readiness" testId="commercial-readiness-section">
       {err && <Alert tone="danger">{err}</Alert>}
       {view && (
         <>
           {view.demonstration && <p className="mt-1 text-xs text-slate-600">Demonstration wording</p>}
           <Rows quiet={view.rows.every((r) => r.status === "approved" || r.status === "not_applicable")}>
-          <ul className="mt-2 divide-y text-sm" data-testid="commercial-readiness">
+          <ul className="divide-y divide-slate-200 text-sm" data-testid="commercial-readiness">
             {view.rows.map((r) => (
-              <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 py-1">
+              <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{r.label}</span>
                 <span className="flex items-center gap-2">
                   {r.approvedBy && <span className="text-xs text-slate-600">{r.approvedBy}, {formatSast(r.approvedAt)}</span>}
@@ -65,6 +64,6 @@ export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: {
           {view.canApprove && open.length > 0 && <Button type="button" className="mt-2 min-h-11" loading={busy} disabled={busy} onClick={() => void approve()}>Approve {open.length} provisional</Button>}
         </>
       )}
-    </Panel>
+    </Section>
   );
 }
