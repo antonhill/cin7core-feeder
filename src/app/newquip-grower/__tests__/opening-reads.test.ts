@@ -28,3 +28,16 @@ describe("takeOpeningRead: the opening bundle's customer / Budget reads are used
     expect(takeOpeningRead(null, "k1", "budget", "A", 2_000, never)).toBeNull();
   });
 });
+
+describe("takeOpeningRead: Estimator / Manager parts", () => {
+  const mk2 = (over: Partial<OpeningReads> = {}): OpeningReads => ({ key: "k1", at: 1_000, readAt: 900, readiness: { ok: true, data: { rows: [] } as never }, pricing: { ok: true, data: { p: 1 } as never }, ...over });
+  it("serves readiness and pricing under the same binding rules", () => {
+    expect(takeOpeningRead(mk2(), "k1", "readiness", "R", 2_000, never)?.data).toEqual({ rows: [] });
+    expect(takeOpeningRead(mk2(), "k1", "pricing", "P", 2_000, never)?.data).toEqual({ p: 1 });
+    expect(takeOpeningRead(mk2(), "k2", "pricing", "P", 2_000, never)).toBeNull(); // another quotation version or viewer
+    expect(takeOpeningRead(mk2(), "k1", "pricing", "P", 2_000, () => true)).toBeNull(); // the person has touched the page
+  });
+  it("a Rep's bundle simply has no pricing part: nothing to take", () => {
+    expect(takeOpeningRead(mk2({ pricing: undefined }), "k1", "pricing", "P", 2_000, never)).toBeNull();
+  });
+});

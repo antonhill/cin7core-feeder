@@ -323,7 +323,7 @@ export default function QuoteEditorPage() {
       if (!(r.ok && r.data)) { setError(r.error ?? "Unknown error"); return; }
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
-      if (b.customer || b.budget) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, customer: b.customer, budget: b.budget };
+      if (b.customer || b.budget || b.readiness || b.pricing) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, customer: b.customer, budget: b.budget, readiness: b.readiness, pricing: b.pricing };
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
   }, [id]);
@@ -903,7 +903,7 @@ export default function QuoteEditorPage() {
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
       {canCommercials && q.state === "ESTIMATOR_REVIEW" && <EstimatorReturnNotice info={view.returnInfo} fmt={fmtCents} onOpenReview={stage === 2 ? undefined : () => goStage(2)} />}
-      {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+      {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
       {gated1 && <p role="status" aria-live="polite" className="mt-4 text-sm text-slate-700" data-testid="stage1-shell">Preparing your quotation steps…</p>}
       {readOnlyP1 && (
         <ReadOnlyPhase1 owner="the Rep" statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
@@ -1414,7 +1414,7 @@ export default function QuoteEditorPage() {
               {(roles.has("estimator") || roles.has("manager")) && !startUx && (
                 <div data-supplier-pricing={p2Status ? "primary" : "optional"}>
                   <Disclosure testId="disc-supplier-pricing" forceOpen={!!p2Status} title={p2Status ? "Supplier pricing and verification" : "Supplier pricing (Estimator workspace)"} summary={p2Status ? "The supplier costs, exchange rates, freight and markup this quotation is priced from, and their independent verification." : "Supplier, currency, cost, exchange rate and forward cover, freight, markup and margin per SKU; original versus revised price. Off unless you switch it on for this quotation."}>
-                    <EstimatorPricingPanel quoteId={id} unsaved={dirty} editable={s2Edit} refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} reload={() => { void getGrowerQuoteAction(id).then((r) => { if (r.ok && r.data) adopt(r.data, true); }); }} />
+                    <EstimatorPricingPanel quoteId={id} takeOpening={takeOpening} unsaved={dirty} editable={s2Edit} refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} reload={() => { void getGrowerQuoteAction(id).then((r) => { if (r.ok && r.data) adopt(r.data, true); }); }} />
                   </Disclosure>
                 </div>
               )}

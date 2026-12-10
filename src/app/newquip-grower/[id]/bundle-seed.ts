@@ -3,6 +3,8 @@ import type { DeliveryView } from "../delivery-actions";
 import type { QuoteDocumentsView } from "../document-actions";
 import type { QuoteCustomerView } from "../customer-actions";
 import type { BudgetStatus } from "../budget-actions";
+import type { ReadinessPanelView } from "../governance-actions";
+import type { WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
 import { inputSince } from "@/lib/shared-mount-read";
 
 // The opening page bundle (getQuotePageBundleAction) hands the approved quotation's delivery status and issued documents to the page's gate and to the Stage 4 / 5 panels, so they do not
@@ -29,11 +31,11 @@ export const seedIfBound = (s: BundleSeed | null, key: string): BundleSeed | nul
  * milliseconds), and ONLY while the person has not touched the page since the bundle arrived (any click, key press or submit - such as choosing another customer - ends it). After that every panel reads
  * for itself, exactly as before. Nothing is kept beyond this page view.
  */
-export interface OpeningReads { key: string; at: number; readAt: number; customer?: BundlePart<QuoteCustomerView>; budget?: BundlePart<BudgetStatus> }
+export interface OpeningReads { key: string; at: number; readAt: number; customer?: BundlePart<QuoteCustomerView>; budget?: BundlePart<BudgetStatus>; readiness?: BundlePart<ReadinessPanelView>; pricing?: BundlePart<WorkspaceBundle> }
 /** How long after the page opened these reads may still stand in for a panel's own read. Short on purpose: it only has to cover the panels mounting (and re-mounting) as the page opens. */
 export const OPENING_MAX_AGE_MS = 10_000;
-export type TakeOpeningRead = <K extends "customer" | "budget">(part: K, consumer: string) => NonNullable<OpeningReads[K]> | null;
-export function takeOpeningRead<K extends "customer" | "budget">(o: OpeningReads | null, currentKey: string, part: K, consumer: string, now: number = Date.now(), touched: (sinceMs: number) => boolean = inputSince): NonNullable<OpeningReads[K]> | null {
+export type TakeOpeningRead = <K extends "customer" | "budget" | "readiness" | "pricing">(part: K, consumer: string) => NonNullable<OpeningReads[K]> | null;
+export function takeOpeningRead<K extends "customer" | "budget" | "readiness" | "pricing">(o: OpeningReads | null, currentKey: string, part: K, consumer: string, now: number = Date.now(), touched: (sinceMs: number) => boolean = inputSince): NonNullable<OpeningReads[K]> | null {
   if (!o || currentKey === "" || o.key !== currentKey) return null;
   if (now - o.at >= OPENING_MAX_AGE_MS || now - o.readAt >= OPENING_MAX_AGE_MS) return null;
   if (touched(o.at)) return null;

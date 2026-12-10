@@ -8,7 +8,9 @@ import { runAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
 import { logActivity } from "@/lib/activity-log";
-import { budgetStatusOf, customerViewOf, deliveryViewOf, documentsViewOf } from "./page-reads";
+import { budgetStatusOf, customerViewOf, deliveryViewOf, documentsViewOf, readinessPanelOf } from "./page-reads";
+import { loadPricingWorkspace, type WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
+import type { ReadinessPanelView } from "./governance-actions";
 import type { QuoteCustomerView } from "./customer-actions";
 import type { BudgetStatus } from "./budget-actions";
 import { createServiceRoleClient } from "@/supabase/server";
@@ -333,6 +335,9 @@ export interface QuotePageBundle {
   /** The customer details and the Budget status the page would otherwise read one after another right after opening: the same shared readers the individual actions use, for the same already-authorised actor, run in parallel. Each part fails on its own. */
   customer?: BundlePart<QuoteCustomerView>;
   budget?: BundlePart<BudgetStatus>;
+  /** Estimator / Manager only: the commercial-readiness panel, and (only for one who may see costs, never in Demo Mode) the supplier-pricing workspace. */
+  readiness?: BundlePart<ReadinessPanelView>;
+  pricing?: BundlePart<WorkspaceBundle>;
 }
 
 const settled = async <T,>(p: Promise<T>): Promise<BundlePart<T>> => { try { return { ok: true, data: await p }; } catch (e) { return { ok: false, error: errMsg(e) }; } };
@@ -352,14 +357,18 @@ export async function getQuotePageBundleAction(quoteId: string): Promise<GrowerA
     const final = q.state === "MANAGER_APPROVED_FINAL";
     const readAt = Date.now();
     const budgetShown = q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW" || final; // the states in which the page mounts the Budget panel
-    const [quote, delivery, documents, customer, budget] = await Promise.all([
+    const staff = a.roles.has("estimator") || a.roles.has("manager");
+    const pricingOk = staff && a.canSeeCost && !a.demo; // exactly who the pricing workspace is mounted for; the supplier-pricing action also refuses Demo Mode
+    const [quote, delivery, documents, customer, budget, readiness, pricing] = await Promise.all([
       view(db, q, a),
       final ? settled(deliveryViewOf(db, a, quoteId)) : Promise.resolve(undefined),
       final ? settled(documentsViewOf(db, a, quoteId)) : Promise.resolve(undefined),
       settled((async () => customerViewOf(db, a, quoteId))()), // a synchronous throw must fail this part only
       budgetShown ? settled((async () => budgetStatusOf(db, a, quoteId))()) : Promise.resolve(undefined),
+      staff ? settled((async () => readinessPanelOf(db, a, quoteId))()) : Promise.resolve(undefined),
+      pricingOk ? settled((async () => loadPricingWorkspace(db, { orgId: a.orgId, userId: a.userId, email: a.email, roles: a.roles, canSeeCost: a.canSeeCost }, quoteId))()) : Promise.resolve(undefined),
     ]);
-    return { ok: true, data: { quote, readAt, customer, ...(budget ? { budget } : {}), ...(delivery ? { delivery } : {}), ...(documents ? { documents } : {}) } };
+    return { ok: true, data: { quote, readAt, customer, ...(budget ? { budget } : {}), ...(readiness ? { readiness } : {}), ...(pricing ? { pricing } : {}), ...(delivery ? { delivery } : {}), ...(documents ? { documents } : {}) } };
   } catch (e) {
     return { ok: false, error: errMsg(e) };
   }

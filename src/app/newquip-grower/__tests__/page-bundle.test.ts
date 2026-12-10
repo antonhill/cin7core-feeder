@@ -20,9 +20,11 @@ vi.mock("@/newquip/require-newquip-poc-org", () => ({ requireNewquipPocOrg: vi.f
 vi.mock("@/lib/approvals/role-store", () => ({ resolveRoles: vi.fn(), canSeeCosts: vi.fn() }));
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: () => db }));
 vi.mock("@/lib/activity-log", () => ({ logActivity: vi.fn(() => Promise.resolve()) }));
-vi.mock("../page-reads", () => ({ deliveryViewOf: vi.fn(), documentsViewOf: vi.fn() }));
+vi.mock("../page-reads", () => ({ deliveryViewOf: vi.fn(), documentsViewOf: vi.fn(), customerViewOf: vi.fn(), budgetStatusOf: vi.fn(), readinessPanelOf: vi.fn() }));
+vi.mock("@/lib/newquip-quotes/pricing-service", () => ({ loadPricingWorkspace: vi.fn() }));
 import * as actions from "../actions";
-import { deliveryViewOf, documentsViewOf } from "../page-reads";
+import { budgetStatusOf, customerViewOf, deliveryViewOf, documentsViewOf, readinessPanelOf } from "../page-reads";
+import { loadPricingWorkspace } from "@/lib/newquip-quotes/pricing-service";
 
 const ORG = "org-nq";
 const SESSION = { orgId: ORG, userId: "u1", email: "u@nq" };
@@ -231,3 +233,47 @@ describe("the bundle carries the server read time and keeps the shared readers o
     expect(src("page-reads.ts").slice(0, 60)).toMatch(/import "server-only"/);
   });
 });
+
+describe("getQuotePageBundleAction: the customer, Budget, readiness and pricing parts (who gets what)", () => {
+  beforeEach(() => {
+    vi.mocked(customerViewOf).mockResolvedValue({ available: true } as any);
+    vi.mocked(budgetStatusOf).mockResolvedValue({ canSend: false } as any);
+    vi.mocked(readinessPanelOf).mockResolvedValue({ rows: [] } as any);
+    vi.mocked(loadPricingWorkspace).mockResolvedValue({ cost: "SECRET" } as any);
+  });
+  it("a Rep gets the customer and Budget parts and NEVER readiness or supplier pricing", async () => {
+    asRoles("REP"); const id = await newQuote(false);
+    const r = await actions.getQuotePageBundleAction(id);
+    expect(r.data?.customer).toEqual({ ok: true, data: { available: true } });
+    expect(r.data?.budget).toEqual({ ok: true, data: { canSend: false } });
+    expect(r.data?.readiness).toBeUndefined();
+    expect(r.data?.pricing).toBeUndefined();
+    expect(loadPricingWorkspace).not.toHaveBeenCalled();
+    expect(readinessPanelOf).not.toHaveBeenCalled();
+  });
+  it("an Estimator who may see costs gets readiness and pricing; one who may NOT see costs gets readiness but never pricing", async () => {
+    asRoles("ESTIMATOR"); const id = await newQuote(false);
+    vi.mocked(canSeeCosts).mockResolvedValue(true);
+    const withCost = await actions.getQuotePageBundleAction(id);
+    expect(withCost.data?.readiness?.ok).toBe(true);
+    expect(withCost.data?.pricing).toEqual({ ok: true, data: { cost: "SECRET" } });
+    vi.mocked(loadPricingWorkspace).mockClear(); vi.mocked(canSeeCosts).mockResolvedValue(false);
+    const noCost = await actions.getQuotePageBundleAction(id);
+    expect(noCost.data?.readiness?.ok).toBe(true);
+    expect(noCost.data?.pricing).toBeUndefined();
+    expect(loadPricingWorkspace).not.toHaveBeenCalled();
+  });
+  it("each part fails on its own and never fails the bundle", async () => {
+    asRoles("MANAGER"); const id = await newQuote(false); vi.mocked(canSeeCosts).mockResolvedValue(true);
+    vi.mocked(customerViewOf).mockRejectedValue(new Error("boom")); vi.mocked(loadPricingWorkspace).mockRejectedValue(new Error("boom2"));
+    const r = await actions.getQuotePageBundleAction(id);
+    expect(r.ok).toBe(true);
+    expect(r.data?.customer?.ok).toBe(false); expect(r.data?.pricing?.ok).toBe(false); expect(r.data?.budget?.ok).toBe(true);
+  });
+  it("the Budget part is read only in the states the page shows the Budget panel", async () => {
+    asRoles("REP"); const id = await newQuote(false); row(id).state = "CUSTOMER_ACCEPTED_OR_OTHER";
+    const r = await actions.getQuotePageBundleAction(id);
+    expect(r.data?.budget).toBeUndefined();
+  });
+});
+

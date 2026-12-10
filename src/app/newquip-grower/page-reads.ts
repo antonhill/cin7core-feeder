@@ -133,3 +133,15 @@ export async function budgetStatusOf(db: Db, a: Actor, quoteId: string): Promise
     const testRecipient = isRestricted(process.env) ? (process.env.NEWQUIP_UAT_TEST_CUSTOMER_EMAIL?.trim() || "anton@sparkconsulting.co.za").toLowerCase() : null;
     return { canSend: !refusal, blockedReason: refusal, testMode: prep.testMode, draftHash: prep.draftHash, draftRef: prep.model.quote.draftRef, complete: prep.model.complete, unpricedCount: prep.model.unpriced.count, unpricedItems: prep.model.unpriced.items, provisionalCount: prep.model.provisional.count, testRecipient };
 }
+
+/** The commercial-readiness panel (READ-ONLY), for an Actor the caller has already authorised and checked to be an Estimator or Manager. */
+export async function readinessPanelOf(db: Db, a: Actor, quoteId: string): Promise<import("./governance-actions").ReadinessPanelView> {
+  const v = await readinessFor(db, a.orgId, quoteId, process.env);
+  return {
+    demonstration: v.demonstration, canApprove: a.roles.has("manager") && !a.demo, // a Manager signed in as themselves (a demonstration identity records no commercial act)
+    rows: v.items.map((i) => {
+      const record = i.status === "approved" ? [...v.approvals].reverse().find((x) => x.item === i.key && x.values.some((value) => i.values.includes(value))) : undefined;
+      return { key: i.key, label: i.label, status: i.status, values: i.values, approvedBy: record?.by ?? null, approvedAt: record?.at ?? null };
+    }),
+  };
+}

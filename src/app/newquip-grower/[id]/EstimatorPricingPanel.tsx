@@ -12,6 +12,7 @@ import { FREIGHT_FACTOR_PROBLEM, markupInForceText, newSkusWithoutFreight, parse
 import type { WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
 import { applyEstimatorPricingAction, disableEstimatorPricingAction, attestEstimatorRatesAction, getEstimatorPricingAction, recordManualPriceEvidenceAction, verifyEstimatorCostsAction } from "../pricing-actions";
 import { fmtCents } from "../fields";
+import type { TakeOpeningRead } from "./bundle-seed";
 
 // NQ-008B Phase 2: the ESTIMATOR PRICING WORKSPACE. INTERNAL: it shows supplier costs, rates, freight, markup and margin, so the page mounts it only for an Estimator or
 // Manager who may see costs, and the server re-checks every action. It renders what the server computed and does no pricing arithmetic of its own; "Save" records one
@@ -57,7 +58,7 @@ const blankSku = (): Draft["skus"][string] => ({ supplierId: null, supplierName:
  * that a reviewer who may only VERIFY (a Manager) can operate the verification / attestation blocks, so every editing control here is gated explicitly by `edit` (= server canEdit AND `editable`)
  * and no longer relies on an ancestor fieldset. Defaults to true so any other caller behaves exactly as before.
  */
-export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = true, refreshKey }: { quoteId: string; reload?: () => void; unsaved?: boolean; editable?: boolean; /** Changes whenever the saved quotation changed elsewhere on the page (a mapping confirmed and saved, a recalculation): the workspace re-reads so its SKU rows and counts never go stale. */ refreshKey?: string }) {
+export function EstimatorPricingPanel({ quoteId, takeOpening, reload, unsaved, editable = true, refreshKey }: { quoteId: string; takeOpening?: TakeOpeningRead; reload?: () => void; unsaved?: boolean; editable?: boolean; /** Changes whenever the saved quotation changed elsewhere on the page (a mapping confirmed and saved, a recalculation): the workspace re-reads so its SKU rows and counts never go stale. */ refreshKey?: string }) {
   const [b, setB] = useState<WorkspaceBundle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -95,10 +96,13 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
   const [switchedOff, setSwitchedOff] = useState(false); // someone else switched supplier pricing off while this draft was open
   const blankDraft = (): Draft => ({ ruleVersionId: LEGACY_RULE_VERSION.id, skus: {}, fxQuotes: {}, forwardCover: {}, skuPriceOverrides: {}, projectMarkup: null, targetAdjustment: null });
   /** Resolves true when the read succeeded (or was superseded by a newer one); NEVER rejects: a failed read leaves the draft exactly as it was and is reported by `readError` / `error`. */
+  const firstRead = useRef(true);
   const load = useCallback((mode: "replace" | "rebase" = "replace"): Promise<boolean> => {
     const seq = ++readSeq.current;
     const fail = (msg: string): boolean => { if (bRef.current) setReadError(msg); else setError(msg); return false; };
-    return getEstimatorPricingAction(quoteId).then((r): boolean => {
+    const seed = firstRead.current && mode === "replace" && !bRef.current ? takeOpening?.("pricing", "EstimatorPricingPanel") : null; firstRead.current = false; // only this panel's FIRST read may use the opening bundle
+    const read: Promise<{ ok: boolean; error?: string; data?: WorkspaceBundle }> = seed ? Promise.resolve({ ok: true, data: seed.data }) : getEstimatorPricingAction(quoteId);
+    return read.then((r): boolean => {
       if (seq !== readSeq.current) return true;
       if (!(r.ok && r.data)) return fail(r.error ?? "Supplier pricing could not be loaded.");
       setError(null); setReadError(null);
@@ -131,7 +135,7 @@ export function EstimatorPricingPanel({ quoteId, reload, unsaved, editable = tru
       baseRef.current = bs; setBase(bs); draftRef.current = d; setDraft(d);
       return true;
     }, () => fail("Supplier pricing could not be read (the connection or the server failed). Nothing you typed was lost."));
-  }, [quoteId]);
+  }, [quoteId, takeOpening]);
   useEffect(() => { void load("replace"); }, [load]);
   // The saved quotation changed elsewhere (e.g. a product mapping was confirmed and saved): re-read the workspace so the SKU rows follow it. The first value is the one already loaded above.
   const firstKey = useRef(refreshKey);
