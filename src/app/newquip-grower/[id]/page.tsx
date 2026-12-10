@@ -852,7 +852,7 @@ export default function QuoteEditorPage() {
   const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
 
   // What blocks the sign-off, as actionable items. The Estimator's own items link to what resolves them; the Manager's and the Rep's checks are listed apart.
-  const MGR_VERIFY = /independent verification|by a Manager|Manager verif/i; const ESTIMATOR_OPEN = /to enter|evidence not recorded|not complete/i; // a message that names both the Estimator's open work and the Manager's verification is split between the two lists
+  const MGR_VERIFY = /independent verification|by a Manager|Manager verif/i; const ESTIMATOR_OPEN = /\d+ supplier costs? to enter|pricing evidence not recorded/i; // a message that names both the Estimator's open work and the Manager's verification is split between the two lists
   const yourBlockers: BlockerItem[] = (() => {
     const out: BlockerItem[] = [];
     if (startUx && queueCount > 0) out.push({ text: `${queueCount} supplier cost${queueCount === 1 ? "" : "s"} to enter`, target: "cost-queue", linkLabel: "Go to the queue" });
