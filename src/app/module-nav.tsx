@@ -7,6 +7,8 @@
 
 import Image from "next/image";
 import { isNewquipPocOrg } from "@/newquip/access";
+import { isNewquipOnlyUser } from "@/newquip/route-guard";
+import { APPROVALS_DISABLED } from "@/lib/approvals/kill-switch";
 import { useId } from "react";
 
 type IconProps = { className?: string };
@@ -100,6 +102,10 @@ export function ImportIcon({ className }: IconProps) {
 
 export function TemplateIcon({ className }: IconProps) {
   return <ModuleImageIcon src="/icons/templates.png" className={className} />;
+}
+
+export function ApprovalsIcon({ className }: IconProps) {
+  return <ModuleImageIcon src="/icons/audit.png" className={className} />;
 }
 
 export function MigrateIcon({ className }: IconProps) {
@@ -599,6 +605,16 @@ export const SOLUTION_BUILDER_MODULE: ModuleConfig = {
   blurb: "Build a NewQuip Grower house solution: configure, review, quote, approve and hand over to a Project.",
 };
 
+// NewQuip commercial approvals (quotes, claims, variations): one dashboard for managers and a status view for preparers. Like Solution Builder it is
+// deliberately NOT in MODULES; the route layout and every server action re-check the NewQuip organisation independently.
+export const APPROVALS_MODULE: ModuleConfig = {
+  href: "/approvals",
+  label: "Approvals",
+  gradient: SELF_COLORED_ICON_BADGE,
+  Icon: ApprovalsIcon,
+  blurb: "Review, approve, return or reject NewQuip quotations, progress claims and variations, with a permanent timestamped history.",
+};
+
 /**
  * The left-navigation links for an org: its enabled modules, plus Solution Builder where NewQuip's capability applies, placed
  * straight after Quotes (or, if Quotes is hidden, before Projects). Pure so it is directly unit-testable.
@@ -614,12 +630,105 @@ export function buildNavLinks(orgId: string | null, disabledModules: string[], i
     if (at < 0) at = visible.length;
     links = [...visible.slice(0, at), SOLUTION_BUILDER_MODULE, ...visible.slice(at)];
   }
+  if (!APPROVALS_DISABLED && orgId != null && isNewquipPocOrg(orgId) && !disabledModules.includes(PROJECTS_MODULE.href)) {
+    const i = links.findIndex((m) => m.href === PROJECTS_MODULE.href);
+    links = [...links.slice(0, i + 1), APPROVALS_MODULE, ...links.slice(i + 1)];
+  }
   return isSuperAdmin ? [...links, ADMIN_MODULE] : links;
+}
+
+export type NavItem = { kind: "link"; link: ModuleConfig } | { kind: "group"; label: string; Icon: ModuleConfig["Icon"]; children: ModuleConfig[] };
+
+/** The NewQuip modules, in the order they appear inside the NewQuip group. */
+const NEWQUIP_GROUP_HREFS = [SOLUTION_BUILDER_MODULE.href, PROJECTS_MODULE.href, APPROVALS_MODULE.href];
+
+/**
+ * The left navigation as items: ordinary links, except that for the NewQuip organisation Solution Builder, Projects and Approvals are nested under one
+ * "NewQuip" group (placed where Solution Builder / Projects were). Pure; built from buildNavLinks so visibility rules cannot drift.
+ */
+export function buildNavItems(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean): NavItem[] {
+  const links = buildNavLinks(orgId, disabledModules, isSuperAdmin);
+  if (orgId == null || !isNewquipPocOrg(orgId)) return links.map((link) => ({ kind: "link", link }));
+  const children = NEWQUIP_GROUP_HREFS.flatMap((h) => links.filter((l) => l.href === h));
+  if (children.length === 0) return links.map((link) => ({ kind: "link", link }));
+  const items: NavItem[] = [];
+  let placed = false;
+  for (const link of links) {
+    if (NEWQUIP_GROUP_HREFS.includes(link.href)) {
+      if (!placed) { items.push({ kind: "group", label: "NewQuip", Icon: children[0].Icon, children }); placed = true; }
+      continue;
+    }
+    items.push({ kind: "link", link });
+  }
+  return items;
 }
 
 /** Active for the link's own route and everything nested under it (a segment boundary, so /projects never matches /projects-x). */
 export function isNavLinkActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * The links of the dedicated NewQuip workspace shell, or [] when the workspace does not apply (not the NewQuip organisation, or every NewQuip module is hidden).
+ * Derived from buildNavItems so visibility (module toggles, the approvals kill switch) cannot drift from the Toolbox sidebar's NewQuip group.
+ */
+export function newquipWorkspaceLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean): ModuleConfig[] {
+  const group = buildNavItems(orgId, disabledModules, isSuperAdmin).find((i) => i.kind === "group");
+  if (!(group && group.kind === "group")) return [];
+  // Reports sit under /newquip-grower but are their own area: Solution Builder must not also read as active there.
+  const kids: WorkspaceLink[] = group.children.map((c) => (c.href === SOLUTION_BUILDER_MODULE.href ? { ...c, notActiveFor: [NEWQUIP_REPORTS_HREF] } : c));
+  return [...kids, NEWQUIP_REPORTS_LINK];
+}
+
+/** True for the routes that belong to NewQuip: Solution Builder, Projects and Approvals and everything nested under them (a segment boundary, so /projects-x never matches). Pure and client-safe; it only chooses chrome, authorisation is enforced by each route's layout and actions. */
+export function isNewquipWorkspacePath(pathname: string): boolean {
+  return NEWQUIP_GROUP_HREFS.some((h) => isNavLinkActive(pathname, h));
+}
+
+// ── NewQuip-only interface ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A NewQuip-organisation member who is not a super-admin sees ONLY the NewQuip workspace: its own navigation (below) on every path they may reach, with no Toolbox
+// module links and no "Back to Toolbox". Presentation only: src/middleware.ts enforces the same allowlist (src/newquip/route-guard.ts) and every route re-authorises.
+
+export const NEWQUIP_CLAIMS_HREF = "/claims";
+export const NEWQUIP_SETTINGS_HREF = "/newquip-grower/settings";
+export const NEWQUIP_REPORTS_HREF = "/newquip-grower/reports";
+
+/** A workspace link. `alsoActiveFor` / `notActiveFor` let one link own routes that live outside / inside its own path (e.g. Settings owns /settings/members). */
+export type WorkspaceLink = ModuleConfig & { alsoActiveFor?: readonly string[]; notActiveFor?: readonly string[] };
+
+const NEWQUIP_SETTINGS_PATHS = [NEWQUIP_SETTINGS_HREF, "/newquip-grower/company-profile", "/newquip-grower/project-templates", "/newquip-grower/cost-survey", "/newquip-grower/builder", "/settings"];
+
+const NEWQUIP_DASHBOARD_LINK: WorkspaceLink = { href: "/", label: "Dashboard", gradient: SELF_COLORED_ICON_BADGE, Icon: ReportsIcon, blurb: "Quotations, approvals, projects and claims at a glance." };
+const NEWQUIP_QUOTATIONS_LINK: WorkspaceLink = { ...SOLUTION_BUILDER_MODULE, label: "Quotations", notActiveFor: [...NEWQUIP_SETTINGS_PATHS, "/newquip-grower/guide", NEWQUIP_REPORTS_HREF] };
+const NEWQUIP_REPORTS_LINK: WorkspaceLink = { href: NEWQUIP_REPORTS_HREF, label: "Reports", gradient: SELF_COLORED_ICON_BADGE, Icon: ReportsIcon, blurb: "Pipeline, costing, bottlenecks and management overview." };
+const NEWQUIP_CLAIMS_LINK: WorkspaceLink = { href: NEWQUIP_CLAIMS_HREF, label: "Claims", gradient: SELF_COLORED_ICON_BADGE, Icon: ReportsIcon, blurb: "Progress claims across every project." };
+const NEWQUIP_SETTINGS_LINK: WorkspaceLink = { href: NEWQUIP_SETTINGS_HREF, label: "Settings", gradient: SELF_COLORED_ICON_BADGE, Icon: AuditIcon, blurb: "Company details, project templates, members and security.", alsoActiveFor: NEWQUIP_SETTINGS_PATHS };
+
+/**
+ * The navigation of the NewQuip-only interface (Dashboard, Quotations, Projects, Claims, Approvals, Settings), or [] when it does not apply (not a NewQuip-organisation
+ * non-super-admin). Honours the same module toggles and the approvals kill switch as the Toolbox sidebar. Pure.
+ */
+export function newquipOnlyLinks(orgId: string | null, disabledModules: string[], isSuperAdmin: boolean, toolboxGrants: readonly string[] = []): WorkspaceLink[] {
+  if (!isNewquipOnlyUser(orgId, isSuperAdmin)) return [];
+  const projectsOn = !disabledModules.includes(PROJECTS_MODULE.href);
+  const links: WorkspaceLink[] = [NEWQUIP_DASHBOARD_LINK];
+  if (!disabledModules.includes(QUOTES_MODULE.href)) links.push(NEWQUIP_QUOTATIONS_LINK);
+  if (projectsOn) links.push({ ...PROJECTS_MODULE, notActiveFor: [] }, NEWQUIP_CLAIMS_LINK);
+  if (!APPROVALS_DISABLED && projectsOn) links.push(APPROVALS_MODULE);
+  if (!disabledModules.includes(QUOTES_MODULE.href)) links.push(NEWQUIP_REPORTS_LINK);
+  // Main Toolbox modules an administrator has individually enabled for this person (src/newquip/toolbox-access.ts). Navigation only; middleware and every action re-check.
+  for (const m of MODULES) {
+    if (toolboxGrants.includes(m.href) && !disabledModules.includes(m.href)) links.push({ ...m, label: `Toolbox ${m.label}`, notActiveFor: [] });
+  }
+  links.push(NEWQUIP_SETTINGS_LINK);
+  return links;
+}
+
+/** Active state of a workspace link: its own route (or what it also owns), unless a more specific link owns the path. "/" matches only itself. */
+export function isWorkspaceLinkActive(pathname: string, link: WorkspaceLink): boolean {
+  if (link.notActiveFor?.some((h) => isNavLinkActive(pathname, h))) return false;
+  if (isNavLinkActive(pathname, link.href)) return true;
+  return link.alsoActiveFor?.some((h) => isNavLinkActive(pathname, h)) ?? false;
 }
 
 /**

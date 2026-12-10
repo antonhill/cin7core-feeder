@@ -1,10 +1,14 @@
+import { presenterGate } from "@/lib/demo-mode/presenter";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AppShell } from "./AppShell";
+import { DemoModeBar } from "./DemoModeBar";
+import { NavigationProgress } from "./NavigationProgress";
 import TourGuide from "./tour-guide";
 import { getCurrentUserInfo } from "@/actions/auth";
 import { clearImpersonatedOrgAction } from "@/actions/org-switch";
 import { checkoutAvailableFor } from "@/lib/billing";
+import { isNewquipPocOrg } from "@/newquip/access";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -55,12 +59,16 @@ export default async function RootLayout({
     orgLogoUrl,
     isImpersonating,
     disabledModules,
+    toolboxGrants,
     subscriptionStatus,
     trialEndsAt,
     hasMultipleOrgs,
   } = await getCurrentUserInfo();
 
-  const trialDaysLeft = subscriptionStatus === "trialing" && trialEndsAt ? daysUntil(trialEndsAt) : null;
+  // The UAT demonstration database is a trial organisation; the subscription notice is noise for the audience (gate is closed everywhere but the UAT Preview).
+  const presenting = presenterGate(process.env as Record<string, string | undefined>).allowed;
+  // Display only: the Toolbox billing wording is not shown to the NewQuip organisation. Entitlements are unaffected.
+  const trialDaysLeft = !presenting && !(orgId && isNewquipPocOrg(orgId)) && subscriptionStatus === "trialing" && trialEndsAt ? daysUntil(trialEndsAt) : null;
 
   return (
     <html
@@ -68,9 +76,12 @@ export default async function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="flex h-full min-h-screen flex-col md:flex-row">
+        <NavigationProgress />
         {(() => {
+          // `relative` makes this scroll container the containing block for every absolutely positioned descendant (sr-only labels, icons, tooltips). Without it they are positioned against the page, escape this container's clip and extend the DOCUMENT's scrollable height, leaving a blank band of several screens under the content.
           const content = (
-            <div className="flex flex-1 flex-col overflow-x-hidden overflow-y-auto">
+            <div className="relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-pt-32">
+              <DemoModeBar orgId={orgId} email={email} />
               {isImpersonating && (
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-warning px-4 py-2 text-sm font-semibold text-white print:hidden">
                   <span>Viewing as {orgName ?? "another organization"} (master user)</span>
@@ -104,6 +115,7 @@ export default async function RootLayout({
                 orgName,
                 orgLogoUrl,
                 disabledModules,
+                toolboxGrants,
                 showBilling: checkoutAvailableFor(subscriptionStatus),
                 hasMultipleOrgs,
               }}

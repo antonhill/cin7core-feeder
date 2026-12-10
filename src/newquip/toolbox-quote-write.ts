@@ -1,4 +1,5 @@
 import { NEWQUIP_POC_CIN7_INSTANCE_ID } from "./access";
+import { cin7ReadOnly } from "@/cin7/read-only";
 import { supabaseWiring } from "@/lib/projects/write-flag";
 
 // The ONE, independent control for "may the Toolbox Quotes module create Cin7 quotations for the NewQuip POC organisation".
@@ -14,7 +15,7 @@ import { supabaseWiring } from "@/lib/projects/write-flag";
 export const TOOLBOX_QUOTE_WRITES_FLAG = "NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED";
 
 export function toolboxQuoteWritesEnabled(env: Record<string, string | undefined>): boolean {
-  if (!supabaseWiring(env).ok) return false;
+  if (!supabaseWiring(env).ok || cin7ReadOnly(env)) return false;
   return env[TOOLBOX_QUOTE_WRITES_FLAG] === "true";
 }
 
@@ -25,7 +26,7 @@ export function newquipQuoteSubmitGate(env: Record<string, string | undefined>, 
     return { ok: false, error: "Creating Cin7 quotations from the Toolbox is not enabled for this organization yet. Nothing was sent to Cin7." };
   }
   if (instanceId !== NEWQUIP_POC_CIN7_INSTANCE_ID) {
-    return { ok: false, error: "This quotation is not linked to the NewQuip POC Cin7 instance, so it was not sent. Nothing was sent to Cin7." };
+    return { ok: false, error: "This quotation is not linked to the NewQuip Cin7 instance, so it was not sent. Nothing was sent to Cin7." };
   }
   return { ok: true };
 }

@@ -1,0 +1,11 @@
+{
+  "framework": "nextjs",
+  "installCommand": "cd .. && npm ci",
+  "buildCommand": "next build",
+  "crons": [],
+  "git": {
+    "deploymentEnabled": {
+      "feature/newquip-hardening": false
+    }
+  }
+}

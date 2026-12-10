@@ -1,6 +1,8 @@
 import "server-only";
 import type { Cin7Credentials } from "@/cin7/types";
 import { buildCin7Url } from "@/cin7/api-origin";
+import { cin7ReadOnly } from "@/cin7/read-only";
+import { protectedWriteRefusal } from "@/lib/cin7-control/production-write-permit";
 import { acquireCin7Slot, reportCin7RateLimitCooldown } from "@/cin7/rate-limit";
 
 /** Cin7 Core returns 503 (not 429) when the 60/min limit is hit, with no Retry-After header. */
@@ -19,7 +21,9 @@ export class Cin7ApiError extends Error {
      * a definite rejection (503, 400, a redirect, a non-JSON 200) means
      * Cin7 told us something, which isn't ambiguous.
      */
-    public ambiguous: boolean = false
+    public ambiguous: boolean = false,
+    /** True only when the request was refused before any fetch: nothing reached Cin7. */
+    public notSent: boolean = false
   ) {
     super(message);
     this.name = "Cin7ApiError";
@@ -121,6 +125,15 @@ export async function cin7Request<T>(
   path: string,
   options: Cin7RequestOptions = {}
 ): Promise<T> {
+  // Read once: the method checked here is the method sent below.
+  const method = options.method ?? "GET";
+  if (method !== "GET" && cin7ReadOnly()) {
+    throw new Cin7ApiError(0, `Cin7 is read-only on this deployment: ${method || "(blank)"} ${path} was refused and nothing was sent to Cin7.`, false, false, true);
+  }
+  if (method !== "GET") {
+    const refusal = protectedWriteRefusal(process.env, creds);
+    if (refusal) throw new Cin7ApiError(0, refusal, false, false, true);
+  }
   // Host is fixed by buildCin7Url (the canonical Cin7 origin) — creds.baseUrl is deliberately
   // NOT used, so an org-member-editable base_url can never redirect credentials elsewhere.
   const url = buildCin7Url(path, options.query);
@@ -149,6 +162,9 @@ export async function cin7Request<T>(
   // (a different, narrower question — see nonIdempotentCreate above).
   const isWrite = (options.method ?? "GET") !== "GET";
 
+  // Set once any attempt reaches fetch; until then a failure is a pre-send refusal.
+  let sent = false;
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     // Security re-audit P0-4: fail fast rather than starting another attempt
     // (its own up-to-timeoutMs fetch plus up-to-30s backoff) once the whole
@@ -157,7 +173,9 @@ export async function cin7Request<T>(
       throw new Cin7ApiError(
         0,
         `${options.method ?? "GET"} ${path} exceeded its ${options.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS}ms operation deadline after ${attempt} attempt(s)`,
-        true
+        true,
+        false,
+        !sent
       );
     }
 
@@ -199,7 +217,9 @@ export async function cin7Request<T>(
       throw new Cin7ApiError(
         0,
         `Rate limit coordinator unavailable or contended; refusing to send ${options.method ?? "GET"} ${path} unpaced after ${attempt + 1} attempt(s)`,
-        true
+        true,
+        false,
+        !sent
       );
     }
     // "granted" — proceed directly.
@@ -210,9 +230,10 @@ export async function cin7Request<T>(
     const attemptTimeoutMs = Math.max(1, Math.min(timeoutMs, operationDeadline - Date.now()));
 
     let response: Response;
+    sent = true;
     try {
       response = await fetch(url.toString(), {
-        method: options.method ?? "GET",
+        method,
         // Never auto-follow a redirect: it could send the Account ID + Application Key to
         // a different origin. With "manual", undici returns the 3xx response unfollowed and
         // we reject it below rather than leaking credentials off the allowlisted host.

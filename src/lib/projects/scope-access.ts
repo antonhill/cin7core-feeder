@@ -3,7 +3,7 @@ import "server-only";
 // operate on one directly: they see the parent, whose Variations tab summarises the scopes. An org owner/admin (the authorised internal
 // operator) may open and operate a scope, reached from the parent. This is enforced HERE, server-side, by every action that takes a projectId.
 import type { createServiceRoleClient } from "@/supabase/server";
-import { requireOrgAdmin } from "@/lib/require-org-admin";
+import { callerIsBusinessManager } from "@/lib/projects/business-manager";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 
@@ -33,7 +33,7 @@ export async function guardBillingScope(db: Db, orgId: string, projectId: string
   if (s.isScope) throw new BillingScopeAccessError(s.parentId);
 }
 
-/** Whether the caller is an org owner/admin. Fails closed. */
+/** Whether the caller is an authorised internal operator: a business Manager (NewQuip: the explicit Manager role; elsewhere an org owner/admin). Fails closed. */
 export async function callerIsOrgAdmin(): Promise<boolean> {
-  try { await requireOrgAdmin("operate internal billing scopes"); return true; } catch { return false; }
+  return callerIsBusinessManager("operate internal billing scopes");
 }

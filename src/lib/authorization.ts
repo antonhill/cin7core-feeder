@@ -3,7 +3,10 @@ import "server-only";
 import { requireCurrentOrg, type CurrentOrg } from "@/lib/current-org";
 import { requireWriteAllowed } from "@/lib/billing";
 import { createServiceRoleClient } from "@/supabase/server";
-import { computeEffectiveDisabledModules, findBlockedModule } from "@/app/module-nav";
+import { computeEffectiveDisabledModules, findBlockedModule, MODULES } from "@/app/module-nav";
+import { isNewquipPocOrg } from "@/newquip/access";
+import { newquipOnlyAllowList } from "@/newquip/toolbox-access";
+import { assertNoDemoImpersonation } from "@/lib/demo-mode/context";
 
 /**
  * Centralized module-level authorization for Server Actions.
@@ -59,8 +62,11 @@ import { computeEffectiveDisabledModules, findBlockedModule } from "@/app/module
  *     `/settings/billing`, `/reports/natas`) is always allowed here — those are
  *     gated by role/plan/single-org checks instead, not the module toggle.
  */
-export async function requireModuleAccess(moduleHref: string): Promise<CurrentOrg> {
-  const current = await requireCurrentOrg();
+export async function requireModuleAccess(moduleHref: string, opts: { allowDemo?: boolean; toolbox?: boolean; /** The identity the caller has JUST resolved with requireCurrentOrg() in this same request (skips resolving it a second time). Never a value from the browser. */ current?: CurrentOrg } = {}): Promise<CurrentOrg> {
+  // While the owner's NewQuip Demo Mode is impersonating another user, every action DENIES unless it is one of the scoped quotation / approval actions that
+  // resolve the effective identity themselves (they pass allowDemo). Otherwise an action could run with the owner's powers under another user's name.
+  if (!opts.allowDemo) await assertNoDemoImpersonation();
+  const current = opts.current ?? (await requireCurrentOrg());
   const db = createServiceRoleClient();
 
   // Security re-audit P1-1: every one of these reads must fail CLOSED (deny)
@@ -68,11 +74,12 @@ export async function requireModuleAccess(moduleHref: string): Promise<CurrentOr
   // Previously only `data` was destructured here — a DB error came back as
   // `data: undefined`, which the `??`/optional-chaining fallbacks below then
   // read as "unrestricted", granting access instead of denying it.
-  const { data: superAdminRow, error: superAdminError } = await db
-    .from("super_admins")
-    .select("user_id")
-    .eq("user_id", current.userId)
-    .maybeSingle();
+  // The three reads are independent, so they run together (one round trip instead of three); each is still read on every call and each still fails closed.
+  const [{ data: superAdminRow, error: superAdminError }, { data: membership, error: membershipError }, { data: org, error: orgError }] = await Promise.all([
+    db.from("super_admins").select("user_id").eq("user_id", current.userId).maybeSingle(),
+    db.from("org_members").select("allowed_modules").eq("org_id", current.orgId).eq("user_id", current.userId).maybeSingle(),
+    db.from("organizations").select("disabled_modules").eq("id", current.orgId).maybeSingle(),
+  ]);
   if (superAdminError) throw new Error(superAdminError.message);
   const isSuperAdmin = Boolean(superAdminRow);
 
@@ -81,24 +88,17 @@ export async function requireModuleAccess(moduleHref: string): Promise<CurrentOr
   // getCurrentUserInfo() and middleware.
   let allowedModules: string[] | null = null;
   if (!isSuperAdmin) {
-    const { data: membership, error: membershipError } = await db
-      .from("org_members")
-      .select("allowed_modules")
-      .eq("org_id", current.orgId)
-      .eq("user_id", current.userId)
-      .maybeSingle();
     if (membershipError) throw new Error(membershipError.message);
     allowedModules = membership?.allowed_modules ?? null;
   }
 
-  const { data: org, error: orgError } = await db
-    .from("organizations")
-    .select("disabled_modules")
-    .eq("id", current.orgId)
-    .maybeSingle();
   if (orgError) throw new Error(orgError.message);
 
-  const disabledModules = computeEffectiveDisabledModules(org?.disabled_modules ?? [], allowedModules);
+  // A NewQuip-only user (NewQuip POC member, not a super-admin) reads allowed_modules as an explicit grant list of MAIN Toolbox modules; null and [] grant none. NewQuip's own
+  // workspace keys stay available so a Toolbox switch can never remove Grower access. The main Toolbox Quotes screens share the "/quotes" key with the Grower actions and so
+  // pass `toolbox: true` to require a real grant. See src/newquip/toolbox-access.ts.
+  const effectiveAllowed = !isSuperAdmin && isNewquipPocOrg(current.orgId) ? newquipOnlyAllowList(allowedModules, MODULES.map((m) => m.href), { toolbox: opts.toolbox === true }) : allowedModules;
+  const disabledModules = computeEffectiveDisabledModules(org?.disabled_modules ?? [], effectiveAllowed);
   if (findBlockedModule(moduleHref, disabledModules)) {
     throw new Error("You don't have access to this feature.");
   }
@@ -112,8 +112,8 @@ export async function requireModuleAccess(moduleHref: string): Promise<CurrentOr
  * The guard for every action that pushes changes to Cin7: it must be both a
  * module the caller may use AND an org on a writing plan.
  */
-export async function requireModuleWrite(moduleHref: string): Promise<CurrentOrg> {
-  const current = await requireModuleAccess(moduleHref);
+export async function requireModuleWrite(moduleHref: string, opts: { toolbox?: boolean } = {}): Promise<CurrentOrg> {
+  const current = await requireModuleAccess(moduleHref, { toolbox: opts.toolbox }); // never allowDemo: Cin7 writes are never performed as an impersonated user
   await requireWriteAllowed(current.orgId);
   return current;
 }

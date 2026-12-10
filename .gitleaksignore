@@ -1,3 +1,9 @@
+# Test-only placeholder in a unit test (not a credential); introduced in PR #286 commit 25115c5. Later commits use a non-secret-looking fixture.
+25115c517b720bd79b31edf4624ab60d135bfe67:src/app/settings/uat-credentials/__tests__/actions.test.ts:generic-api-key:45
+# Test-only fixture string in a unit test (not a credential); introduced in PR #293 commit e9292ef. Later commits use a non-secret-looking fixture.
+e9292efa7d03ee949c9dd86d2531ad4ba03db854:src/lib/newquip-quotes/__tests__/budget-quotation.test.ts:generic-api-key:52
 # Reviewed false positive: the NAMES of the three allowed credential-file keys (no value) in src/rwtsa-live/credentials.ts as first committed.
 # Fixed in the next commit; history is not rewritten.
 12c53389339605410d4f70106a5b0b08af0e7a02:src/rwtsa-live/credentials.ts:generic-api-key:7
+# False positive: a form field definition (key "lengthM") in the NewQuip template schema.
+e9090c4e27ae23a62d4992e97f927273a46bb1d2:src/lib/newquip-builder/template-schema.ts:generic-api-key:73

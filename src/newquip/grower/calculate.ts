@@ -1,4 +1,5 @@
 import { DERIVED_RULES, GROWER_RULES, type GrowerRuleDef } from "./rules";
+import { COOLING_MAX_LENGTH_M, COOLING_MIN_LENGTH_M } from "./cooling-bom";
 import type {
   Explanation,
   GeneratedLine,
@@ -71,6 +72,12 @@ export function validateGrowerInput(input: GrowerConfigurationInput): InputIssue
   checkNumber(issues, "hospitalPens", input.hospitalPens, { integer: true });
   checkNumber(issues, "pigsPerRoom", input.pigsPerRoom, { positive: true, integer: true });
   if (input.slattedFloorAreaM2 != null) checkNumber(issues, "slattedFloorAreaM2", input.slattedFloorAreaM2, { positive: false });
+  if (input.coolingSystemLengthM != null) {
+    checkNumber(issues, "coolingSystemLengthM", input.coolingSystemLengthM, { positive: true });
+    if (Number.isFinite(input.coolingSystemLengthM) && input.coolingSystemLengthM > 0 && (input.coolingSystemLengthM < COOLING_MIN_LENGTH_M || input.coolingSystemLengthM > COOLING_MAX_LENGTH_M)) {
+      issues.push({ field: "coolingSystemLengthM", code: "out_of_range", message: `coolingSystemLengthM must be between ${COOLING_MIN_LENGTH_M} m and ${COOLING_MAX_LENGTH_M} m.` });
+    }
+  }
   if (input.penningRunningMetresPerRoom != null) checkNumber(issues, "penningRunningMetresPerRoom", input.penningRunningMetresPerRoom, { positive: false });
   if (input.penningPigSize != null && !["SMALL", "MEDIUM", "LARGE"].includes(input.penningPigSize)) {
     issues.push({ field: "penningPigSize", code: "invalid_pig_size", message: "Pig size must be small, medium or large." });
@@ -88,7 +95,7 @@ export function validateGrowerInput(input: GrowerConfigurationInput): InputIssue
       issues.push({
         field,
         code: "unsupported_selection",
-        message: `${String(chosen)} has no rule in this POC — only ${supported} is supported.`,
+        message: `${String(chosen)} has no rule yet — only ${supported} is supported.`,
       });
     }
   }
@@ -106,6 +113,9 @@ export function validateGrowerInput(input: GrowerConfigurationInput): InputIssue
   }
   if (input.feederVariant != null && input.feederVariant !== "STANDARD" && input.feederVariant !== "WINDOW") {
     issues.push({ field: "feederVariant", code: "invalid_feeder_variant", message: "Feeder variant must be standard or window." });
+  }
+  if (input.doorSize != null && input.doorSize !== "2.1x1.2" && input.doorSize !== "2.1x1.0") {
+    issues.push({ field: "doorSize", code: "invalid_door_size", message: "Door size must be 2.1 x 1.2 m or 2.1 x 1.0 m." });
   }
   return issues;
 }
@@ -126,7 +136,9 @@ export function evaluateRule(
     return { basis: "manual_override", quantityPerRoom: override };
   }
   if (def.classification === "verified" && def.verifiedCompute) {
-    return { basis: "system_calculated", quantityPerRoom: def.verifiedCompute(input) };
+    // A verified rule that cannot be evaluated (a data rule whose input is absent) yields no quantity and falls through; the built-in rules always return a number, so their behaviour is unchanged.
+    const verified = def.verifiedCompute(input);
+    if (verified != null) return { basis: "system_calculated", quantityPerRoom: verified };
   }
   // A quantity that is an ESTIMATOR INPUT by design (feeders, drinkers, slats, M75, doors, ventilation scope).
   if (def.estimatorEntry) {
@@ -236,7 +248,8 @@ export function explainLine(line: Omit<GeneratedLine, "explanation">, def: Growe
   }
 }
 
-export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCalculationResult {
+/** The proven calculation, over ANY rule table with the GrowerRuleDef contract: the built-in constants below, or a rule set loaded from data (lib/newquip-builder). */
+export function calculateGrowerHouseWith(rules: readonly GrowerRuleDef[], input: GrowerConfigurationInput): GrowerCalculationResult {
   const issues = validateGrowerInput(input);
   const blocking = issues.filter((i) => i.code !== "unsupported_selection");
   if (blocking.length > 0) {
@@ -247,14 +260,14 @@ export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCal
   const rooms = input.rooms;
 
   // Hypotheses may chain (mat → feeder), so resolve through a lazy lookup over the rule table.
-  const defByItem = new Map(GROWER_RULES.map((d) => [d.itemKey, d]));
+  const defByItem = new Map(rules.map((d) => [d.itemKey, d]));
   const hypothesisOf = (key: GrowerItemKey): Hypothesis | null => {
     const d = defByItem.get(key);
     return d?.hypothesis ? d.hypothesis(input, hypothesisOf) : null;
   };
 
   const lines: GeneratedLine[] = [];
-  for (const def of GROWER_RULES) {
+  for (const def of rules) {
     const selector = ITEM_SELECTOR[def.itemKey];
     if (selector && input[selector] !== SUPPORTED_SELECTIONS[selector]) continue; // unsupported → no line, issue already raised
 
@@ -283,6 +296,10 @@ export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCal
     lines.push({ ...base, explanation: explainLine(base, def, rooms) });
   }
   return { valid: true, issues, derived: { floorAreaM2, rooms }, lines };
+}
+
+export function calculateGrowerHouse(input: GrowerConfigurationInput): GrowerCalculationResult {
+  return calculateGrowerHouseWith(GROWER_RULES, input);
 }
 
 export { DERIVED_RULES };

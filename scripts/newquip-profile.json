@@ -1,0 +1,64 @@
+{
+  "name": "newquip-v0 (proposed deployment profile; first-pass)",
+  "rootPrefixes": [
+    "src/middleware.ts",
+    "src/app/layout.tsx",
+    "src/app/page.tsx",
+    "src/app/login/",
+    "src/app/auth/",
+    "src/app/mfa-challenge/",
+    "src/app/settings/",
+    "src/app/health/",
+    "src/app/privacy/",
+    "src/app/newquip-grower/",
+    "src/app/newquip/",
+    "src/app/approvals/",
+    "src/app/claims/",
+    "src/app/projects/",
+    "src/app/quotes/",
+    "src/app/presenter/",
+    "src/app/demo-mode/",
+    "src/app/api/newquip-",
+    "src/app/api/approvals-deliver/",
+    "src/app/api/sync/",
+    "portal/app/",
+    "portal/proxy.ts",
+    "next.config.ts"
+  ],
+  "newquipSpecificPrefixes": [
+    "src/newquip/",
+    "src/lib/newquip-",
+    "src/app/newquip",
+    "src/app/api/newquip-",
+    "portal/",
+    "public/newquip-grower/",
+    "src/app/NewquipShell",
+    "src/app/NewquipDashboard",
+    "src/app/newquip-"
+  ],
+  "newquipOriginatedPlatformPrefixes": [
+    "src/lib/projects/",
+    "src/lib/approvals/",
+    "src/app/projects/",
+    "src/app/approvals/",
+    "src/app/claims/",
+    "src/app/presenter/"
+  ],
+  "neverExportPrefixes": [
+    "src/rwtsa-demo/",
+    "src/rwtsa-live/",
+    "rwtsa-demo/",
+    "src/scorecard/",
+    "src/app/warehouse-performance/",
+    "src/app/api/webhooks/lemonsqueezy/",
+    "src/app/pricing/",
+    "src/app/signup/",
+    "src/app/marketing-",
+    "src/actions/billing.ts"
+  ],
+  "storageBuckets": [],
+  "knownNonTables": [],
+  "neverExportMigrations": [
+    "0095_seed_lbl_warehouse_performance_scorecard.sql"
+  ]
+}

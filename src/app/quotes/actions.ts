@@ -4,9 +4,13 @@ import { createServiceRoleClient } from "@/supabase/server";
 import { requireModuleAccess, requireModuleWrite } from "@/lib/authorization";
 import { QUOTES_MODULE } from "@/app/module-nav";
 import { isNewquipPocOrg, NEWQUIP_POC_CIN7_INSTANCE_ID } from "@/newquip/access";
+import { SETTLING_MESSAGE, hasSettled } from "@/lib/projects/posting-staleness";
 import { newquipQuoteSubmitGate, toolboxQuoteWritesEnabled } from "@/newquip/toolbox-quote-write";
 import { resolveQuoteLines, productSkusFor, type QuoteLineDraft } from "@/lib/quote-build";
 import { loadCin7Credentials } from "@/cin7/load-credentials";
+import { guardProductionCin7Write } from "@/lib/cin7-control/production-write-guard";
+import { TOOLBOX_QUOTE_SUBMIT_ACTION, toolboxQuoteSubmitPayload } from "@/lib/cin7-control/toolbox-quote-payload";
+import { enterWritePermit } from "@/lib/cin7-control/production-write-permit";
 import { fetchCustomerDefaults, type Cin7CustomerDefaults } from "@/cin7/customers";
 import { fetchProductTierPrices } from "@/cin7/products";
 import {
@@ -22,6 +26,7 @@ import {
   releaseQuoteCreation,
   markQuoteCreationAmbiguous,
   discardQuoteClaim,
+  readQuoteClaim,
   QUOTE_CLAIM_TTL_SECONDS,
 } from "@/lib/quote-submit";
 import {
@@ -132,7 +137,7 @@ export interface QuoteProductHit {
  */
 export async function searchQuoteProductsAction(query: string): Promise<QuoteActionResult<QuoteProductHit[]>> {
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const safe = (query ?? "").replace(/[^\w\s-]/g, "").trim();
     if (safe.length < 2) return { ok: true, data: [] };
     const db = createServiceRoleClient();
@@ -186,7 +191,7 @@ export async function searchQuoteProductsAction(query: string): Promise<QuoteAct
 export async function getProductTierPricesAction(instanceId: string, sku: string): Promise<QuoteActionResult<Record<string, number>>> {
   if (!instanceId || !sku) return { ok: false, error: "Missing instance or SKU." };
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
     const creds = await loadCin7Credentials(db, orgId, instanceId);
     const prices = await fetchProductTierPrices(creds, sku);
@@ -212,7 +217,7 @@ export interface QuoteCustomerHit {
  */
 export async function searchQuoteCustomersAction(query: string): Promise<QuoteActionResult<QuoteCustomerHit[]>> {
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const safe = (query ?? "").replace(/[^\w\s.&'-]/g, "").trim();
     if (safe.length < 2) return { ok: true, data: [] };
     const db = createServiceRoleClient();
@@ -249,7 +254,7 @@ export async function resolveQuoteCustomerAction(
 ): Promise<QuoteActionResult<QuoteCustomerResolved | null>> {
   if (!instanceId || !customerName) return { ok: false, error: "Choose an instance and a customer." };
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
     const creds = await loadCin7Credentials(db, orgId, instanceId);
     const defaults = await fetchCustomerDefaults(creds, customerName);
@@ -275,7 +280,7 @@ export interface QuoteReferenceData {
 export async function loadQuoteReferenceDataAction(instanceId: string): Promise<QuoteActionResult<QuoteReferenceData>> {
   if (!instanceId) return { ok: false, error: "Choose a Cin7 instance." };
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
     const creds = await loadCin7Credentials(db, orgId, instanceId);
     const [locations, priceTiers, salesReps, taxRules] = await Promise.all([
@@ -294,7 +299,7 @@ export async function loadQuoteReferenceDataAction(instanceId: string): Promise<
 /** List this org's quotes, newest first; optionally scoped to one instance. Read-only. */
 export async function listQuotesAction(instanceId?: string): Promise<QuoteActionResult<QuoteSummary[]>> {
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
     let q = db
       .from("quotes")
@@ -329,7 +334,7 @@ export async function listQuotesAction(instanceId?: string): Promise<QuoteAction
 export async function getQuoteAction(quoteId: string): Promise<QuoteActionResult<QuoteDetail>> {
   if (!quoteId) return { ok: false, error: "Missing quote id." };
   try {
-    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleAccess(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
     const { data: h, error: hErr } = await db.from("quotes").select("*").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
     if (hErr) throw new Error(hErr.message);
@@ -403,7 +408,7 @@ export async function getQuoteAction(quoteId: string): Promise<QuoteActionResult
 export async function saveQuoteAction(input: QuoteDraftInput): Promise<QuoteActionResult<{ quoteId: string }>> {
   try {
     if (!input?.instanceId) return { ok: false, error: "Choose a Cin7 instance." };
-    const { orgId, email } = await requireModuleWrite(QUOTES_MODULE.href);
+    const { orgId, email } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
 
     // The instance must belong to THIS org — never trust a client-supplied instance id.
@@ -485,7 +490,7 @@ export async function saveQuoteAction(input: QuoteDraftInput): Promise<QuoteActi
       // Update: the quote must exist, belong to this org, and still be an editable draft.
       const { data: existing, error: exErr } = await db
         .from("quotes")
-        .select("id, status")
+        .select("id, status, customer_name, instance_id")
         .eq("org_id", orgId)
         .eq("id", quoteId)
         .maybeSingle();
@@ -494,8 +499,16 @@ export async function saveQuoteAction(input: QuoteDraftInput): Promise<QuoteActi
       if (existing.status !== "draft") {
         return { ok: false, error: "This quote has been submitted to Cin7 and can no longer be edited." };
       }
-      const { error: upErr } = await db.from("quotes").update(header).eq("org_id", orgId).eq("id", quoteId);
+      // Recovery finds an earlier attempt by customer and instance, so neither may change while one is unresolved.
+      if (existing.customer_name !== header.customer_name || existing.instance_id !== header.instance_id) {
+        const { data: claims, error: cErr } = await db.from("quote_creation_claims").select("status").eq("org_id", orgId).eq("idempotency_key", quoteId);
+        if (cErr) throw new Error(cErr.message);
+        if (claims?.length) return { ok: false, error: "An earlier Cin7 attempt is unresolved. Submit without changing the customer or instance first." };
+      }
+      const { data: saved, error: upErr } = await db.from("quotes").update(header).eq("org_id", orgId).eq("id", quoteId).eq("status", "draft").select("id");
       if (upErr) throw new Error(upErr.message);
+      // A submit took the quote between the read and this write: its lines must not be replaced.
+      if (!saved?.length) return { ok: false, error: "This quote is being submitted to Cin7 and can no longer be edited. Nothing was saved." };
     } else {
       const { data: created, error: insErr } = await db
         .from("quotes")
@@ -504,6 +517,13 @@ export async function saveQuoteAction(input: QuoteDraftInput): Promise<QuoteActi
         .single();
       if (insErr) throw new Error(insErr.message);
       quoteId = created.id;
+    }
+
+    // A submit may have taken the quote since the header update: its lines must then stay as they are. (Not atomic with the replacement below; that needs a database function.)
+    if (input.quoteId) {
+      const { data: still, error: stErr } = await db.from("quotes").select("status").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
+      if (stErr) throw new Error(stErr.message);
+      if (still?.status !== "draft") return { ok: false, error: "This quote is being submitted to Cin7, so its lines were not changed. Check it before editing again." };
     }
 
     // Replace-all lines: a draft editor sends the full current line set each save.
@@ -528,6 +548,15 @@ export interface SubmitQuoteResult {
   warning?: string;
 }
 
+/** Every stored value the Cin7 payload is built from (ids and timestamps excluded), for "did it change since it was read?". */
+function sentContent(q: Record<string, unknown>, lines: ReadonlyArray<Record<string, unknown>>): string {
+  const pick = (row: Record<string, unknown>, keys: string[]) => keys.map((k) => row[k] ?? null);
+  return JSON.stringify([
+    pick(q, ["instance_id", "customer_name", "location", "tax_inclusive", "price_tier", "sales_rep", "notes", "overall_margin_pct", "margin_scope", "estimated_gp", "margin_revenue_ex_tax"]),
+    lines.map((l) => pick(l, ["line_type", "product_sku", "product_name", "quantity", "unit_price", "discount_pct"])),
+  ]);
+}
+
 /**
  * Create the quote in Cin7 Core (the money path). Mirrors the PO/Stock-Transfer safety pattern:
  * a fail-closed idempotency claim (quote_creation_claim) guards against duplicate creates, an
@@ -535,10 +564,10 @@ export interface SubmitQuoteResult {
  * blindly retried — the next attempt reconciles by ExternalID first. The customer's tax rule is
  * taken LIVE from Cin7 at submit. Charge lines (e.g. Freight) are sent as Cin7 AdditionalCharges with the same tax rule.
  */
-export async function submitQuoteAction(quoteId: string): Promise<QuoteActionResult<SubmitQuoteResult>> {
+export async function submitQuoteAction(quoteId: string, productionConfirmationId?: string): Promise<QuoteActionResult<SubmitQuoteResult>> {
   if (!quoteId) return { ok: false, error: "Missing quote id." };
   try {
-    const { orgId } = await requireModuleWrite(QUOTES_MODULE.href);
+    const { orgId, userId, email } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
     // NewQuip POC: creating Cin7 quotations from this Toolbox is controlled by its OWN switch (NEWQUIP_TOOLBOX_QUOTE_WRITES_ENABLED, src/newquip/toolbox-quote-write.ts), independent of the
     // NewQuip Grower Cin7 write switch. Default OFF: refused on the server, by the organisation's immutable id, BEFORE anything is read or sent to Cin7; it does not depend on the UI.
     // Reading and saving drafts is unaffected, and every other organisation behaves exactly as before.
@@ -555,7 +584,8 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     if (q.status === "submitted" && q.cin7_sale_id) {
       return { ok: true, data: { cin7SaleId: q.cin7_sale_id, cin7QuoteNumber: q.cin7_quote_number } };
     }
-    if (q.status !== "draft" && q.status !== "failed") {
+    // 'submitting' is retried only once the earlier attempt has settled (below).
+    if (!["draft", "failed", "submitting"].includes(q.status)) {
       return { ok: false, error: `This quote can't be submitted (status: ${q.status}).` };
     }
     if (newquip) {
@@ -571,12 +601,72 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     const productLines = (lineRows ?? []).filter((l) => l.line_type !== "charge" && l.product_sku);
     const chargeLines = (lineRows ?? []).filter((l) => l.line_type === "charge");
     if (productLines.length === 0) return { ok: false, error: "Add at least one product line before submitting." };
+    if (newquip) {
+      // PRODUCTION control (default OFF): in an unrestricted Production the NewQuip company needs the separate switch, the exact allowlist entry, the matching Cin7 company, a single active
+      // instance and a single-use Manager confirmation of THIS write. It also stops the Cin7 gateway itself, so the Toolbox quote switch above can never open it on its own.
+      const pg = await guardProductionCin7Write(db, process.env, { orgId, instanceId: q.instance_id, action: TOOLBOX_QUOTE_SUBMIT_ACTION, payload: toolboxQuoteSubmitPayload({ quoteId, instanceId: q.instance_id, customer: q.customer_name, location: q.location }, lineRows ?? []), confirmationId: productionConfirmationId ?? null, actor: { userId, email: email ?? "unknown" } });
+      if (!pg.ok) return { ok: false, error: pg.error };
+      if (pg.permit) enterWritePermit(pg.permit);
+    }
 
     const instanceId = q.instance_id;
     const creds = await loadCin7Credentials(db, orgId, instanceId);
 
-    // Cin7 requires TaxRule on the header + each line — taken LIVE from the customer now.
+    const externalId = `QUOTE-${quoteId}`;
+    const setStatus = (status: string, extra: Record<string, unknown> = {}) =>
+      db.from("quotes").update({ status, updated_at: new Date().toISOString(), ...extra }).eq("org_id", orgId).eq("id", quoteId);
+    const linkSubmitted = (saleId: string, quoteNumber: string | null) =>
+      setStatus("submitted", { cin7_sale_id: saleId, cin7_quote_number: quoteNumber, external_id: externalId });
+
+    const alreadyCreated = async (saleId: string, quoteNumber: string | null) => {
+      await linkSubmitted(saleId, quoteNumber);
+      return { ok: true as const, data: { cin7SaleId: saleId, cin7QuoteNumber: quoteNumber } };
+    };
+    const inProgress = { ok: false as const, error: "A submission for this quote is already in progress." };
+    const guardUnavailable = { ok: false as const, error: "Couldn't secure the submit guard — please try again in a moment." };
+
+    // Read before claiming: claiming silently takes over an expired claim, which may belong to an attempt that did reach Cin7.
+    const prior = await readQuoteClaim(db, orgId, instanceId, quoteId);
+    if (prior === "unavailable") return guardUnavailable;
+    if (prior?.status === "completed" && prior.cin7SaleId) return alreadyCreated(prior.cin7SaleId, prior.quoteNumber);
+    if (prior?.status === "pending" && Date.now() - Date.parse(prior.createdAt) < QUOTE_CLAIM_TTL_SECONDS * 1000) return inProgress;
+    if (q.status === "submitting" && !hasSettled(Date.parse(prior?.createdAt ?? q.updated_at ?? ""))) return inProgress;
+
+    // Null when the customer can no longer be found by this name (renamed or removed in Cin7).
     const custDefaults = await fetchCustomerDefaults(creds, q.customer_name);
+
+    if (prior || q.status !== "draft") {
+      // An earlier attempt's outcome is not known — search by our ExternalID before creating anything.
+      // From the ORIGINAL attempt (less an hour for clock skew), however late this retry is.
+      const attemptedAt = Date.parse(prior?.createdAt ?? q.updated_at ?? "");
+      if (!Number.isFinite(attemptedAt)) return { ok: false, error: "Couldn't read the earlier attempt — please try again in a moment." };
+      // The sale may carry another customer name: renamed in Cin7, or a draft that was edited after the attempt. Then search every customer.
+      const searchCustomer = !custDefaults || q.status === "draft" ? null : q.customer_name;
+      const found = await findSaleByExternalId(creds, searchCustomer, externalId, new Date(attemptedAt - 60 * 60 * 1000).toISOString(), new Date(attemptedAt).toISOString().slice(0, 10));
+      if (found === "incomplete") {
+        return { ok: false, error: `Too many sales to check automatically, so nothing was re-sent. Check Cin7 for reference ${externalId} before doing anything else.` };
+      }
+      if (found) {
+        const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, found.saleId, found.quoteNumber);
+        if (!settled) await markQuoteCreationAmbiguous(db, orgId, instanceId, quoteId);
+        await linkSubmitted(found.saleId, found.quoteNumber);
+        return {
+          ok: true,
+          data: {
+            cin7SaleId: found.saleId,
+            cin7QuoteNumber: found.quoteNumber,
+            warning: "Recovered a sale created during an earlier network error — please verify its lines in Cin7.",
+          },
+        };
+      }
+      if (!hasSettled(attemptedAt)) return { ok: false, error: SETTLING_MESSAGE };
+      // No sale exists → discard the old claim so a fresh one can be taken.
+      if (prior && !(await discardQuoteClaim(db, orgId, instanceId, quoteId, prior))) {
+        return { ok: false, error: "Another retry is already handling this quote — reload it in a moment." };
+      }
+    }
+
+    // Cin7 requires TaxRule on the header + each line — taken LIVE from the customer now.
     const taxRule = custDefaults?.taxRule ?? null;
     if (!taxRule) return { ok: false, error: `Customer "${q.customer_name}" has no tax rule in Cin7 — set one there, then submit.` };
     // Cin7 uses the Tax amount we send on each line (it doesn't derive it from TaxRule), so resolve
@@ -592,7 +682,6 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
     const marginSummary = `Toolbox estimated margin: ${marginPct}${scopeNote} — est. GP ${fmtR(q.estimated_gp)} on ${fmtR(q.margin_revenue_ex_tax)} ex-VAT revenue.`;
     const note = [String(q.notes ?? "").trim(), marginSummary].filter(Boolean).join("\n");
 
-    const externalId = `QUOTE-${quoteId}`;
     const header = {
       customer: q.customer_name,
       location: q.location,
@@ -622,47 +711,22 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
       taxRatePct,
     }));
 
-    const setStatus = (status: string, extra: Record<string, unknown> = {}) =>
-      db.from("quotes").update({ status, updated_at: new Date().toISOString(), ...extra }).eq("org_id", orgId).eq("id", quoteId);
-    const linkSubmitted = (saleId: string, quoteNumber: string | null) =>
-      setStatus("submitted", { cin7_sale_id: saleId, cin7_quote_number: quoteNumber, external_id: externalId });
-
-    const sinceIso = new Date(Date.now() - QUOTE_CLAIM_TTL_SECONDS * 1000).toISOString();
-    let claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
-
+    const claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
     if (!claim.claimed) {
-      if (claim.existingStatus === "completed" && claim.cin7SaleId) {
-        await linkSubmitted(claim.cin7SaleId, claim.quoteNumber);
-        return { ok: true, data: { cin7SaleId: claim.cin7SaleId, cin7QuoteNumber: claim.quoteNumber } };
-      }
-      if (claim.existingStatus === "pending") return { ok: false, error: "A submission for this quote is already in progress." };
-      if (claim.existingStatus === "guard_unavailable") return { ok: false, error: "Couldn't secure the submit guard — please try again in a moment." };
-      if (claim.existingStatus === "ambiguous") {
-        // A prior attempt's outcome is unknown — reconcile by our ExternalID before anything else.
-        const found = await findSaleByExternalId(creds, q.customer_name, externalId, sinceIso);
-        if (found) {
-          const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, found.saleId, found.quoteNumber);
-          if (!settled) await markQuoteCreationAmbiguous(db, orgId, instanceId, quoteId);
-          await linkSubmitted(found.saleId, found.quoteNumber);
-          return {
-            ok: true,
-            data: {
-              cin7SaleId: found.saleId,
-              cin7QuoteNumber: found.quoteNumber,
-              warning: "Recovered a sale created during an earlier network error — please verify its lines in Cin7.",
-            },
-          };
-        }
-        // No sale exists → discard the ambiguous claim and re-claim to create fresh.
-        await discardQuoteClaim(db, orgId, instanceId, quoteId);
-        claim = await claimQuoteCreation(db, orgId, instanceId, quoteId);
-        if (!claim.claimed) return { ok: false, error: "Couldn't secure the submit guard — please try again." };
-      } else {
-        return { ok: false, error: "Couldn't submit this quote right now — please try again." };
-      }
+      if (claim.existingStatus === "completed" && claim.cin7SaleId) return alreadyCreated(claim.cin7SaleId, claim.quoteNumber);
+      if (claim.existingStatus === "guard_unavailable") return guardUnavailable;
+      return inProgress;
     }
 
     await setStatus("submitting");
+    // A save can slip in between the reads above and 'submitting': everything that goes to Cin7 must still be what the quote holds.
+    const { data: now, error: nowErr } = await db.from("quotes").select("*").eq("org_id", orgId).eq("id", quoteId).maybeSingle();
+    const { data: nowLines, error: nowLinesErr } = await db.from("quote_lines").select("*").eq("quote_id", quoteId).order("line_number");
+    if (nowErr || nowLinesErr || !now || sentContent(now, nowLines ?? []) !== sentContent(q, lineRows ?? [])) {
+      await releaseQuoteCreation(db, orgId, instanceId, quoteId);
+      await setStatus("draft");
+      return { ok: false, error: "The quote changed while submitting. Nothing was sent; submit again." };
+    }
     try {
       const result = await createSaleQuote(creds, header, lines, charges, custDefaults?.revenueAccount ?? null);
       const settled = await settleQuoteCreation(db, orgId, instanceId, quoteId, result.saleId, result.quoteNumber);
@@ -681,7 +745,7 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
           await setStatus("failed");
           return {
             ok: false,
-            error: `Submit outcome unknown (network error). A sale may have been created — re-submit to reconcile, or check Cin7 for reference ${externalId}.`,
+            error: `Submit outcome unknown. A sale may have been created — re-submit to reconcile, or check Cin7 for reference ${externalId}.`,
           };
         }
         // stage 'lines', definite: the header exists but lines failed → link it (no duplicate on retry) + warn.
@@ -713,7 +777,7 @@ export async function submitQuoteAction(quoteId: string): Promise<QuoteActionRes
 export async function deleteQuoteAction(quoteId: string): Promise<QuoteActionResult<null>> {
   if (!quoteId) return { ok: false, error: "Missing quote id." };
   try {
-    const { orgId } = await requireModuleWrite(QUOTES_MODULE.href);
+    const { orgId } = await requireModuleWrite(QUOTES_MODULE.href, { toolbox: true });
     const db = createServiceRoleClient();
     const { data: existing, error: exErr } = await db
       .from("quotes")

@@ -2,6 +2,7 @@
 // Cin7-free (no import from src/cin7): the server-side store injects the Cin7 port. Everything is derived from the project's FROZEN
 // stage schedule; no figure is recalculated from progress, cost or stock.
 import { createHash } from "node:crypto";
+import { fulfilmentActivity, type ReadBackFulfilment } from "./cin7-fulfilment-readback";
 
 export const CREATE_CONFIRMATION_TEXT = "Create a Cin7 Advanced Sale for this project";
 export const STALE_CREATION_PENDING_MS = 5 * 60 * 1000;
@@ -65,7 +66,7 @@ export function buildCreationPlan(i: CreationInputs): { ok: true; plan: Creation
   if (!i.revenueAccount.trim()) return { ok: false, error: "The Cin7 revenue account code is required." };
   if (!Number.isInteger(i.taxRateBps) || i.taxRateBps < 0 || i.taxRateBps > 10_000) return { ok: false, error: "The project's tax rate is not valid." };
   if (!isDate(i.saleOrderDate)) return { ok: false, error: "The Sale date is not a valid YYYY-MM-DD date." };
-  if (!Number.isSafeInteger(i.contractCents) || i.contractCents <= 0) return { ok: false, error: i.contractCents < 0 ? "A negative contract value is not supported: Toolbox never creates a negative Sale or a credit note." : "The contract value must be a positive whole number of cents." };
+  if (!Number.isSafeInteger(i.contractCents) || i.contractCents <= 0) return { ok: false, error: i.contractCents < 0 ? "A negative contract value is not supported: this app never creates a negative Sale or a credit note." : "The contract value must be a positive whole number of cents." };
 
   const stages = i.stages.filter((s) => s.valueCents !== 0); // a zero-value stage carries nothing to bill
   if (stages.length === 0) return { ok: false, error: "The project has no billable stage value." };
@@ -104,6 +105,8 @@ export function buildCreationPlan(i: CreationInputs): { ok: true; plan: Creation
 /** What the Sale looks like as read back from Cin7. Money is integer cents or null when Cin7 did not return a readable number. */
 export interface SaleReadBack {
   id: string;
+  /** The Sale's own status (VOIDED when voided). */
+  status?: string | null;
   type: string | null;
   orderStatus: string | null;
   customer: string | null;
@@ -113,20 +116,34 @@ export interface SaleReadBack {
   charges: Array<{ description: string | null; priceCents: number | null; taxCents: number | null }>;
   invoiceCount: number;
   fulfilmentCount: number;
+  /** The facts of each fulfilment (cin7-fulfilment-readback.ts). Absent while fulfilmentCount > 0 means "could not be read", which is a failure. */
+  fulfilments?: ReadBackFulfilment[];
 }
+
+export const isVoidedSale = (s: Pick<SaleReadBack, "status" | "orderStatus">): boolean => [s.status, s.orderStatus].some((v) => (v ?? "").trim().toUpperCase() === "VOIDED");
 
 const rand = (c: number) => `R${(c / 100).toFixed(2)}`;
 
 /** Differences between the planned Sale and the Sale Cin7 holds. Empty = it read back exactly as planned. A missing/unreadable value is a difference. */
 export function verifyCreatedSale(plan: CreationPlan, s: SaleReadBack): string[] {
   const d: string[] = [];
+  if (isVoidedSale(s)) d.push("the Sale is VOIDED");
   if ((s.type ?? "").toLowerCase() !== "advanced sale") d.push(`type is "${s.type ?? "unknown"}", not an Advanced Sale`);
   if ((s.orderStatus ?? "").toUpperCase() !== "AUTHORISED") d.push(`order status is "${s.orderStatus ?? "unknown"}", not AUTHORISED`);
   if (s.customer !== plan.customer) d.push(`customer is "${s.customer ?? "unknown"}" not "${plan.customer}"`);
   if (s.externalId !== plan.externalId) d.push(`ExternalID is "${s.externalId ?? "missing"}" not "${plan.externalId}"`);
   if (s.taxRule !== plan.taxRule) d.push(`tax rule is "${s.taxRule ?? "unknown"}" not "${plan.taxRule}"`);
   if (s.invoiceCount !== 0) d.push(`${s.invoiceCount} invoice(s) already exist`);
-  if (s.fulfilmentCount !== 0) d.push(`${s.fulfilmentCount} fulfilment(s) already exist`);
+  if (s.fulfilmentCount !== 0) {
+    // Cin7 creates an EMPTY fulfilment container for a commercial-only Advanced Sale (no stock lines). That alone is not stock movement, so it may pass -
+    // but ONLY when the plan has no physical lines, the order has none, and every fulfilment reads as having no picked/packed/shipped stock, no shipment
+    // date and no linked invoice. The fulfilment's own status (FULFILLED for the empty container) is deliberately not used. Anything else - a Sale that
+    // should carry stock, unreadable data, any activity - keeps the original rejection.
+    const facts = s.fulfilments;
+    const mayBeEmpty = plan.lines.length === 0 && s.lines.length === 0 && facts !== undefined && facts.length === s.fulfilmentCount;
+    if (!mayBeEmpty) d.push(`${s.fulfilmentCount} fulfilment(s) already exist`);
+    else for (const f of facts) d.push(...fulfilmentActivity(f));
+  }
 
   const got = new Map<string, { qty: number; price: number | null }>();
   for (const l of s.lines) {

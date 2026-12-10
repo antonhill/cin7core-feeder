@@ -1,5 +1,6 @@
 import type { QuoteDraft } from "./draft";
 import { emptyDraft } from "./draft";
+import { TOPIGS_GROWER_INPUT } from "./fixture";
 
 // DEMO DEFAULTS - the NewQuip demonstration quotation, loadable into the CURRENT editable draft with one click.
 //
@@ -10,7 +11,7 @@ import { emptyDraft } from "./draft";
 // "POC MANUAL PRICE OVERRIDE" values that quote used (each with its original reason).
 //
 // Loading is a PURE REPLACEMENT of the draft's inputs with these constants, so repeating it can never duplicate anything. It touches
-// nothing but the draft held in the editor: it does not save, approve, freeze, create a project or call Cin7. Audited internal cost
+// nothing but the draft held in the editor (and it keeps the customer selected on the quotation): it does not save, approve, freeze, create a project or call Cin7. Audited internal cost
 // overrides (not part of the demonstration) are preserved.
 export const DEMO_DEFAULTS_SOURCE = "Demonstration quote NQ-Q-0001 (Test Customer / Test Farm 1), recovered from its saved draft.";
 
@@ -56,7 +57,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 export function demoDifferences(current: QuoteDraft): string[] {
   const d = DEMO_DEFAULTS;
   const out: string[] = [];
-  if (current.customerName.trim() !== d.customerName || current.siteName.trim() !== d.siteName) out.push("Customer and site");
+  if (current.siteName.trim() !== d.siteName) out.push("Site"); // the customer is never part of the demo (see applyDemoDefaults)
   if (current.quoteType !== d.quoteType) out.push("Pricing basis");
   const { estimatorQuantities: q1, quantityOverrides: o1, quantityOverrideReasons: r1, exclusions: x1, ...room1 } = current.config;
   const { estimatorQuantities: q2, quantityOverrides: o2, quantityOverrideReasons: r2, exclusions: x2, ...room2 } = d.config;
@@ -74,7 +75,8 @@ export function demoDifferences(current: QuoteDraft): string[] {
 /** True when the draft holds anything beyond a blank one, i.e. loading the demo would REPLACE someone's entries (a confirmation is needed). */
 export function hasEntries(current: QuoteDraft): boolean {
   const blank = emptyDraft();
-  return !same({ ...current, estimator: { ...current.estimator, costOverrides: undefined } }, { ...blank, estimator: { ...blank.estimator, costOverrides: undefined } });
+  // The selected customer is kept by the demo load, so it never counts as an entry that would be replaced.
+  return !same({ ...current, customerName: "", estimator: { ...current.estimator, costOverrides: undefined } }, { ...blank, customerName: "", estimator: { ...blank.estimator, costOverrides: undefined } });
 }
 
 export interface DemoLoad {
@@ -89,7 +91,63 @@ export function applyDemoDefaults(current: QuoteDraft): DemoLoad {
   const demo = structuredClone(DEMO_DEFAULTS) as QuoteDraft;
   const draft: QuoteDraft = {
     ...demo,
-    estimator: { ...demo.estimator, ...(current.estimator.costOverrides ? { costOverrides: structuredClone(current.estimator.costOverrides) } : {}) },
+    // The customer the Rep selected is NOT part of the demonstration: it is kept exactly as it is (blank stays blank).
+    customerName: current.customerName,
+    // The template revision belongs to the QUOTATION, not to the demonstration values: it is carried over (a demonstration load must not move a quotation between templates).
+    estimator: { ...demo.estimator, ...(current.estimator.templateRevision ? { templateRevision: current.estimator.templateRevision } : {}), ...(current.estimator.pinnedTemplate ? { pinnedTemplate: current.estimator.pinnedTemplate } : {}), ...(current.estimator.costOverrides ? { costOverrides: structuredClone(current.estimator.costOverrides) } : {}) },
   };
   return { draft, replaced };
 }
+
+// ── CONTEXTUAL SAMPLES (UX-006i1) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The global whole-quote loader is now a Preview-only testing utility. These two fill ONE step of the draft held in the editor and nothing else: they never save, submit, approve, sign off or
+// call any server action (the page's live recalculation previews the result as for any edit). Pure; the input is not modified; applying twice equals applying once.
+
+const ROOM_KEYS = ["lengthM", "widthM", "rooms", "totalPens", "hospitalPens", "pigsPerRoom"] as const;
+/** What "Load sample measurements" fills: the six room measurements of the Topigs sample. The site name, pricing basis, equipment, quantities and prices are untouched. */
+export const SAMPLE_MEASUREMENTS_FILLS = "length, width, number of rooms, total and hospital pens and pigs per room (Topigs sample)";
+export function applyMeasurementsSample(current: QuoteDraft): { draft: QuoteDraft; replaced: boolean } {
+  const config = { ...current.config };
+  for (const k of ROOM_KEYS) (config as Record<string, unknown>)[k] = TOPIGS_GROWER_INPUT[k];
+  return { draft: { ...current, config }, replaced: ROOM_KEYS.some((k) => !same(current.config[k], TOPIGS_GROWER_INPUT[k])) };
+}
+/** True when any room measurement already holds a value that the sample would replace. */
+export function hasMeasurementEntries(current: QuoteDraft): boolean {
+  const blank = emptyDraft().config;
+  return ROOM_KEYS.some((k) => !same(current.config[k], blank[k]) && !same(current.config[k], TOPIGS_GROWER_INPUT[k]));
+}
+
+const EQUIPMENT_KEYS = ["selectedFeederType", "selectedDrinkerType", "selectedFlooringType", "selectedPenningType", "selectedLightingType", "slattedFloorAreaM2", "penningPigSize", "penningRunningMetresPerRoom", "feederVariant", "optionalEquipment", "estimatorQuantities", "quantityOverrides", "quantityOverrideReasons", "exclusions"] as const;
+/** What "Load recommended configuration" fills: the CONFIG part of the demonstration quote. Charges, the M75 price, assumptions, product mappings and manual prices (Estimator-owned) are NOT touched. */
+export const RECOMMENDED_CONFIG_FILLS = "the system selections (including the penning pig size) and optional equipment, and REPLACES every quantity you entered, the quantity overrides and their reasons (the customer exclusions are cleared). It keeps the site, room measurements, charges, M75 price, assumptions, product choices and manual prices";
+export function applyRecommendedConfiguration(current: QuoteDraft): { draft: QuoteDraft; replaced: boolean } {
+  const config = { ...current.config };
+  for (const k of EQUIPMENT_KEYS) (config as Record<string, unknown>)[k] = structuredClone((DEMO_DEFAULTS.config as unknown as Record<string, unknown>)[k]);
+  return { draft: { ...current, config }, replaced: EQUIPMENT_KEYS.some((k) => !same((current.config as unknown as Record<string, unknown>)[k], (DEMO_DEFAULTS.config as unknown as Record<string, unknown>)[k])) };
+}
+/** True when the equipment part of the draft already holds entries that the recommended configuration would replace (a confirmation is needed). */
+export function hasEquipmentEntries(current: QuoteDraft): boolean {
+  // The WHOLE equipment section is compared: it differs from blank (something is entered) AND from the recommendation (so something would be replaced, including values edited or cleared since the load).
+  const pick = (c: unknown) => Object.fromEntries(EQUIPMENT_KEYS.map((k) => [k, (c as Record<string, unknown>)[k]]));
+  const cur = pick(current.config);
+  return !same(cur, pick(emptyDraft().config)) && !same(cur, pick(DEMO_DEFAULTS.config));
+}
+
+
+// ── THREE DIFFERENT THINGS, KEPT APART ──────────────────────────────────────────────────────────────────────────────────────────────────────
+// 1. EXPLICIT UAT DEMONSTRATION PRESET: DEMO_DEFAULTS (above). Test values copied from the demonstration quote NQ-Q-0001. Never a recommendation. Offered ONLY where demoToolsEnabled() allows it (a Preview deployment, or newquip-uat with its two explicit settings; viewer.demoPreset). Never Toolbox Production.
+// 2. APPROVED ENGINEERING QUANTITY RULES: rules.ts (automatic / default rules). The engine applies them on its own; nothing is "loaded".
+// 3. MANUAL REP-ENTERED QUANTITIES: whatever the Rep types in the equipment step. Always allowed and saved.
+// The per-room estimator quantities in the preset are NOT approved rules (rules.ts marks every optional line manual / engineering review).
+
+/** The per-room quantity keys of the demonstration preset that a draft still holds unchanged. A draft holding MANY of them identical is carrying the preset, not a Rep's own entries (a coincidence on one or two is not enough). */
+export function demoPresetQuantityKeys(draft: QuoteDraft): string[] {
+  const demo = (DEMO_DEFAULTS.config.estimatorQuantities ?? {}) as Record<string, number>;
+  const cur = (draft.config.estimatorQuantities ?? {}) as Record<string, number>;
+  const same = Object.keys(demo).filter((k) => cur[k] === demo[k]);
+  // Most preset values are 1 or 2 (a genuine small order can match those). Only the DISTINCTIVE values (3 or more: feeder, cone fans, cup drinker, pad cooling, slats) show the preset was loaded.
+  const distinctive = same.filter((k) => demo[k] >= 3);
+  return same.length >= 8 && distinctive.length >= 4 ? same : [];
+}
+
+export const DEMO_PRESET_QUANTITY_NOTICE = "Some quantities follow the UAT preset (not approved engineering data). Check them before relying on this Budget.";

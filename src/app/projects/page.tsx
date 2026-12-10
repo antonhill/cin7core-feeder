@@ -1,24 +1,23 @@
 "use client";
 
+import { pageContainerClass } from "@/app/PageContainer";
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { ModuleHeader } from "@/app/ModuleHeader";
 import { PROJECTS_MODULE } from "@/app/module-nav";
 import { Alert } from "@/components/ui/Alert";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Status, statusText } from "@/components/ui/Status";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Panel } from "@/components/ui/Panel";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { formatBps, formatCents, type ProjectView } from "@/lib/projects/project-view";
 import { P0ProjectPanel } from "./P0ProjectPanel";
-import { getViewerPermissionsAction, listProjectsAction, seedGoldenProjectAction } from "./actions";
+import { listProjectsAction } from "./actions";
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, startLoading] = useTransition();
-  const [isSeeding, startSeeding] = useTransition();
 
   function load() {
     startLoading(async () => {
@@ -29,26 +28,10 @@ export default function ProjectsPage() {
     });
   }
   useEffect(load, []);
-  // Display only: the fixture action itself re-checks the owner/admin role on the server.
-  // Unknown (nothing rendered) until resolved, so the admin button never flashes for a member; failure => no button.
-  const [canAdmin, setCanAdmin] = useState<boolean | null>(null);
-  useEffect(() => {
-    getViewerPermissionsAction().then((r) => setCanAdmin(Boolean(r.ok && r.data?.canApprove)));
-  }, []);
-
-  function seed() {
-    startSeeding(async () => {
-      const res = await seedGoldenProjectAction();
-      if (!res.ok) return setError(res.error ?? "Unknown error");
-      load();
-    });
-  }
-
   return (
-    <main className="mx-auto w-full max-w-[1480px] px-6 py-12">
-      <ModuleHeader module={PROJECTS_MODULE}>
-        Proof of concept — billing against an agreed contract value by approved stage completion. Local only: nothing on this
-        screen creates or changes anything in Cin7.
+    <main className={pageContainerClass("data")}>
+      <ModuleHeader variant="workspace" module={PROJECTS_MODULE}>
+        Agreed contract values, billed by approved stage.
       </ModuleHeader>
 
       {error && (
@@ -60,22 +43,17 @@ export default function ProjectsPage() {
       <P0ProjectPanel />
 
       <div className="mt-6 flex items-center justify-between">
-        <p className="text-sm text-slate-500">{projects ? `${projects.length} project${projects.length === 1 ? "" : "s"}` : isLoading ? "Loading…" : ""}</p>
-        {canAdmin === true && (
-          <Button variant="secondary" size="sm" onClick={seed} loading={isSeeding}>
-            Create golden fixture project
-          </Button>
-        )}
+        <p className="text-sm text-slate-600">{projects ? `${projects.length} project${projects.length === 1 ? "" : "s"}` : isLoading ? "Loading projects…" : ""}</p>
       </div>
 
       <div className="mt-3">
         {projects && projects.length === 0 && (
           <Panel>
-            <EmptyState title="No projects yet" description="Create the golden fixture project (R10m, six stages) to walk the whole flow. Admin role required." />
+            <EmptyState title="No projects yet" description="A project is created from an approved, customer-accepted quotation." />
           </Panel>
         )}
         {projects && projects.length > 0 && (
-          <Table>
+          <Table scrollLabel="Projects">
             <THead>
               <tr>
                 <TH>Reference</TH>
@@ -97,8 +75,8 @@ export default function ProjectsPage() {
                       {p.project.project_reference}
                     </Link>
                   </TD>
-                  <TD>{p.project.customer_name}</TD>
-                  <TD>{p.project.name}</TD>
+                  <TD className="min-w-36">{p.project.customer_name}</TD>
+                  <TD className="min-w-48">{p.project.name}</TD>
                   <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(p.commercial.revisedContractCents)}</TD>
                   <TD align="right" className="whitespace-nowrap tabular-nums">
                     <span className="flex items-center justify-end gap-2.5">
@@ -112,7 +90,7 @@ export default function ProjectsPage() {
                   <TD align="right" className="tabular-nums whitespace-nowrap font-semibold text-indigo-700">{formatCents(p.commercial.claimableCents)}</TD>
                   <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(p.commercial.remainingCents)}</TD>
                   <TD>
-                    <Badge tone={p.project.status === "ACTIVE" ? "success" : "neutral"}>{p.project.status}</Badge>
+                    <Status tone={p.project.status === "ACTIVE" ? "success" : "neutral"}>{statusText(p.project.status)}</Status>
                   </TD>
                 </TR>
               ))}

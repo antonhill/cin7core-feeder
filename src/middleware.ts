@@ -1,16 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { findBlockedModule, computeEffectiveDisabledModules } from "@/app/module-nav";
+import { findBlockedModule, computeEffectiveDisabledModules, MODULES } from "@/app/module-nav";
 import { createServiceRoleClient } from "@/supabase/server";
 import { writeAllowedFor } from "@/lib/billing-status";
 import type { SubscriptionStatus } from "@/lib/billing";
 import { ACTIVE_ORG_COOKIE, resolveActiveOrgId } from "@/lib/active-org-resolution";
+import { presenterGate } from "@/lib/demo-mode/presenter";
+import { newquipGuardRedirects, isNewquipOnlyUser } from "@/newquip/route-guard";
+import { newquipOnlyAllowList, toolboxGrantsOf } from "@/newquip/toolbox-access";
+import { NEWQUIP_ENTRY_COOKIE, NEWQUIP_ENTRY_COOKIE_MAX_AGE, NEWQUIP_LOGIN_PATH, isNewquipPublicPath, isNewquipSignInRoute, safeNewquipNext } from "@/newquip/entry";
 
 // Must match src/lib/org-switch.ts's IMPERSONATED_ORG_COOKIE — duplicated
 // rather than imported, since that module calls next/headers' cookies() and
 // middleware uses NextRequest's own cookie API instead.
 const IMPERSONATED_ORG_COOKIE = "impersonated_org_id";
 
+// The customer's emailed response page lives in the SEPARATE public portal project (portal/), never in this internal application: no customer route is served here.
 const PUBLIC_PATHS = ["/login", "/auth/callback", "/privacy", "/signup"];
 
 /**
@@ -81,13 +86,28 @@ export async function middleware(request: NextRequest) {
     userId = null;
   }
 
-  const isPublic = PUBLIC_PATHS.some((p) => request.nextUrl.pathname.startsWith(p));
+  const isPublic =
+    PUBLIC_PATHS.some((p) => request.nextUrl.pathname.startsWith(p)) ||
+    // NewQuip dedicated sign-in: EXACT matches only ("/newquip-grower" must stay protected).
+    isNewquipPublicPath(request.nextUrl.pathname) ||
+    // UAT-only presenter sign-in: public ONLY while its own gate is open (Preview + switch + dedicated UAT database); closed everywhere else.
+    (request.nextUrl.pathname === "/presenter" && presenterGate(process.env as Record<string, string | undefined>).allowed);
   // The root path is public too, but can't just join PUBLIC_PATHS — that
   // array is prefix-matched (startsWith), and "/" prefixes every path, which
   // would make the whole app public. An exact-match check keeps this narrow:
   // src/app/page.tsx itself decides marketing-page vs dashboard based on
   // whether a session exists.
   const isRoot = request.nextUrl.pathname === "/";
+
+  // An unauthenticated request to a NewQuip route (or "/" from a browser that signs in through NewQuip) goes to the NewQuip sign-in; everything else is unchanged.
+  if (!userId && (!isPublic || isRoot) && isNewquipSignInRoute(request.nextUrl.pathname, request.cookies.get(NEWQUIP_ENTRY_COOKIE)?.value === "1")) {
+    const nqUrl = request.nextUrl.clone();
+    const next = safeNewquipNext(request.nextUrl.pathname + request.nextUrl.search);
+    nqUrl.pathname = NEWQUIP_LOGIN_PATH;
+    nqUrl.search = "";
+    if (next) nqUrl.searchParams.set("next", next);
+    return NextResponse.redirect(nqUrl);
+  }
 
   if (!userId && !isPublic && !isRoot) {
     const loginUrl = request.nextUrl.clone();
@@ -161,9 +181,15 @@ export async function middleware(request: NextRequest) {
     // bounded by its own Server Action guard, neither of which consult
     // middleware's resolution. Logged (not silently swallowed) so a
     // persistent failure is observable rather than invisible.
+    // The membership read does not depend on the super-admin answer, so it starts alongside it (one round trip instead of two); it is only USED when no impersonated org applies, exactly as before.
+    // (Promise.resolve starts the lazy query now; the no-op catch only marks a read nobody awaits as handled - an awaited failure still throws exactly as before.)
+    const membershipsRead = Promise.resolve(supabase.from("org_members").select("org_id, allowed_modules, role").eq("user_id", userId));
+    membershipsRead.catch(() => undefined);
     const { data: superAdminRow, error: superAdminError } = await db.from("super_admins").select("user_id").eq("user_id", userId).maybeSingle();
     if (superAdminError) console.error("middleware: super_admins read failed", superAdminError);
     const isSuperAdmin = Boolean(superAdminRow);
+    // NewQuip-only guard input: true when who-this-user-is could not be read, so the guard (and only the guard) fails closed.
+    let guardUncertain = Boolean(superAdminError);
     if (isSuperAdmin) {
       const impersonatedOrgId = request.cookies.get(IMPERSONATED_ORG_COOKIE)?.value;
       if (impersonatedOrgId) {
@@ -187,8 +213,8 @@ export async function middleware(request: NextRequest) {
       // membership and resolving via the SAME shared, pure function
       // Server Actions use makes middleware structurally incapable of
       // disagreeing with them.
-      const { data: memberships, error: membershipsError } = await supabase.from("org_members").select("org_id, allowed_modules, role").eq("user_id", userId);
-      if (membershipsError) console.error("middleware: org_members read failed", membershipsError);
+      const { data: memberships, error: membershipsError } = await membershipsRead;
+      if (membershipsError) { console.error("middleware: org_members read failed", membershipsError); guardUncertain = true; }
       const membershipRows = memberships ?? [];
       const cookieOrgId = request.cookies.get(ACTIVE_ORG_COOKIE)?.value ?? null;
       orgId = resolveActiveOrgId(
@@ -231,8 +257,22 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(enrolUrl);
     }
 
+    // NewQuip-only interface: a NewQuip-organisation member who is not a super-admin may reach only the NewQuip allowlist (src/newquip/route-guard.ts); every other
+    // path goes to "/", the NewQuip dashboard. Super-admins bypass it. Placed after the MFA-enrolment redirect above so that flow is unaffected, and it adds no database read.
+    // A NewQuip-only user's allowed_modules is read as an explicit grant list of MAIN Toolbox modules (src/newquip/toolbox-access.ts): null or [] grants none, so the
+    // NewQuip-only default holds and an empty list never opens the Toolbox. Everyone else keeps the existing meaning.
+    const registryHrefs = MODULES.map((m) => m.href);
+    const newquipOnly = isNewquipOnlyUser(orgId, isSuperAdmin);
+    const toolboxGrants = newquipOnly ? toolboxGrantsOf(allowedModules, registryHrefs) : [];
+    if (newquipGuardRedirects({ pathname: request.nextUrl.pathname, orgId, isSuperAdmin, uncertain: guardUncertain, toolboxGrants })) {
+      const homeUrl = request.nextUrl.clone();
+      homeUrl.pathname = "/";
+      homeUrl.search = "";
+      return NextResponse.redirect(homeUrl);
+    }
+
     if (orgRow) {
-      const disabledModules = computeEffectiveDisabledModules(orgRow.disabled_modules ?? [], allowedModules);
+      const disabledModules = computeEffectiveDisabledModules(orgRow.disabled_modules ?? [], newquipOnly ? newquipOnlyAllowList(allowedModules, registryHrefs, { toolbox: true }) : allowedModules);
       const blockedModule = findBlockedModule(request.nextUrl.pathname, disabledModules);
       if (blockedModule) {
         const homeUrl = request.nextUrl.clone();
@@ -257,19 +297,34 @@ export async function middleware(request: NextRequest) {
   // membership instead — confusing either way. You can't have two accounts
   // in one session; sign out first to genuinely start a second trial.
   //
-  // /signup's own Server Action (createSelfServeOrgAction) POSTs
-  // back to /signup immediately AFTER verifyOtp has signed the new user in; redirecting that
-  // POST to / meant the organisation was never created and the page hung on "Verifying…"
-  // ("An unexpected response was received from the server"). Seen live on the e-sign sandbox
-  // Preview, 2026-12-04.
-  // Exempt exactly that: a Server Action POST (Next's `next-action` header) to /signup. Every
-  // other signed-in request to /login or /signup is still redirected, as before.
-  const isSignupAction =
-    request.method === "POST" && request.nextUrl.pathname === "/signup" && request.headers.has("next-action");
-  if (userId && !isSignupAction && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup"))) {
-    const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = "/";
-    return NextResponse.redirect(homeUrl);
+  // /signup's own Server Action (createSelfServeOrgAction) POSTs back to /signup immediately AFTER verifyOtp has signed the new user in; redirecting that
+  // POST to / meant the organisation was never created and the page hung on "Verifying…" (seen live on the e-sign sandbox Preview, 2026-12-04). Exempt exactly
+  // that: a Server Action POST (Next's `next-action` header) to /signup. Every other signed-in request to /login, /signup or the NewQuip sign-in is still handled as before.
+  const isSignupAction = request.method === "POST" && request.nextUrl.pathname === "/signup" && request.headers.has("next-action");
+  // getClaims() above only proves the access-token JWT is correctly signed and unexpired; it cannot see a session the Auth server has since REVOKED (a global sign-out
+  // from another browser, a password reset, an admin revoke). For these two public pages we therefore confirm the session with the Auth server before bouncing: with
+  // a revoked session the JWT still verifies for up to its lifetime, so trusting it alone sent the user from /login to a home page that (rightly) saw no user and
+  // showed the marketing page, leaving no way to reach the form. This is a redirect-convenience check on public pages, not an authorisation gate (protected routes
+  // are unchanged), and any failure to confirm (revoked, error, rate limit) simply shows the form.
+  if (userId && !isSignupAction && (request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup") || request.nextUrl.pathname === NEWQUIP_LOGIN_PATH)) {
+    let confirmed = false;
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      confirmed = !error && Boolean(data?.user);
+    } catch {
+      confirmed = false;
+    }
+    if (confirmed) {
+      const homeUrl = request.nextUrl.clone();
+      homeUrl.pathname = "/";
+      if (request.nextUrl.pathname === NEWQUIP_LOGIN_PATH) homeUrl.search = "";
+      return NextResponse.redirect(homeUrl);
+    }
+  }
+
+  // The NewQuip sign-in page marks this browser as a NewQuip entry point (no secrets; lets "/" and the sign-out path route here).
+  if (request.nextUrl.pathname === NEWQUIP_LOGIN_PATH) {
+    response.cookies.set(NEWQUIP_ENTRY_COOKIE, "1", { path: "/", maxAge: NEWQUIP_ENTRY_COOKIE_MAX_AGE, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
   }
 
   return response;
@@ -277,7 +332,7 @@ export async function middleware(request: NextRequest) {
 
 // api/sync (and api/sync-sales, api/sync-purchases, api/sync-assembly-builds,
 // api/sync-product-availability — all matched by the same "api/sync" prefix),
-// api/delete-expired-trials, and api/notify-ship-by-changes (P4, LBL brief)
+// api/delete-expired-trials, api/approvals-deliver (Phase H), and api/notify-ship-by-changes (P4, LBL brief)
 // all authenticate themselves via a bearer token (assertInternalAuth) for
 // external/Cron callers with no browser session — they must never be
 // intercepted by the session-cookie redirect below, or Vercel Cron's
@@ -306,7 +361,11 @@ export async function middleware(request: NextRequest) {
 // logged-out marketing page's Features section, which renders the same
 // module icons the authenticated app's sidebar/tiles use.
 export const config = {
+  // NOTE: remove this `runtime` line if this file is ever renamed to proxy.ts (Next 16 renames Middleware to Proxy, which always runs on Node and REFUSES a runtime setting at build time).
+  // Node.js runtime (stable since Next 15.5): the middleware then runs in the same Vercel region as the application functions and the database, instead of at an Edge location near the
+  // visitor, where each of its database reads and its hand-off to the function crossed a long distance (measured: ~0.3 s added to every request and server action). Behaviour is unchanged.
+  runtime: "nodejs",
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|marketing/|icons/|api/sync|api/delete-expired-trials|api/notify-ship-by-changes|api/webhooks).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|marketing/|icons/|api/sync|api/delete-expired-trials|api/notify-ship-by-changes|api/approvals-deliver|api/webhooks).*)",
   ],
 };

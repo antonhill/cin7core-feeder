@@ -102,7 +102,7 @@ export type CreateInvoiceOutcome =
    * finite number). NEVER NaN: the caller must verify missing amounts by reading the Sale back.
    */
   | { kind: "created"; invoiceNumber: string; taskId: string; status: string; totalBeforeTax: number | null; tax: number | null; total: number | null }
-  /** Cin7 definitively rejected the request (4xx): nothing was created. */
+  /** Cin7 definitively rejected the request (4xx), or it was refused before sending (httpStatus 0): nothing was created. */
   | { kind: "rejected"; httpStatus: number; message: string }
   /** The outcome is unknown (timeout, dropped connection, 5xx, or a 200 without our memo). NEVER retry blindly. */
   | { kind: "uncertain"; reason: string };
@@ -126,7 +126,7 @@ export async function createSaleProgressInvoice(creds: Cin7Credentials, input: P
       nonIdempotentCreate: true,
       body: buildProgressInvoiceBody(input),
     });
-    const mine = (res.Invoices ?? []).filter((inv) => inv.Memo === input.memo);
+    const mine = (res.Invoices ?? []).filter((inv) => inv.Memo === input.memo && (inv.Status ?? "").trim().toUpperCase() !== "VOIDED"); // a voided predecessor keeps the memo
     if (mine.length !== 1 || !mine[0].InvoiceNumber || !mine[0].TaskID) {
       return { kind: "uncertain", reason: `Cin7 answered 200 but returned ${mine.length} invoice(s) carrying the memo; creation is not proven.` };
     }
@@ -142,6 +142,7 @@ export async function createSaleProgressInvoice(creds: Cin7Credentials, input: P
     };
   } catch (e) {
     if (e instanceof Cin7ApiError) {
+      if (e.notSent) return { kind: "rejected", httpStatus: 0, message: e.message };
       if (e.ambiguous) return { kind: "uncertain", reason: "The connection failed after the request was sent." };
       if (e.status >= 400 && e.status < 500 && e.status !== 429) return { kind: "rejected", httpStatus: e.status, message: e.message };
       return { kind: "uncertain", reason: `Cin7 answered HTTP ${e.status}; creation may or may not have happened.` };
