@@ -648,7 +648,7 @@ export default function QuoteEditorPage() {
   const startMode = phaseUx && stage === 2 && !workspaceMode && !p2Status && isEstimator && canCommercials && !final && !!budget && draft.quoteType === "project" && !draft.estimator.pricing?.enabled && (q.state === "ESTIMATOR_REVIEW" || q.state === "REP_DRAFT");
   const startUx = startMode && !legacyOpen;
   const startPreview = startMode && budget ? activationPreview(budget) : null;
-  const uxChrome = wsStage2 || (phaseUx && stage !== 2) || repPhase2 || startUx;
+  const uxChrome = wsStage2 || phaseUx || repPhase2 || startUx;
   // Supplier pricing is OFF but could be switched on from the new experience: a project quotation, an Estimator who may see costs, in review or back with the Rep. (Day-to-day, POC and approved quotations never offer it.)
   const activationEligible = !workspaceMode && !p2Status && !poc && canCommercials && isEstimator && !final && !!budget && draft.quoteType === "project" && !draft.estimator.pricing?.enabled && (q.state === "ESTIMATOR_REVIEW" || q.state === "REP_DRAFT");
   const reloadQuote = (): Promise<void> => getGrowerQuoteAction(id).then((r) => { if (r.ok && r.data) adopt(r.data, true); });
