@@ -98,7 +98,7 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
             )}
           </Section>
         )}
-        <details ref={freightRef} open={openSec.freight || blockedSection === "freight"} onToggle={(e) => setOpenSec((o) => ({ ...o, freight: (e.currentTarget as HTMLDetailsElement).open }))} className="rounded-xl border border-slate-200 bg-white" data-testid="freight-section">
+        <details ref={freightRef} open={openSec.freight || blockedSection === "freight"} onToggle={(e) => { const isOpen = (e.currentTarget as HTMLDetailsElement).open; setOpenSec((o) => ({ ...o, freight: isOpen })); }} className="rounded-xl border border-slate-200 bg-white" data-testid="freight-section">
           <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">Freight and landed cost{blockedSection === "freight" && <span className="ml-2 font-normal text-amber-900" data-testid="freight-blocker">Needs attention</span>}</summary>
           <div className="px-4 pb-4">
           <div className="flex flex-wrap gap-4">
@@ -108,7 +108,7 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
           </div>
           </div>
         </details>
-        <details ref={priceRef} open={openSec.price || ed.override.on || blockedSection === "price"} onToggle={(e) => setOpenSec((o) => ({ ...o, price: (e.currentTarget as HTMLDetailsElement).open }))} className="rounded-xl border border-slate-200 bg-white" data-testid="price-section">
+        <details ref={priceRef} open={openSec.price || ed.override.on || blockedSection === "price"} onToggle={(e) => { const isOpen = (e.currentTarget as HTMLDetailsElement).open; setOpenSec((o) => ({ ...o, price: isOpen })); }} className="rounded-xl border border-slate-200 bg-white" data-testid="price-section">
           <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">Selling price override{blockedSection === "price" && <span className="ml-2 font-normal text-amber-900" data-testid="price-blocker">Needs attention</span>}</summary>
           <div className="px-4 pb-4">
           <p className="text-sm text-slate-800">Calculated from landed cost and the project rule. {pv?.priceCents != null && <strong className="tabular-nums" data-testid="calc-price-inline">{money(pv.priceCents / 100)} each, ex VAT.</strong>}</p>
