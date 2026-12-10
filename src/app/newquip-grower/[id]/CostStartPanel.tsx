@@ -77,8 +77,8 @@ export function CostStartPanel({ quoteId, budget, confirmedCents, canEdit, reloa
               const selected = !!st && st.sku === starter?.sku;
               return (
                 <li key={e.id} data-testid={`queue-row-${e.id}`} aria-current={selected ? "true" : undefined} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm ${selected ? "border-l-4 border-primary bg-sky-50" : "border-l-4 border-transparent"}`}>
-                  <span className="min-w-0 flex-1 font-semibold text-slate-900">{e.label}</span>
-                  <span className="w-32 text-slate-700 tabular-nums" data-testid={`queue-sku-${e.id}`}>{st?.sku ?? "No single SKU"}</span>
+                  <span className="min-w-0 basis-full font-semibold text-slate-900 sm:flex-1 sm:basis-0">{e.label}</span>
+                  <span className="flex-1 text-slate-700 tabular-nums sm:w-32 sm:flex-none" data-testid={`queue-sku-${e.id}`}>{st?.sku ?? "No single SKU"}</span>
                   {st ? <Button type="button" variant={selected ? "secondary" : "ghost"} className="min-h-11" disabled={!canEdit} aria-label={`Enter cost for ${e.label}`} onClick={() => select(st.sku)} data-testid={`enter-cost-${e.id}`}>{selected ? "Selected" : "Enter cost"}</Button>
                     : <span className="text-xs text-slate-700">{e.why}</span>}
                 </li>
