@@ -361,6 +361,7 @@ export async function middleware(request: NextRequest) {
 // logged-out marketing page's Features section, which renders the same
 // module icons the authenticated app's sidebar/tiles use.
 export const config = {
+  // NOTE: remove this `runtime` line if this file is ever renamed to proxy.ts (Next 16 renames Middleware to Proxy, which always runs on Node and REFUSES a runtime setting at build time).
   // Node.js runtime (stable since Next 15.5): the middleware then runs in the same Vercel region as the application functions and the database, instead of at an Edge location near the
   // visitor, where each of its database reads and its hand-off to the function crossed a long distance (measured: ~0.3 s added to every request and server action). Behaviour is unchanged.
   runtime: "nodejs",

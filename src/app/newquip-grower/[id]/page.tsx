@@ -319,11 +319,12 @@ export default function QuoteEditorPage() {
   const currentSeedKey = useRef("");
   const takeOpening: TakeOpeningRead = useCallback((part, consumer) => takeOpeningRead(openingReads.current, currentSeedKey.current, part, consumer), []);
   useEffect(() => {
+    const requestedAt = Date.now(); // input from here on (not only after the answer arrives) ends the opening reads: a change made while the bundle was in flight must never be answered by it
     getQuotePageBundleAction(id).then((r) => {
       if (!(r.ok && r.data)) { setError(r.error ?? "Unknown error"); return; }
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
-      if (b.customer || b.budget || b.readiness || b.pricing) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, customer: b.customer, budget: b.budget, readiness: b.readiness, pricing: b.pricing };
+      if (b.customer || b.budget || b.readiness || b.pricing) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: requestedAt, readAt: b.readAt, customer: b.customer, budget: b.budget, readiness: b.readiness, pricing: b.pricing };
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
   }, [id]);
