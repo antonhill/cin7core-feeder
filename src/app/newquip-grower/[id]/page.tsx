@@ -5,7 +5,7 @@ import { pageContainerClass } from "@/app/PageContainer";
 import { incompleteCostingMessage } from "@/newquip/quote/workflow";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useId } from "react";
+import { useCallback, useEffect, useRef, useState, useId, useLayoutEffect } from "react";
 import { ActionFeedback, useKeyedActions, type FeedbackState } from "@/components/ui/action-feedback";
 import { QuoteSkeleton } from "../QuoteSkeleton";
 import { announceNavigation } from "@/app/navigation-events";
@@ -332,7 +332,7 @@ export default function QuoteEditorPage() {
   const finalNow = view?.quote.state === "MANAGER_APPROVED_FINAL";
   const gateKey = view ? gateKeyOf(view.quote) : "::";
   const seedKey = view ? seedKeyOf(view.quote, view.viewer) : ""; // the quotation version AND viewer a seed must have been read for
-  currentSeedKey.current = seedKey;
+  useLayoutEffect(() => { currentSeedKey.current = seedKey; }); // layout effects of this page run BEFORE its children's effects, so a panel mounting in this commit sees the key of what it is rendered for
   useEffect(() => {
     if (!finalNow) return;
     let live = true;
