@@ -1,0 +1,277 @@
+# ============================================================================================
+# NOT APPLIED.  E-sign off-site evidence backup: S3 (Object Lock) + KMS + GitHub OIDC role.
+#
+#  * Owner approval AND a SEPARATE AWS account (not the one running anything else) are required.
+#  * COMPLIANCE-mode retention CANNOT be shortened, removed or bypassed by anyone (root included)
+#    once objects are written. 2557 days (~7 years) per object version. Legal/POPIA confirmation
+#    of the retention period is still pending (docs/esign-production-release-plan.md section 2.7).
+#    Do not deploy this template to a real account until that is settled.
+#  * Matches scripts/esign-evidence-backup.mjs + .github/workflows/esign-evidence-backup.yml:
+#      evidence/<org-uuid>/<request-uuid>/{original_pdf,signed_pdf,audit_log}.pdf
+#      manifests/<UTC stamp>.sha256        state/WATERMARK
+#    The workflow sends NO --sse / --sse-kms-key-id and sets no per-object retention, so the
+#    bucket's default encryption and default retention do the work (see bucket policy note).
+#  * Region: eu-west-1 (deploy the stack there).  Stack/bucket/key use DeletionPolicy: Retain.
+# ============================================================================================
+AWSTemplateFormatVersion: "2010-09-09"
+Description: E-sign evidence backup bucket (Object Lock COMPLIANCE, SSE-KMS) and GitHub OIDC writer role. NOT APPLIED.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique bucket name, e.g. spark-esign-evidence-backup-<acct-suffix>.
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  RetentionDays:
+    Type: Number
+    Default: 2557
+    MinValue: 1827
+    Description: Default Object Lock retention in days. 2557 = 7 x 365 + 2 leap days (current provisional policy); 1827 = 5 years + 2 leap days (statutory tax minimum). Set only after counsel confirms the period. Raising later is possible; lowering is not once objects are written in COMPLIANCE mode.
+  LockMode:
+    Type: String
+    Default: GOVERNANCE
+    AllowedValues: [GOVERNANCE, COMPLIANCE]
+    Description: GOVERNANCE until counsel has signed off the retention period (privileged admins can still correct a mistake; the writer role is denied bypass). Switch to COMPLIANCE for production use once confirmed. COMPLIANCE is irreversible per object.
+  GitHubRepo:
+    Type: String
+    Default: antonhill/cin7core-feeder
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  GitHubEnvironment:
+    Type: String
+    Default: esign-production
+    AllowedPattern: "^[A-Za-z0-9_.-]+$"
+  GitHubOidcSubject:
+    Type: String
+    Default: ""
+    Description: Optional full override of the OIDC "sub" claim. Leave empty to use repo:<GitHubRepo>:environment:<GitHubEnvironment>.
+  CreateOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set "false" if this account already has the token.actions.githubusercontent.com provider (one per account); then give ExistingOidcProviderArn.
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ""
+  NoncurrentVersionDays:
+    Type: Number
+    Default: 2600
+    MinValue: 2558
+    Description: Noncurrent versions (e.g. hourly re-uploads of the same key) expire after this many days. Must exceed RetentionDays so Object Lock never conflicts.
+  AccessLogBucketName:
+    Type: String
+    Default: ""
+    Description: OPTIONAL. Existing bucket (same region, separate from this one) to receive S3 server access logs. Its policy must allow logging.s3.amazonaws.com. Empty = no access logging.
+  AccessLogPrefix:
+    Type: String
+    Default: "esign-evidence-backup/"
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateOidcProvider, "true"]
+  HasLogBucket: !Not [!Equals [!Ref AccessLogBucketName, ""]]
+  HasSubjectOverride: !Not [!Equals [!Ref GitHubOidcSubject, ""]]
+
+Resources:
+  EvidenceKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: E-sign evidence backup CMK
+      EnableKeyRotation: true
+      KeySpec: SYMMETRIC_DEFAULT
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          # Account root delegates to IAM (the writer role below is granted by its identity policy).
+          - Sid: AccountAdmin
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+  EvidenceKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/esign-evidence-backup
+      TargetKeyId: !Ref EvidenceKey
+
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      ObjectLockEnabled: true          # also forces versioning on
+      VersioningConfiguration: { Status: Enabled }
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: !Ref LockMode
+            Days: !Ref RetentionDays
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt EvidenceKey.Arn
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      LifecycleConfiguration:
+        Rules:
+          - Id: noncurrent-and-multipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }
+            NoncurrentVersionExpiration: { NoncurrentDays: !Ref NoncurrentVersionDays }
+            ExpiredObjectDeleteMarker: false
+      LoggingConfiguration: !If
+        - HasLogBucket
+        - { DestinationBucketName: !Ref AccessLogBucketName, LogFilePrefix: !Ref AccessLogPrefix }
+        - !Ref AWS::NoValue
+
+  EvidenceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref EvidenceBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt EvidenceBucket.Arn, !Sub "${EvidenceBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          # NOTE: IfExists is deliberate. The workflow sends no x-amz-server-side-encryption header
+          # (default bucket encryption applies). A plain StringNotEquals would also deny a missing
+          # header and break every upload. This denies any PUT that EXPLICITLY asks for non-KMS.
+          - Sid: DenyNonKmsEncryptionRequest
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:PutObject"
+            Resource: !Sub "${EvidenceBucket.Arn}/*"
+            Condition: { StringNotEqualsIfExists: { "s3:x-amz-server-side-encryption": "aws:kms" } }
+          - Sid: DenyOtherKmsKey
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:PutObject"
+            Resource: !Sub "${EvidenceBucket.Arn}/*"
+            Condition: { StringNotEqualsIfExists: { "s3:x-amz-server-side-encryption-aws-kms-key-id": !GetAtt EvidenceKey.Arn } }
+          - Sid: DenyBypassAndLockChanges
+            Effect: Deny
+            Principal: "*"
+            Action: ["s3:BypassGovernanceRetention", "s3:PutBucketObjectLockConfiguration", "s3:PutBucketVersioning", "s3:DeleteBucket"]
+            Resource: [!GetAtt EvidenceBucket.Arn, !Sub "${EvidenceBucket.Arn}/*"]
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      # AWS validates GitHub's certificate chain itself; the thumbprint is a required field only.
+      ThumbprintList: ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+
+  BackupWriterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: esign-evidence-backup-writer
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [MakeProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !If
+                  - HasSubjectOverride
+                  - !Ref GitHubOidcSubject
+                  - !Sub "repo:${GitHubRepo}:environment:${GitHubEnvironment}"
+      Policies:
+        - PolicyName: esign-evidence-backup-write
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: PutEvidenceManifestsState
+                Effect: Allow
+                # AbortMultipartUpload/ListMultipartUploadParts: `aws s3 cp` switches to multipart for big files.
+                Action: ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+                Resource:
+                  - !Sub "${EvidenceBucket.Arn}/evidence/*"
+                  - !Sub "${EvidenceBucket.Arn}/manifests/*"
+                  - !Sub "${EvidenceBucket.Arn}/state/*"
+              - Sid: ReadWatermarkOnly
+                # The workflow's "Read watermark" step does `aws s3 cp s3://BUCKET/state/WATERMARK`.
+                Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${EvidenceBucket.Arn}/state/*"
+              - Sid: ListAndLocation
+                # ListBucket is REQUIRED even though the script never lists: without it a missing
+                # WATERMARK returns 403 (not 404) and the workflow would silently restart from epoch.
+                Effect: Allow
+                Action: ["s3:ListBucket", "s3:GetBucketLocation"]
+                Resource: !GetAtt EvidenceBucket.Arn
+                Condition:
+                  StringLikeIfExists: { "s3:prefix": ["evidence/*", "manifests/*", "state/*", ""] }
+              - Sid: KmsForBucketKey
+                Effect: Allow
+                Action: ["kms:GenerateDataKey", "kms:Decrypt", "kms:DescribeKey"]
+                Resource: !GetAtt EvidenceKey.Arn
+              - Sid: ExplicitDenies
+                Effect: Deny
+                Action:
+                  - "s3:DeleteObject"
+                  - "s3:DeleteObjectVersion"
+                  - "s3:PutObjectRetention"
+                  - "s3:PutObjectLegalHold"
+                  - "s3:BypassGovernanceRetention"
+                  - "s3:PutBucketObjectLockConfiguration"
+                  - "s3:PutBucketVersioning"
+                  - "s3:PutBucketPolicy"
+                  - "s3:PutLifecycleConfiguration"
+                  - "s3:DeleteBucket"
+                  - "kms:ScheduleKeyDeletion"
+                  - "kms:DisableKey"
+                  - "kms:PutKeyPolicy"
+                Resource: "*"
+
+  # Attach to the owner's (human, MFA) restore identity for the quarterly drill. Read-only, no write.
+  RestoreReadPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: esign-evidence-backup-restore-read
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention", "s3:GetBucketObjectLockConfiguration", "s3:GetBucketVersioning", "s3:ListBucket", "s3:ListBucketVersions", "s3:GetBucketLocation"]
+            Resource: [!GetAtt EvidenceBucket.Arn, !Sub "${EvidenceBucket.Arn}/*"]
+          - Effect: Allow
+            Action: ["kms:Decrypt", "kms:DescribeKey"]
+            Resource: !GetAtt EvidenceKey.Arn
+
+Outputs:
+  BucketName:
+    Description: GitHub repo variable ESIGN_BACKUP_BUCKET
+    Value: !Ref EvidenceBucket
+  RoleArn:
+    Description: GitHub repo variable ESIGN_BACKUP_ROLE_ARN
+    Value: !GetAtt BackupWriterRole.Arn
+  Region:
+    Description: GitHub repo variable ESIGN_BACKUP_REGION
+    Value: !Ref AWS::Region
+  KmsKeyArn:
+    Value: !GetAtt EvidenceKey.Arn
+  OidcSubjectTrusted:
+    Description: The exact sub claim the role trusts (verify equals the GitHub environment's claim)
+    Value: !If [HasSubjectOverride, !Ref GitHubOidcSubject, !Sub "repo:${GitHubRepo}:environment:${GitHubEnvironment}"]
+  RestoreReadPolicyArn:
+    Value: !Ref RestoreReadPolicy
