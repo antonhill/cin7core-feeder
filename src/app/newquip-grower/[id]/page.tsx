@@ -828,6 +828,11 @@ export default function QuoteEditorPage() {
   const queueCount = startPreview ? startPreview.excluded.length : 0;
   const nextInline = (() => {
     const acting = uxChrome && !wsStage2 && (stage === 1 ? roles.has("rep") && q.state === "REP_DRAFT" : stage === 2 ? roles.has("estimator") && q.state === "ESTIMATOR_REVIEW" : stage === 3 ? roles.has("manager") && q.state === "ESTIMATOR_REVIEW" && s2Base.signoff === "current" : false);
+    // Another role owns the next action: say who and why. The Manager on Cost & Verify before the Estimator has signed off.
+    if (!acting && uxChrome && !wsStage2 && stage === 2 && q.state === "ESTIMATOR_REVIEW" && !isEstimator && canCommercials && s2Base.signoff !== "current") {
+      const open = budget && !p2Status ? activationPreview(budget).excluded.length : 0;
+      return <InlineNext headline="Waiting for the Estimator" detail={`${open > 0 ? `The Estimator still has ${open} supplier cost${open === 1 ? "" : "s"} to enter, then signs off. ` : "The Estimator checks the costing, then signs off or returns it. "}Your approval is the next step after that; you do not need to act on this phase.`} />;
+    }
     if (!acting) return null;
     const cur = stagesView.find((x) => x.id === here);
     const pr = cur ? navPresentation(cur, previewable.includes(here), { roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }) : null;
@@ -854,6 +859,7 @@ export default function QuoteEditorPage() {
     for (const b of signoffBlockers) {
       if (skipCosting && /supplier cost|costing|cost/i.test(b) && !/reviewed/i.test(b)) continue;
       const target = /reviewed|final review/i.test(b) ? "est-section-final" : /readiness|READY|quote must be/i.test(b) ? "est-section-mapping" : /cost/i.test(b) ? "est-section-costs" : undefined;
+      if (/independent verification|by a Manager|Manager verif/i.test(b)) continue; // the Manager's check: listed under "Owned by others"
       const toRep = /amount|total|reconfirm/i.test(b) && /rep/i.test(b); // the Rep owns the reconfirmation (listed below); the Estimator's way out is to return it
       out.push({ text: b, target: toRep ? "return-section" : target, linkLabel: toRep ? "Return it" : target ? "Open it" : undefined });
     }
@@ -861,11 +867,11 @@ export default function QuoteEditorPage() {
   })();
   const othersBlockers: Array<{ owner: "Manager" | "Rep"; text: string }> = [
     ...(amountChange.changed ? [{ owner: "Rep" as const, text: "reconfirm the customer total (it has changed since the Rep confirmed it)" }] : []),
-    { owner: "Manager", text: "independently verify the supplier costs and approve, after your sign-off" },
+    ...(signoffBlockers.some((b) => /independent verification|by a Manager|Manager verif/i.test(b)) ? signoffBlockers.filter((b) => /independent verification|by a Manager|Manager verif/i.test(b)).map((b) => ({ owner: "Manager" as const, text: b })) : [{ owner: "Manager" as const, text: "independently verify each supplier cost once it is entered (you cannot verify your own entries), then approve after your sign-off" }]),
   ];
   const signoffBlock = (
         <div id="ws-signoff">
-        <EstimatorSection wrap={false} id="signoff" number={4} title={SECTION_TITLE.signoff} status={sectionStatus("signoff").status} tone={sectionStatus("signoff").tone} forceOpen={signedNow || acts.stateOf("signoff").kind !== "idle" || acts.stateOf("return-rep").kind !== "idle"}><StepPanel railId="s2" stepId="signoff" number={visible2.indexOf("signoff") + 1} title={STAGE2_WIZARD_LABEL.signoff} current={workspaceMode || step2Id === "signoff"} showAll={showAllSteps || workspaceMode || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("signoff")} className="mt-6 space-y-6">
+        <EstimatorSection wrap={false} id="signoff" number={4} title={SECTION_TITLE.signoff} status={sectionStatus("signoff").status} tone={sectionStatus("signoff").tone} forceOpen={signedNow || acts.stateOf("signoff").kind !== "idle" || acts.stateOf("return-rep").kind !== "idle"}><StepPanel railId="s2" stepId="signoff" number={visible2.indexOf("signoff") + 1} title={STAGE2_WIZARD_LABEL.signoff} current={workspaceMode || step2Id === "signoff"} showAll={showAllSteps || workspaceMode || startUx} headingClassName={startUx || workspaceMode ? "sr-only" : "col-span-full"} locked={lockedFor2("signoff")} className="mt-6 space-y-6">
           <Panel>
             <h3 className="sr-only">Sign off or return</h3>
             {editWarning && <div className="mt-1"><Alert tone="warning"><span data-testid="edit-clears-signoff-signoff">{editWarning}</span></Alert></div>}
@@ -1036,6 +1042,7 @@ export default function QuoteEditorPage() {
           <p className="mt-1 text-sm text-slate-700" data-testid="stage2-status-line">Next: the Estimator checks the costing and signs off or returns it. There is nothing for you to do in this phase; if it comes back to you the Estimator will say what to correct. Supplier costs and margins are internal and are not shown to you.</p>
         </section>
       )}
+      {stage === 2 && !repPhase2 && !startUx && !wsStage2 && !isEstimator && nextInline && <div className="mt-4" data-testid="stage2-waiting">{nextInline}</div>}
       {stage === 2 && !repPhase2 && !startUx && (
         <>
           {!wsStage2 && <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm" data-testid="stage2-owner">

@@ -277,6 +277,24 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
     expect((screen.getByTestId("est-section-mapping") as HTMLDetailsElement).open).toBe(false); // no section is open by default: the first task is the page
   }, 90000);
 
+  it("Estimator-priced lines are listed apart from the supplier-cost queue with their real status; the pricing impact uses the app's own figures; the form shows what is needed to save and takes the user to a blocked section", async () => {
+    await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
+    const queue = screen.getByTestId("cost-queue").textContent!;
+    const priced = screen.getByTestId("estimator-priced").textContent!;
+    const rows = [...screen.getByTestId("estimator-priced").querySelectorAll("li")];
+    expect(priced).toMatch(/Priced by the Estimator/);
+    for (const r of rows) expect(queue).not.toContain(r.querySelector("span")!.textContent!); // never in both lists
+    // impact: current total - excluded = partial total (the same numbers the activation model computes)
+    const parse = (t: string) => Number(t.replace(/[^\d,]/g, "").replace(",", "."));
+    const cur = parse(screen.getByTestId("impact-current").textContent!); const ex = parse(screen.getByTestId("activation-excluded-total").textContent!); const after = parse(screen.getByTestId("activation-total-after").textContent!);
+    expect(Math.round((cur - ex) * 100)).toBe(Math.round(after * 100));
+    await waitFor(() => expect(screen.getByTestId("activation-form")).toBeTruthy(), { timeout: 20000 });
+    expect(within(screen.getByTestId("activation-form")).getByTestId("save-why").textContent).toMatch(/^Needs: .*(\(and \d+ more\))?/);
+    expect(screen.getByTestId("freight-blocker")).toBeTruthy(); // the empty freight factor is a blocker: its section is open and marked
+    expect((screen.getByTestId("freight-section") as HTMLDetailsElement).open).toBe(true);
+    expect((screen.getByRole("button", { name: /Save cost and switch on supplier pricing/ }) as HTMLButtonElement).disabled).toBe(true);
+  }, 90000);
+
   it("Save draft says in visible words why it is disabled", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
     expect(screen.getByTestId("start-save-why").textContent).toMatch(/Nothing to save: there are no unsaved changes/);
