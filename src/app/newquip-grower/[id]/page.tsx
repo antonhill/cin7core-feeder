@@ -858,7 +858,7 @@ export default function QuoteEditorPage() {
     const skipCosting = startUx && queueCount > 0; // the queue item above already says it
     for (const b of signoffBlockers) {
       if (skipCosting && /supplier cost|costing|cost/i.test(b) && !/reviewed/i.test(b)) continue;
-      const target = /reviewed|final review/i.test(b) ? "est-section-final" : /readiness|READY|quote must be/i.test(b) ? "est-section-mapping" : /cost/i.test(b) ? "est-section-costs" : undefined;
+      const target = wsStage2 ? (/reviewed|final review/i.test(b) ? "ws-final-review" : "ws-needs") : /reviewed|final review/i.test(b) ? "est-section-final" : /readiness|READY|quote must be/i.test(b) ? "est-section-mapping" : /cost/i.test(b) ? "est-section-costs" : undefined;
       if (/independent verification|by a Manager|Manager verif/i.test(b)) continue; // the Manager's check: listed under "Owned by others"
       const toRep = /amount|total|reconfirm/i.test(b) && /rep/i.test(b); // the Rep owns the reconfirmation (listed below); the Estimator's way out is to return it
       out.push({ text: b, target: toRep ? "return-section" : target, linkLabel: toRep ? "Return it" : target ? "Open it" : undefined });
@@ -1328,7 +1328,7 @@ export default function QuoteEditorPage() {
               </>
             )}
             refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} saveDraft={wsSaveDraft} reload={reloadQuote} comparison={view.indicativeComparison ?? null}
-            onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
+            signoff={wsStage2 ? signoffBlock : null} onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
           {/* The pricing notice (unpriced lines, demo quantities) follows the workspace. */}
           {wsStage2 && pricingNotice}
           </>
@@ -1551,7 +1551,7 @@ export default function QuoteEditorPage() {
         </>
         )}
 
-        {!startUx && signoffBlock}
+        {!startUx && !wsStage2 && signoffBlock}
 
         {!showAllSteps && !workspaceMode && !startUx && (
         <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:-mx-6 md:px-6" data-testid="step-buttons">

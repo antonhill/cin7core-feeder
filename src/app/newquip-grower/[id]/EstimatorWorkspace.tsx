@@ -66,6 +66,8 @@ export interface EstimatorWorkspaceProps {
   onMarkReviewed: () => void;
   /** Reports whether an editor holds unsaved typed values (the page uses it to guard its own buttons that leave the workspace). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The sign-off block (what blocks sign-off, who owns it, Return/Sign off). Shown after the open tasks and BEFORE the long cost review, so it never sits below the full table. */
+  signoff?: ReactNode;
 }
 
 type Open = { id: string; kind: TaskKind } | null;
@@ -298,14 +300,15 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
           </Section>
           {autoLayout && <PricingExceptions auto={ws.auto} canEdit={canEdit} busy={pricingBusy} onOpen={(id) => { const t = taskById(id); if (t) openTask(t); }} onPrice={() => { void priceFromCin7(); }} />}
           <RepItems items={ws.repItems} />
+          {p.reviewNeeded && ws.next.kind === "sign_off" && (
+        <section id="ws-final-review" className="rounded-xl border border-slate-200 bg-white p-4 text-sm" data-testid="final-review"><h3 className="font-bold">Final review</h3><p className="mt-1 text-slate-800">Check the commercial summary. Marking it reviewed is not a sign-off.</p><Button className="mt-2 min-h-11" onClick={p.onMarkReviewed}>Mark reviewed</Button></section>
+      )}
+          {p.signoff}
           <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
           <CostReview bundle={bundle} budget={p.budget} />
         </div>
       )}
 
-      {p.reviewNeeded && ws.next.kind === "sign_off" && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm" data-testid="final-review"><h3 className="font-bold">Final review</h3><p className="mt-1 text-slate-800">Check the commercial summary. Marking it reviewed is not a sign-off.</p><Button className="mt-2 min-h-11" onClick={p.onMarkReviewed}>Mark reviewed</Button></section>
-      )}
       <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />
     </div>
   );
