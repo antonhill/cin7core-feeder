@@ -277,6 +277,18 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
     expect((screen.getByTestId("est-section-mapping") as HTMLDetailsElement).open).toBe(false); // no section is open by default: the first task is the page
   }, 90000);
 
+  it("Save on the first-cost form is never treated as leaving the page: no 'unsaved changes' confirm, while sign-off still asks", async () => {
+    await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.change(await screen.findByLabelText("Where this cost comes from"), { target: { value: "x" } }); // the form is now dirty
+    const panel = screen.getByTestId("cost-form-panel");
+    fireEvent.click(within(panel).getByTestId("go-to-blocker")); // an ENABLED button inside the form (Save itself is disabled until a Cin7 supplier is chosen)
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByTestId("signoff-panel")).getByRole("button", { name: /Sign off for Manager approval/ }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    confirm.mockRestore();
+  }, 90000);
+
   it("Estimator-priced lines are listed apart from the supplier-cost queue with their real status; the pricing impact uses the app's own figures; the form shows what is needed to save and takes the user to a blocked section", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
     const queue = screen.getByTestId("cost-queue").textContent!;

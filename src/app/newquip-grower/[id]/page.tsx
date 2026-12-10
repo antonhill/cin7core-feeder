@@ -170,7 +170,7 @@ export default function QuoteEditorPage() {
     if (!wsDirty) return;
     const onBtn = (e: MouseEvent) => { // a BUTTON outside the workspace (sign-off, return, stage navigation): links are already covered by the guard above
       const el = e.target instanceof Element ? e.target.closest("button") : null;
-      if (!el || e.defaultPrevented || (el.closest('[data-testid="estimator-workspace"]') && !el.closest('[data-testid="phase-stepper"], [data-testid="stage-nav"]'))) return; // the phase navigation now sits in the workspace header but still LEAVES the stage
+      if (!el || e.defaultPrevented || (el.closest('[data-testid="estimator-workspace"]') && !el.closest('[data-testid="phase-stepper"], [data-testid="stage-nav"]')) || el.closest('[data-testid="cost-form-panel"], [data-testid="cost-queue"]')) return; // the first-cost form and queue guard themselves (Save is not "leaving") // the phase navigation now sits in the workspace header but still LEAVES the stage
       if (!window.confirm("You have unsaved changes in the Estimator workspace editor. If you leave now they are lost.")) { e.preventDefault(); e.stopPropagation(); }
     };
     document.addEventListener("click", onBtn, true);
