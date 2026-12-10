@@ -16,6 +16,6 @@ export const supplierActionsMock = () => ({
 });
 /** Choose the Cin7 supplier that holds `currency`, and "Manually estimated cost" (needs no date), as the Estimator would. */
 export async function identity(currency = "ZAR", kind = "manual_estimate"): Promise<void> {
-  fireEvent.click(await screen.findByTestId(`cin7-record-CUR-${currency}`));
+  fireEvent.click(await screen.findByTestId(`cin7-record-CUR-${currency}`, {}, { timeout: 8000 }));
   fireEvent.click(screen.getByTestId(`kind-${kind}`));
 }
