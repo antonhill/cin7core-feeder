@@ -292,6 +292,8 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
     expect(within(screen.getByTestId("activation-form")).getByTestId("save-why").textContent).toMatch(/^Needs: .*(\(and \d+ more\))?/);
     expect(screen.getByTestId("freight-blocker")).toBeTruthy(); // the empty freight factor is a blocker: its section is open and marked
     expect((screen.getByTestId("freight-section") as HTMLDetailsElement).open).toBe(true);
+    fireEvent.click(screen.getByTestId("go-to-blocker")); // takes the user straight to the blocked field
+    expect(screen.getByTestId("go-to-blocker").textContent).toMatch(/freight field/);
     expect((screen.getByRole("button", { name: /Save cost and switch on supplier pricing/ }) as HTMLButtonElement).disabled).toBe(true);
   }, 90000);
 

@@ -70,7 +70,7 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
     } catch { setErrors(["That did not complete (the connection or the server failed). Nothing you typed was lost."]); } finally { setBusy(false); }
   }
   const why = !canEdit ? "Only an Estimator can enter pricing." : problems.length > 0 ? `Needs: ${problems[0]}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ""}` : !dirty ? (saved ?? "No unsaved changes.") : "Ready to save.";
-  const jump = problems.length > 0 ? sectionOf(problems[0]) : null;
+  const jump = blockedSection; // the first blocker that sits in a collapsed section, wherever it is in the list
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start" data-testid={testId}>
       <div className="flex min-w-0 flex-col gap-4">
@@ -144,7 +144,7 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" className="min-h-11" loading={busy} disabled={!canEdit || problems.length > 0 || busy || !dirty} onClick={doSave} aria-describedby={`${testId}-why`}>{saveLabel}</Button>
           <span id={`${testId}-why`} className="text-sm text-amber-900" data-testid="save-why" role="status">{why}</span>
-          {jump && !busy && <button type="button" className="min-h-11 text-sm font-semibold text-primary underline" onClick={() => goToField(jump)} data-testid="go-to-blocker">Go to the field</button>}
+          {jump && !busy && <button type="button" className="min-h-11 text-sm font-semibold text-primary underline" onClick={() => goToField(jump)} data-testid="go-to-blocker">{jump === "freight" ? "Go to the freight field" : "Go to the selling price field"}</button>}
         </div>
       </div>
     </div>
