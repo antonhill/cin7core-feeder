@@ -115,6 +115,7 @@ async function settleInitialLoad(log: string[]) {
     expect(count(log, "end getQuoteCustomerAction")).toBeGreaterThanOrEqual(1);
     expect(log.filter((l) => l.startsWith("start ")).length).toBe(log.filter((l) => l.startsWith("end ")).length); // nothing still in flight
   }, { timeout: 8000 });
+  await sleep(100); // let React apply the render that follows the last read before the test acts (a faster load made the click land inside that window)
   log.length = 0;
 }
 import { fmtZar } from "../fields";
