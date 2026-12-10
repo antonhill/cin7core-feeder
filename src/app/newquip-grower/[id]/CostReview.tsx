@@ -16,9 +16,9 @@ const safeId = (sku: string) => `cost-detail-${sku.replace(/[^A-Za-z0-9_-]/g, "_
 const COLS = 9;
 
 const Item = ({ label, value }: { label: string; value: ReactNode }) => <div className="min-w-0"><dt className="text-xs font-semibold text-slate-700">{label}</dt><dd className="mt-0.5 break-words text-sm text-slate-900">{value}</dd></div>;
-// One product: a summary row, and a second tinted row (colSpan) holding the cost detail. A row that needs attention starts expanded; the detail stays in the page when collapsed (hidden), so nothing is removed.
+// One product: a summary row, and a second tinted row (colSpan) holding the cost detail. Only a row with a missing cost starts expanded; the detail stays in the page when collapsed (hidden), so nothing is removed.
 function CostRow({ r, sharedFreight }: { r: Row; sharedFreight: string | null }) {
-  const [open, setOpen] = useState(r.statusDetail != null || r.status.tone === "missing");
+  const [open, setOpen] = useState(r.status.tone === "missing");
   const id = safeId(r.sku);
   const note = [r.sourceNote, !sharedFreight && r.freightSource ? `Freight: ${r.freightSource}` : null].filter(Boolean).join(" ");
   return (
@@ -66,7 +66,7 @@ export function CostReview({ bundle, budget }: { bundle: WorkspaceBundle; budget
   const sum = (f: (r: Row) => number | null): number | null => (rv.rows.some((r) => f(r) == null) ? null : rv.rows.reduce((a, r) => a + (f(r) as number), 0));
   const sell = sum((r) => r.sellingCents), cost = sum((r) => r.totalCostCents);
   const margin = sell != null && cost != null && sell > 0 ? `${(((sell - cost) / sell) * 100).toFixed(1)}%` : "—";
-  const stats: Array<[string, string, string]> = [["Total ex VAT", cents(sell), "cr-total-ex-vat"], ["Indicative margin", margin, "cr-indicative-margin"], ["Verification", `${rv.counts.verified} of ${rv.counts.products}`, "cr-verification-summary"]];
+  const stats: Array<[string, string, string]> = [["Selling value ex VAT (costed products)", cents(sell), "cr-total-ex-vat"], ["Indicative margin (costed products)", margin, "cr-indicative-margin"], ["Verification", `${rv.counts.verified} of ${rv.counts.products}`, "cr-verification-summary"]];
   const heads: Array<[string, boolean]> = [["Product", false], ["Supplier", false], ["Quantity", true], ["Landed unit cost", true], ["Total cost", true], ["Selling value", true], ["Margin", true], ["Verification", false]];
   return (
     <section aria-labelledby="cr-h" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="cost-review">

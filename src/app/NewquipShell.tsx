@@ -87,8 +87,8 @@ export function NewquipShell({
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <aside id="newquip-sidebar" data-testid="newquip-sidebar" className={`${menuOpen ? "block" : "hidden"} shrink-0 border-b border-slate-200 bg-white px-3 py-2 lg:sticky lg:top-0 lg:block lg:w-56 lg:self-start lg:border-b-0 lg:border-r lg:py-4 print:hidden`}>
-          <nav aria-label="NewQuip" className="flex flex-col gap-1">
+        <aside id="newquip-sidebar" data-testid="newquip-sidebar" className={`${menuOpen ? "block" : "hidden"} shrink-0 border-b border-slate-200 bg-white px-3 py-2 lg:block lg:w-56 lg:self-stretch lg:border-b-0 lg:border-r lg:py-4 print:hidden`}>
+          <div className="lg:sticky lg:top-4"><nav aria-label="NewQuip" className="flex flex-col gap-1">
             {links.map((l) => {
               const active = isWorkspaceLinkActive(pathname, l);
               return (
@@ -104,6 +104,7 @@ export function NewquipShell({
               <NavIcon label="User Guide" />
               <span>User Guide</span>
             </Link>
+          </div>
           </div>
         </aside>
         <div id="newquip-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col focus:outline-none">

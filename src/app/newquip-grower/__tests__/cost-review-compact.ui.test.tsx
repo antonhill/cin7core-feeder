@@ -35,7 +35,7 @@ describe("Itemised cost review: grouped, compact, nothing hidden", () => {
   });
   it("the summary strip sits above the table; each row toggles its own detail row (aria-expanded / aria-controls) and the product column is pinned", () => {
     render(<CostReview bundle={bundle([cooling[0], single])} budget={budget} />);
-    expect(txt("cost-review-summary")).toMatch(/Total ex VATR 480,00.*Indicative margin16\.7%.*Verification0 of 2/);
+    expect(txt("cost-review-summary")).toMatch(/Selling value ex VAT \(costed products\)R 480,00.*Indicative margin \(costed products\)16\.7%.*Verification0 of 2/);
     const btn = screen.getByRole("button", { name: "View cost details for COOL001" });
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     const detail = document.getElementById(btn.getAttribute("aria-controls")!)!;
