@@ -41,7 +41,7 @@ function CostRow({ r, sharedFreight }: { r: Row; sharedFreight: string | null })
       </tr>
       <tr id={id} hidden={!open}>
         <td colSpan={COLS} className="border-t border-slate-200 bg-slate-50 px-3 py-3">
-          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="sticky left-0 grid w-[calc(100cqw-1.5rem)] gap-x-6 gap-y-3 @md:grid-cols-2 @3xl:grid-cols-3">
             <Item label="Original cost" value={<span className={`tabular-nums ${cls(r.originalCost)}`}>{r.originalCost.text}</span>} />
             <Item label="Cost date" value={<span className={cls(r.costDate)}>{r.costDate.text}</span>} />
             <Item label="Historical uplift" value={r.uplift.text} />
@@ -97,7 +97,7 @@ export function CostReview({ bundle, budget }: { bundle: WorkspaceBundle; budget
               </div>
               <details open={g.needsAttention} className="px-4 pb-2 sm:px-5" data-testid={`cost-group-details-${gi}`}>
                 <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-primary">View cost details <span className="ml-1 font-normal text-slate-700">· {g.rows.length} {g.rows.length === 1 ? "record" : "records"}</span></summary>
-                <div className="overflow-x-auto rounded-lg border border-slate-200" role="region" aria-label={`Supplier costs: ${g.label}. Scroll sideways for more columns.`} tabIndex={0}>
+                <div className="@container overflow-x-auto rounded-lg border border-slate-200" role="region" aria-label={`Supplier costs: ${g.label}. Scroll sideways for more columns.`} tabIndex={0}>
                   <table className="w-full min-w-[60rem] text-sm">
                     <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800">{heads.map(([h, right], i) => <th key={h} scope="col" className={`px-3 py-2 font-semibold ${i === 0 ? "sticky left-0 z-10 border-r border-slate-200 bg-slate-100" : ""} ${right ? "text-right" : ""}`}>{h}</th>)}<th scope="col" className="px-3 py-2 text-right font-semibold"><span className="sr-only">Cost details</span></th></tr></thead>
                     {g.rows.map((r) => <CostRow key={r.sku} r={r} sharedFreight={sharedFreight} />)}
