@@ -88,23 +88,34 @@ export function ConfirmationPanel({ quoteId, takeOpening, amountLabel, canAct, r
     <div className="space-y-3" data-testid="confirmation-panel">
       {err && <Alert tone="danger">{err}</Alert>}
       {blocked && <Alert tone="warning">{blocked}</Alert>}
+      <div className="rounded-md border border-slate-300 bg-slate-50 p-4 text-sm" data-testid="submit-group">
+        <div className="mb-3" data-testid="confirmed-by-line">
+          <p className="mb-1 text-sm font-semibold text-slate-900">Price confirmed by</p>
+          {choice === "default" && !quotationContact
+            ? <p className="text-sm text-amber-900">No quotation contact is chosen yet: choose one in step 1, or say who else confirmed the price below.</p>
+            : <DetailList labelWidth="6rem" rows={[
+                { label: "Name", value: choice === "default" ? quotationContact?.name : picked?.name ?? "—" },
+                { label: "Email", value: choice === "default" ? quotationContact?.email : picked?.email },
+                { label: "Source", value: choice === "default" ? `The quotation contact from step 1${customer ? ` at ${customer}` : ""}` : picked?.origin },
+              ]} />}
+        </div>
       {s && (
-        <details className="rounded-md border border-slate-200 p-2 text-sm" data-testid="alt-confirmer" open={choice !== "default" ? true : undefined}>
+        <details className="mb-3 rounded-md border border-slate-300 bg-white p-2 text-sm" data-testid="alt-confirmer" open={choice !== "default" ? true : undefined}>
           <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-slate-700">Price confirmed by someone other than the quotation contact (optional)</summary>
           <p className="mt-2 text-xs text-slate-600">Use this only if a different person at the customer confirmed the price. It records who confirmed; it does not change who the quotation is sent to (the contact from step 1).</p>
           <fieldset className="mt-2 space-y-2" disabled={!canAct || loading}>
             <legend className="sr-only">Who confirmed the price</legend>
-            <label className={`${radio} ${choice === "default" ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500" : "border-slate-300"}`}>
+            <label className={`${radio} ${choice === "default" ? "border-primary bg-primary-subtle ring-2 ring-primary" : "border-slate-300"}`}>
               <input type="radio" className="size-6" name="confirm-contact" checked={choice === "default"} onChange={() => setChoice("default")} />
               <span>The quotation contact (default): {quotationContact ? <b>{quotationContact.name} &lt;{quotationContact.email}&gt;</b> : <i>not chosen in step 1</i>}</span>
             </label>
             {cin7Contacts.map((c) => (
-              <label key={c.i} className={`${radio} ${choice === c.i ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500" : "border-slate-300"}`}>
+              <label key={c.i} className={`${radio} ${choice === c.i ? "border-primary bg-primary-subtle ring-2 ring-primary" : "border-slate-300"}`}>
                 <input type="radio" className="size-6" name="confirm-contact" checked={choice === c.i} onChange={() => setChoice(c.i)} />
                 <span>Another Cin7 contact: <b>{c.name}</b>{c.email ? ` <${c.email}>` : " (no email)"}</span>
               </label>
             ))}
-            <label className={`${radio} ${choice === "alt" ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500" : "border-slate-300"}`}>
+            <label className={`${radio} ${choice === "alt" ? "border-primary bg-primary-subtle ring-2 ring-primary" : "border-slate-300"}`}>
               <input type="radio" className="size-6" name="confirm-contact" checked={choice === "alt"} onChange={() => setChoice("alt")} />
               <span>Someone not listed in Cin7</span>
             </label>
@@ -119,17 +130,6 @@ export function ConfirmationPanel({ quoteId, takeOpening, amountLabel, canAct, r
           </fieldset>
         </details>
       )}
-      <div className="rounded-md border border-slate-300 bg-slate-50 p-4 text-sm" data-testid="submit-group">
-        <div className="mb-3" data-testid="confirmed-by-line">
-          <p className="mb-1 text-sm font-semibold text-slate-900">Price confirmed by</p>
-          {choice === "default" && !quotationContact
-            ? <p className="text-sm text-amber-900">No quotation contact is chosen yet: choose one in step 1, or say who else confirmed the price below.</p>
-            : <DetailList labelWidth="6rem" rows={[
-                { label: "Name", value: choice === "default" ? quotationContact?.name : picked?.name ?? "—" },
-                { label: "Email", value: choice === "default" ? quotationContact?.email : picked?.email },
-                { label: "Source", value: choice === "default" ? `The quotation contact from step 1${customer ? ` at ${customer}` : ""}` : picked?.origin },
-              ]} />}
-        </div>
         {incompleteText && <div className="mb-2" data-testid="confirm-incomplete"><Alert tone="warning"><p className="font-semibold">{incompleteText}</p><p className="mt-1 text-sm">The amount below is a subtotal of the known items only. Make sure the customer understands it is not the price of the whole project.</p></Alert></div>}
         {basisNote && <div className="mb-2" data-testid="confirm-basis"><Alert tone="warning"><p className="text-sm">{basisNote}</p></Alert></div>}
         <p>{basisNote ? "Hand-off figure confirmed - verified basis, not the Budget estimate (ex VAT)" : incompleteText ? "Known items subtotal confirmed - NOT a complete quotation total (ex VAT)" : indicativeLines > 0 ? "Indicative total confirmed (ex VAT)" : "Quote total confirmed (ex VAT)"}: <b>{amountLabel ?? "not available yet"}</b></p>

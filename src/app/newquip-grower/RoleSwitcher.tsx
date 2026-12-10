@@ -25,19 +25,19 @@ export function RoleSwitcher({ held, active }: { held: readonly SwitchRole[]; ac
     });
   };
   return (
-    <div data-testid="role-switcher" className="border-b-2 border-indigo-600 bg-indigo-50 px-4 py-2 dark:bg-indigo-950">
+    <div data-testid="role-switcher" className="border-b-2 border-primary bg-primary-subtle px-4 py-2 dark:bg-indigo-950">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="text-sm font-semibold text-indigo-900 dark:text-indigo-100">Acting as <span data-testid="active-role" className="rounded bg-indigo-600 px-2 py-0.5 text-white">{SWITCH_LABEL[active]}</span></span>
-        <div role="radiogroup" aria-label="Acting role" className="inline-flex overflow-hidden rounded-md border border-indigo-600">
+        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Acting as <span data-testid="active-role" className="rounded bg-primary px-2 py-0.5 text-white">{SWITCH_LABEL[active]}</span></span>
+        <div role="radiogroup" aria-label="Acting role" className="inline-flex overflow-hidden rounded-md border border-primary">
           {held.map((r) => (
             <button key={r} type="button" role="radio" aria-checked={r === active} data-testid={`role-${r}`} disabled={pending}
               onClick={() => choose(r)}
-              className={`min-h-11 px-4 text-sm font-medium ${r === active ? "bg-indigo-600 text-white" : "bg-white text-indigo-800 hover:bg-indigo-100 dark:bg-transparent dark:text-indigo-100"}`}>
+              className={`min-h-11 px-4 text-sm font-medium ${r === active ? "bg-primary text-white" : "bg-white text-indigo-800 hover:bg-indigo-100 dark:bg-transparent dark:text-slate-100"}`}>
               {waiting === r ? `Switching to ${SWITCH_LABEL[r]}…` : SWITCH_LABEL[r]}
             </button>
           ))}
         </div>
-        <span className="text-xs text-indigo-900 dark:text-indigo-100" data-testid="role-hint">{HINT[active]}</span>
+        <span className="text-xs text-slate-900 dark:text-slate-100" data-testid="role-hint">{HINT[active]}</span>
         {error ? <span role="alert" className="text-xs font-medium text-red-700">{error}</span> : null}
       </div>
     </div>

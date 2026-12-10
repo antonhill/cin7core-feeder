@@ -13,7 +13,7 @@ import type { WizardStep } from "@/newquip/quote/wizard-contract";
 const OPTIONAL_NAMES: Record<string, string> = {
   controller: "Thomas-CL1 controller", silo_weighing: "Silo weighing", control_panel: "Control panel", emergency_windows: "Emergency windows", pad_cooling: "Pad cooling", cone_fans: "Cone fans", manure_plug: "Manure plugs",
 };
-const CHIP: Record<string, string> = { complete: "border-emerald-600 bg-emerald-50 text-emerald-900", attention: "border-amber-500 bg-amber-50 text-amber-900", incomplete: "border-slate-300 bg-white text-slate-700", review: "border-indigo-400 bg-indigo-50 text-indigo-900", unavailable: "border-slate-300 bg-slate-50 text-slate-700" };
+const CHIP: Record<string, string> = { complete: "border-slate-400 bg-white text-slate-900", attention: "border-amber-500 bg-amber-50 text-amber-900", incomplete: "border-slate-300 bg-white text-slate-700", review: "border-primary bg-primary-subtle text-slate-900", unavailable: "border-slate-300 bg-slate-50 text-slate-700" };
 
 export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived, steps, customer, quantities, canEdit, onGoStep }: {
   draft: QuoteDraft; floorAreaM2: number | null; totalLabel: string; derived: Stage1Derived; steps: readonly WizardStep[]; customer: Stage1CustomerFacts;

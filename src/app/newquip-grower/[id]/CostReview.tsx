@@ -47,7 +47,7 @@ export function CostReview({ bundle, budget }: { bundle: WorkspaceBundle; budget
               <details open={g.needsAttention} className="px-4 pb-2 sm:px-5" data-testid={`cost-group-details-${gi}`}>
                 <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-primary">View cost details <span className="ml-1 font-normal text-slate-700">· {g.rows.length} {g.rows.length === 1 ? "record" : "records"}</span></summary>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[60rem] text-sm">
+                  <table className="w-full min-w-[72rem] text-sm">
                     <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="sticky left-0 bg-slate-100 px-2 py-2 font-semibold">Product</th><th scope="col" className="px-2 py-2 font-semibold">Cost source</th>{cols.map(([h, , right]) => <th key={h} scope="col" className={`px-2 py-2 font-semibold ${h === "Landed unit cost" || h === "Cost date" ? "border-l border-slate-200" : ""} ${right ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
                     <tbody>
                       {g.rows.map((r) => (
@@ -57,7 +57,7 @@ export function CostReview({ bundle, budget }: { bundle: WorkspaceBundle; budget
                             {r.sourceHead}
                             {(r.sourceNote || (!sharedFreight && r.freightSource)) && <details className="text-xs font-normal text-slate-700"><summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-primary">Cost note</summary>{r.sourceNote}{!sharedFreight && r.freightSource ? ` Freight: ${r.freightSource}` : ""}</details>}
                           </td>
-                          {cols.map(([h, get, right]) => { const c = get(r); return <td key={h} className={`px-2 py-2 ${h === "Landed unit cost" || h === "Cost date" ? "border-l border-slate-200" : ""} ${right ? "whitespace-nowrap text-right tabular-nums" : ""} ${cls(c)}`}>{c.text}{h === "Verification" && r.statusDetail && <span className="mt-0.5 block text-xs font-normal text-slate-700" data-testid={`status-detail-${r.sku}`}>{r.statusDetail}</span>}</td>; })}
+                          {cols.map(([h, get, right]) => { const c = get(r); return <td key={h} className={`px-2 py-2 ${h === "Landed unit cost" || h === "Cost date" ? "border-l border-slate-200" : ""} ${right ? "whitespace-nowrap text-right tabular-nums" : "min-w-[9rem]"} ${cls(c)}`}>{c.text}{h === "Verification" && r.statusDetail && <span className="mt-0.5 block text-xs font-normal text-slate-700" data-testid={`status-detail-${r.sku}`}>{r.statusDetail}</span>}</td>; })}
                         </tr>
                       ))}
                     </tbody>

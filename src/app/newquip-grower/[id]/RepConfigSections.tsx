@@ -194,7 +194,7 @@ export function CollapsibleSection({ title, chip, attention, testId, children }:
     <details className="min-w-0 max-w-full" open={open} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o !== open) setUser(o); }} data-testid={testId}>
       <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-sm font-semibold uppercase tracking-wide text-slate-800">{title}</span>
-        <span className={`inline-flex min-w-0 max-w-full items-start gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold ${attention ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-800"}`} data-tone={attention ? "warning" : "success"}><span aria-hidden>{attention ? "!" : "✓"}</span><span className="min-w-0">{chip}</span></span>
+        <span className={`inline-flex min-w-0 max-w-full items-start gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold ${attention ? "bg-amber-50 text-amber-900" : "text-slate-800"}`} data-tone={attention ? "warning" : "success"}><span aria-hidden>{attention ? "!" : "✓"}</span><span className="min-w-0">{chip}</span></span>
       </summary>
       {children}
     </details>
