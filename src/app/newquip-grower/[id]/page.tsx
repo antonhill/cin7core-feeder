@@ -76,7 +76,8 @@ import { ManualEvidencePanel } from "./ManualEvidencePanel";
 import { EstimatorReturnNotice, RepChangesPanel, returnNoticeText } from "./ReturnNotice";
 import { ConfirmationPanel } from "./ConfirmationPanel";
 import { UnpricedHandoffPanel } from "./UnpricedHandoffPanel";
-import { DeliveryPanel, gateOf, type DeliveryGate } from "./DeliveryPanel";
+import { DeliveryPanel } from "./DeliveryPanel";
+import { gateOf, type DeliveryGate } from "./delivery-gate";
 import { ApprovalChecklist, AcceptanceStatusBanner, HandoverChecklist } from "./Stage36Guidance";
 import { costingAcceptedIncompleteText, deriveApprovalChecklist } from "@/newquip/quote/stage3-approval";
 import { deriveStage4Steps, STAGE4_STEP_IDS, type Stage4StepId } from "@/newquip/quote/stage4-steps";
@@ -196,7 +197,7 @@ export default function QuoteEditorPage() {
     if (gateSig.current !== null && gateSig.current !== sig) { setPicked(null); setLanding(null); }
     gateSig.current = sig;
   }, []);
-  const applyGate = useCallback((g: DeliveryGate) => { noteGateSig(`${g.status}|${g.hasDocument}|${g.linkState}|${g.emailSent}`); setGate(g); }, [noteGateSig]);
+  const applyGate = useCallback((g: DeliveryGate) => { noteGateSig(`${g.status}|${g.hasDocument}|${g.linkState}`); setGate(g); }, [noteGateSig]);
   // Stage 1 steps: navigation and guidance only (completion is derived from data, never from a visit). The customer facts are lifted from the CustomerPanel that already loads them.
   // The wizard (wizard-contract.ts) decides which Stage 1 step is open. `reqStep` is what the viewer asked for (the address bar's ?step= at load, then their own navigation); the ENTRY step is resolved ONCE,
   // after the customer facts have settled, and latched (`entry`) so nothing moves the viewer afterwards. A requested step that is not permitted (locked) is clamped.

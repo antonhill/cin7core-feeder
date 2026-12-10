@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { Status } from "@/components/ui/Status";
 import { completeBudgetPricingAction, getBudgetStatusAction, sendBudgetQuotationAction, type BudgetStatus } from "../budget-actions";
+import { sharedMountRead } from "@/lib/shared-mount-read";
 import { BUDGET_DISCLAIMER } from "@/lib/newquip-quotes/budget-document";
 
 export function BudgetQuotationPanel({ quoteId, canAct, dirty, refreshKey, embedded = false, onPriced }: { quoteId: string; canAct: boolean; dirty: boolean; refreshKey: string; /** Called after the Rep's supplier prices were completed, so the page re-reads the (now fuller) Budget. */ onPriced?: () => void; /** Inside the consolidated final step: the pricing summary above already states the incomplete / provisional position, so it is not repeated here. */ embedded?: boolean }) {
@@ -19,8 +20,8 @@ export function BudgetQuotationPanel({ quoteId, canAct, dirty, refreshKey, embed
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState(() => `budget-${Math.random().toString(36).slice(2)}-${Date.now()}`);
 
-  const load = useCallback(() => { void getBudgetStatusAction(quoteId).then((r) => { if (r.ok && r.data) { setSt(r.data); setErr(null); } else setErr(r.error ?? "The budget quotation is unavailable."); }); }, [quoteId]);
-  useEffect(() => { load(); }, [load, refreshKey]);
+  const load = useCallback((shared = false) => { void (shared ? sharedMountRead(`budget:${quoteId}`, () => getBudgetStatusAction(quoteId)) : getBudgetStatusAction(quoteId)).then((r) => { if (r.ok && r.data) { setSt(r.data); setErr(null); } else setErr(r.error ?? "The budget quotation is unavailable."); }); }, [quoteId]);
+  useEffect(() => { load(true); }, [load, refreshKey]);
 
   // A Rep's Budget must be COMPLETE without an Estimator: when the saved draft still has unpriced lines, the supplier prices still to be read from Cin7 are read now (one paced batch at a time) until nothing is left to read.
   // The Preview waits for it, so the Rep never opens a Budget that says "not yet priced" for a price that is obtainable.

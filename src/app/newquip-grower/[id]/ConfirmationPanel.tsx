@@ -7,6 +7,7 @@ import { Status } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
 import { formatSast } from "@/lib/approvals/time";
 import { getQuoteCustomerAction, type QuoteCustomerView } from "../customer-actions";
+import { sharedMountRead } from "@/lib/shared-mount-read";
 import { fieldValue } from "@/lib/newquip-quotes/customer-snapshot";
 import type { ConfirmationInput } from "@/lib/newquip-quotes/confirmation-contact";
 
@@ -33,7 +34,7 @@ export function ConfirmationPanel({ quoteId, amountLabel, canAct, ready, loading
 
   useEffect(() => {
     let live = true;
-    void getQuoteCustomerAction(quoteId).then((r) => { if (!live) return; if (r.ok && r.data) { setV(r.data); setErr(null); } else setErr(r.error ?? "Could not load the customer contacts."); });
+    void sharedMountRead(`customer:${quoteId}`, () => getQuoteCustomerAction(quoteId)).then((r) => { if (!live) return; if (r.ok && r.data) { setV(r.data); setErr(null); } else setErr(r.error ?? "Could not load the customer contacts."); });
     return () => { live = false; };
   }, [quoteId, refreshKey]);
 

@@ -14,6 +14,7 @@ import { extendQuoteValidityAction } from "../governance-actions";
 import { getQuoteDocumentsAction, issueQuoteDocumentAction, sendTestPdfToRepAction, sendTestQuotationToCustomerAction, type QuoteDocumentsView } from "../document-actions";
 import { seedFresh, type BundleSeed } from "./bundle-seed";
 import { getQuoteDeliveryAction, retryQuoteSendAction, sendQuoteToCustomerAction, type DeliveryView } from "../delivery-actions";
+import { gateOf, type DeliveryGate } from "./delivery-gate";
 import { resolveScheduleChoice, type ScheduleChoice } from "@/newquip/quote/billing-schedule";
 import { DisabledReason } from "@/components/ApprovalDisabledReason";
 import { ScheduleChooser } from "./ScheduleChooser";
@@ -34,13 +35,7 @@ function Sec({ steps, id, number, title, children }: { steps?: DeliverySteps; id
   return <StepPanel railId="s4" stepId={id} number={number} title={title} current={steps.current === id} showAll={steps.showAll} headingClassName="mt-5">{children}</StepPanel>;
 }
 
-export interface DeliveryGate { requires: boolean; accepted: boolean; status: string | null; hasDocument: boolean; evidenceNeeded?: boolean; linkState?: "NONE" | "ACTIVE" | "EXPIRED" | "REVOKED";
-  /** An email of the LATEST issued document was actually accepted for sending. A customer response recorded by staff is NOT a send. Absent until the delivery status has been read. */
-  emailSent?: boolean }
-/** The one place the page's delivery gate is built from the delivery read. `emailSent` comes only from a recorded send of the latest document, never from a recorded response. */
-export function gateOf(d: DeliveryView): DeliveryGate {
-  return { requires: d.requiresAcceptance, accepted: d.accepted, status: d.status, hasDocument: d.latestDocumentId != null, linkState: d.links.state, evidenceNeeded: d.evidenceNeeded, emailSent: d.sends.some((s) => s.documentId === d.latestDocumentId && s.status === "ACCEPTED") };
-}
+export type { DeliveryGate } from "./delivery-gate";
 
 /** `section`: Stage 4 (Customer Quotation) shows the PDF and the send; Stage 5 (Customer Acceptance) shows the customer's response. The same data and server actions serve both. */
 export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, seed, onSeedUsed }: { /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section: "quotation"; steps?: DeliverySteps }) {

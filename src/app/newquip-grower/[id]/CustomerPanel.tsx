@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { formatSast } from "@/lib/approvals/time";
 import type { ContactChoice } from "@/lib/newquip-quotes/customer-snapshot";
 import { chooseQuoteContactAction, clearQuoteCustomerAction, getQuoteCustomerAction, refreshApprovedBillingAddressAction, refreshQuoteCustomerAction, searchQuoteCustomersForQuoteAction, selectQuoteCustomerAction, type QuoteCustomerView, type RefreshPreview } from "../customer-actions";
+import { sharedMountRead } from "@/lib/shared-mount-read";
 import type { CustomerHit } from "@/lib/newquip-customers/cin7-customer-read";
 import { fieldValue, isValidEmail, type Field } from "@/lib/newquip-quotes/customer-snapshot";
 import type { Stage1CustomerFacts } from "@/newquip/quote/stage1-steps";
@@ -60,7 +61,7 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
   useEffect(() => {
     let live = true;
     const failed = (message: string) => { setErr(message); factsRef.current?.({ loaded: true, available: true, hasSnapshot: false, hasContact: false, contactName: null, loadError: true }); };
-    void getQuoteCustomerAction(quoteId).then((r) => { if (!live) return; if (r.ok && r.data) setV(r.data); else failed(r.error ?? "Could not load the customer details."); }).catch(() => { if (live) failed("Could not load the customer details."); });
+    void sharedMountRead(`customer:${quoteId}`, () => getQuoteCustomerAction(quoteId)).then((r) => { if (!live) return; if (r.ok && r.data) setV(r.data); else failed(r.error ?? "Could not load the customer details."); }).catch(() => { if (live) failed("Could not load the customer details."); });
     return () => { live = false; };
   }, [quoteId]);
 
