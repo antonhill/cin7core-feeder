@@ -76,7 +76,7 @@ import { ManualEvidencePanel } from "./ManualEvidencePanel";
 import { EstimatorReturnNotice, RepChangesPanel, returnNoticeText } from "./ReturnNotice";
 import { ConfirmationPanel } from "./ConfirmationPanel";
 import { UnpricedHandoffPanel } from "./UnpricedHandoffPanel";
-import { DeliveryPanel, type DeliveryGate } from "./DeliveryPanel";
+import { DeliveryPanel, gateOf, type DeliveryGate } from "./DeliveryPanel";
 import { ApprovalChecklist, AcceptanceStatusBanner, HandoverChecklist } from "./Stage36Guidance";
 import { costingAcceptedIncompleteText, deriveApprovalChecklist } from "@/newquip/quote/stage3-approval";
 import { deriveStage4Steps, STAGE4_STEP_IDS, type Stage4StepId } from "@/newquip/quote/stage4-steps";
@@ -196,7 +196,7 @@ export default function QuoteEditorPage() {
     if (gateSig.current !== null && gateSig.current !== sig) { setPicked(null); setLanding(null); }
     gateSig.current = sig;
   }, []);
-  const applyGate = useCallback((g: DeliveryGate) => { noteGateSig(`${g.status}|${g.hasDocument}|${g.linkState}`); setGate(g); }, [noteGateSig]);
+  const applyGate = useCallback((g: DeliveryGate) => { noteGateSig(`${g.status}|${g.hasDocument}|${g.linkState}|${g.emailSent}`); setGate(g); }, [noteGateSig]);
   // Stage 1 steps: navigation and guidance only (completion is derived from data, never from a visit). The customer facts are lifted from the CustomerPanel that already loads them.
   // The wizard (wizard-contract.ts) decides which Stage 1 step is open. `reqStep` is what the viewer asked for (the address bar's ?step= at load, then their own navigation); the ENTRY step is resolved ONCE,
   // after the customer facts have settled, and latched (`entry`) so nothing moves the viewer afterwards. A requested step that is not permitted (locked) is clamped.
@@ -334,7 +334,7 @@ export default function QuoteEditorPage() {
       if (!live) return;
       if (!r.ok) { setGateError(r.error ?? "The quotation's delivery status could not be loaded."); return; }
       setGateError(null);
-      if (r.data?.available) applyGate({ requires: r.data.requiresAcceptance, accepted: r.data.accepted, status: r.data.status, hasDocument: r.data.latestDocumentId != null, linkState: r.data.links.state, evidenceNeeded: r.data.evidenceNeeded });
+      if (r.data?.available) applyGate(gateOf(r.data));
       else noteGateSig("unavailable");
       setGateReady(true); // read (an unavailable feature before migration 0115 is a legitimate, settled answer)
     };
@@ -762,7 +762,7 @@ export default function QuoteEditorPage() {
   const wizard3 = deriveStage3Wizard({ state: q.state as "REP_DRAFT" | "ESTIMATOR_REVIEW" | "MANAGER_APPROVED_FINAL", revision: q.revision, roles: { rep: roles.has("rep"), estimator: isEstimator, manager: roles.has("manager") }, signoff: s2Base.signoff, dirty, ...(final && (q.project_id || gateReady) ? { after: { evidenceNeeded: gate.evidenceNeeded, hasDocument: gate.hasDocument, commercial: gate.status, projectLinked: !!q.project_id, requiresAcceptance: q.requires_customer_acceptance === true } } : {}) });
 
   // Stage 4 steps: guidance only. Statuses come from the issued-document and sent records the page already reads (never from a visit); the Issue and Send actions keep their own gates.
-  const stage4 = deriveStage4Steps({ hasDocument: gate.hasDocument, commercial: gate.status });
+  const stage4 = deriveStage4Steps({ hasDocument: gate.hasDocument, commercial: gate.status, emailSent: gate.emailSent });
   const step4Id: Stage4StepId = STAGE4_STEP_IDS[step4No - 1] ?? "issue";
   const goStep4No = (n: number) => {
     const next = Math.min(Math.max(n, 1), STAGE4_STEP_IDS.length);

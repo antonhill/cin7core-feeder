@@ -15,7 +15,7 @@ import { formatSast } from "@/lib/approvals/time";
 import { seedFresh, type BundleSeed } from "./bundle-seed";
 import { getQuoteDeliveryAction, recordCustomerResponseAction, reviewCustomerResponseAction, revokeResponseLinksAction, type DeliveryView, type ResponseRow } from "../delivery-actions";
 import { EVIDENCE_ACCEPT, EVIDENCE_MAX_BYTES, EVIDENCE_MAX_FILES, EVIDENCE_MAX_TOTAL } from "@/lib/newquip-quotes/response-evidence-limits";
-import type { DeliveryGate } from "./DeliveryPanel";
+import { gateOf, type DeliveryGate } from "./DeliveryPanel";
 import { postFormToOwnRoute } from "@/lib/browser/same-origin-upload";
 
 // Stage 5 - Customer Acceptance. Records the customer's response to the ISSUED quotation (who responded, evidence files, the date), shows responses that arrived through the customer's
@@ -57,7 +57,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
 
   const reload = useCallback(async () => {
     const b = await getQuoteDeliveryAction(quoteId);
-    if (b.ok && b.data) { setD(b.data); onGate({ requires: b.data.requiresAcceptance, accepted: b.data.accepted, status: b.data.status, hasDocument: b.data.latestDocumentId != null, linkState: b.data.links.state, evidenceNeeded: b.data.evidenceNeeded }); } else setErr(b.error ?? "Could not load the customer responses.");
+    if (b.ok && b.data) { setD(b.data); onGate(gateOf(b.data)); } else setErr(b.error ?? "Could not load the customer responses.");
   }, [quoteId, onGate]);
   useEffect(() => {
     let live = true;

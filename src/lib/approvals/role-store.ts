@@ -6,6 +6,7 @@ import { DEFAULT_POLICIES, effectiveRoles, isFunctionalRole, validatePolicy, typ
 import type { ApprovalDocType } from "./types";
 import { activeSeesCosts, narrowToActive } from "./active-role";
 import { resolveSwitchState } from "./role-switch-store";
+import { roleRows, type RequestMemo } from "./request-memo";
 import { isNewquipPocOrg } from "@/newquip/access";
 
 type Db = ReturnType<typeof createServiceRoleClient>;
@@ -24,8 +25,8 @@ export async function rolesAvailable(db: Db): Promise<boolean> {
   fail(`roles: ${r.error.message}`);
 }
 
-export async function listAssignments(db: Db, orgId: string): Promise<RoleAssignment[] | null> {
-  const r = await db.from("org_functional_roles").select("*").eq("org_id", orgId);
+export async function listAssignments(db: Db, orgId: string, memo?: RequestMemo): Promise<RoleAssignment[] | null> {
+  const r = await roleRows(db, orgId, memo);
   if (r.error) { if (missing(r.error.message)) return null; fail(r.error.message); }
   return ((r.data ?? []) as RoleAssignment[]).filter((a) => isFunctionalRole(a.role));
 }
@@ -40,12 +41,12 @@ export async function strictRoles(db: Db, orgId: string): Promise<boolean> {
 }
 
 /** The roles this person effectively holds in the organisation (server-side; never trusted from the client). A role-switch user holds only their ACTIVE process role. */
-export async function resolveRoles(db: Db, orgId: string, userId: string, adminTier: boolean): Promise<ReadonlySet<FunctionalRole>> {
-  const all = await listAssignments(db, orgId);
+export async function resolveRoles(db: Db, orgId: string, userId: string, adminTier: boolean, memo?: RequestMemo): Promise<ReadonlySet<FunctionalRole>> {
+  const all = await listAssignments(db, orgId, memo);
   // roles table unavailable: every other organisation keeps the Phase H tier behaviour; the NewQuip organisation gets NO process roles (fail closed).
   const roles = all === null ? effectiveRoles([], adminTier, isNewquipPocOrg(orgId)) : effectiveRoles(all.filter((a) => a.user_id === userId).map((a) => a.role), adminTier, await strictRoles(db, orgId));
   if (all === null) return roles;
-  const sw = await resolveSwitchState(db, orgId, userId);
+  const sw = await resolveSwitchState(db, orgId, userId, memo);
   return sw ? narrowToActive(roles, sw.active) : roles;
 }
 
@@ -54,10 +55,10 @@ export async function resolveRoles(db: Db, orgId: string, userId: string, adminT
  * Manager role. The tier fallback never grants it (otherwise every member would see cost), and Procurement / Rep / Project Manager / Administrator alone do not.
  * A role-switch user sees costs only while acting as Estimator or Manager: in Rep mode neither their admin tier nor their other roles reveal anything.
  */
-export async function canSeeCosts(db: Db, orgId: string, userId: string, adminTier: boolean, opts?: { adminTierOverridesAssignments?: boolean }): Promise<boolean> {
-  const sw = await resolveSwitchState(db, orgId, userId);
+export async function canSeeCosts(db: Db, orgId: string, userId: string, adminTier: boolean, opts?: { adminTierOverridesAssignments?: boolean; memo?: RequestMemo }): Promise<boolean> {
+  const sw = await resolveSwitchState(db, orgId, userId, opts?.memo);
   if (sw) return activeSeesCosts(sw.active);
-  const all = await listAssignments(db, orgId);
+  const all = await listAssignments(db, orgId, opts?.memo);
   const mine = (all ?? []).filter((a) => a.user_id === userId);
   // Explicit assignments are authoritative in the NewQuip organisation: an owner/admin whose assignments do not include Estimator or Manager (Administrator only,
   // Rep, or no assignment at all) does NOT see cost just because of their tier. Only a caller that has itself verified admin and asks for the override (the

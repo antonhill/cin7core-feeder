@@ -12,20 +12,18 @@ import { assertNoDemoImpersonation } from "@/lib/demo-mode/context";
  * query — requireCurrentOrg() is a dependency of every mutating action in
  * the app, and this feature's one extra read isn't worth that blast radius.
  */
-export async function requireOrgAdmin(action = "manage team members"): Promise<CurrentOrg> {
+export async function requireOrgAdmin(action = "manage team members", opts: { /** The identity the caller has JUST resolved in this same request (never a value from the browser). */ current?: CurrentOrg } = {}): Promise<CurrentOrg> {
   await assertNoDemoImpersonation(`This administrative action (${action})`); // Demo Mode: the scoped NewQuip actions use the effective user's own tier instead
-  const current = await requireCurrentOrg();
+  const current = opts.current ?? (await requireCurrentOrg());
 
   const db = createServiceRoleClient();
-  const { data: superAdminRow } = await db.from("super_admins").select("user_id").eq("user_id", current.userId).maybeSingle();
+  // Independent reads, run together; a super-admin still passes first, everyone else is judged on the membership row exactly as before.
+  const [{ data: superAdminRow }, { data: membership }] = await Promise.all([
+    db.from("super_admins").select("user_id").eq("user_id", current.userId).maybeSingle(),
+    db.from("org_members").select("role").eq("org_id", current.orgId).eq("user_id", current.userId).maybeSingle(),
+  ]);
   if (superAdminRow) return current;
 
-  const { data: membership } = await db
-    .from("org_members")
-    .select("role")
-    .eq("org_id", current.orgId)
-    .eq("user_id", current.userId)
-    .maybeSingle();
   if (!membership || (membership.role !== "owner" && membership.role !== "admin")) {
     throw new Error(`Only an org owner or admin can ${action}.`);
   }

@@ -153,7 +153,7 @@ describe("JourneyMap - presentation and accessibility", () => {
     expect(onOpen).toHaveBeenCalledWith("claims");
   });
 
-  it("each lane has a disclosure button: aria-expanded false by default, toggles, controls its body, hidden on mobile via class only", () => {
+  it("each lane has a disclosure button: aria-expanded false by default, toggles, controls its body, hidden at every width until opened (the one-line summary stays visible)", () => {
     renderJourney();
     for (const id of ["commercial", "physical", "variations"]) {
       const lane = screen.getByTestId(`journey-lane-${id}`);
@@ -161,7 +161,7 @@ describe("JourneyMap - presentation and accessibility", () => {
       expect(btn.getAttribute("aria-expanded")).toBe("false");
       const body = screen.getByTestId(`journey-body-${id}`);
       expect(btn.getAttribute("aria-controls")).toBe(body.id);
-      expect(body.className).toContain("max-[700px]:hidden");
+      expect(body.className).toContain("hidden");
       fireEvent.click(btn);
       expect(btn.getAttribute("aria-expanded")).toBe("true");
       expect(btn.textContent).toMatch(new RegExp(`^${id} stations`, "i")); // the label never changes with state; aria-expanded carries it

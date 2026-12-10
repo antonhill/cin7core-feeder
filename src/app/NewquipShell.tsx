@@ -42,6 +42,7 @@ export function NewquipShell({
           {showToolboxLink && (
             <>
               <Link
+                prefetch={false}
                 href="/"
                 title="Back to Toolbox"
                 className="-ml-2 inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900"
@@ -54,7 +55,7 @@ export function NewquipShell({
               <span aria-hidden className="h-5 w-px bg-slate-200" />
             </>
           )}
-          <Link href={links[0]?.href ?? "/newquip-grower"} aria-label="NewQuip home" className="inline-flex shrink-0 items-center">
+          <Link prefetch={false} href={links[0]?.href ?? "/newquip-grower"} aria-label="NewQuip home" className="inline-flex shrink-0 items-center">
             {/* eslint-disable-next-line @next/next/no-img-element -- the supplied logo file, shown as-is (365x78) with its proportions preserved */}
             <img src="/marketing/newquip/newquip-logo.png" alt="NewQuip" width={365} height={78} className="h-7 w-auto" data-testid="newquip-logo" />
           </Link>
@@ -63,6 +64,7 @@ export function NewquipShell({
               const active = isWorkspaceLinkActive(pathname, l);
               return (
                 <Link
+                prefetch={false}
                   key={l.href}
                   href={l.href}
                   aria-current={active ? "page" : undefined}
@@ -77,6 +79,7 @@ export function NewquipShell({
           </nav>
           <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
             <Link
+                prefetch={false}
               href="/newquip-grower/guide"
               aria-current={pathname === "/newquip-grower/guide" || pathname.startsWith("/newquip-grower/guide/") ? "page" : undefined}
               className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-2 text-sm ${(pathname === "/newquip-grower/guide" || pathname.startsWith("/newquip-grower/guide/")) ? "bg-primary-subtle font-semibold text-indigo-900" : "font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900"}`}

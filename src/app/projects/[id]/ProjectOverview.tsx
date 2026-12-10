@@ -99,7 +99,7 @@ const bpsOf = (part: number, whole: number): number => (whole > 0 ? Math.round((
 
 function Section({ id, title, subtitle, children }: { id: string; title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={id} className="space-y-3">
+    <section aria-labelledby={id} className="space-y-2">
       <div>
         <h2 id={id} className="text-sm font-semibold text-slate-800">{title}</h2>
         {subtitle && <p className="text-xs text-slate-600">{subtitle}</p>}
@@ -180,7 +180,7 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
     : <Link className="text-xs font-medium text-indigo-700 underline-offset-2 hover:underline" href={e.link.href}>{e.linkLabel}</Link>;
 
   return (
-    <div className="space-y-8" data-testid="overview">
+    <div className="space-y-5" data-testid="overview">
       <Section id="ov-attention" title="Needs attention">
         {o.exceptions.length === 0 ? (
           <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" data-testid="no-exceptions">Nothing needs attention right now.</p>
@@ -240,9 +240,9 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" variant="secondary" loading={physBusy} onClick={readFulfilment}>{o.physical.state === "loaded" ? "Refresh from Cin7" : "Read fulfilment from Cin7"}</Button>
           {o.physical.state === "loaded" && <span className="text-xs text-slate-600" data-testid="physical-asof">{o.physical.asOf ? `As of ${stamp(o.physical.asOf)}` : "As of: Not read"}</span>}
+          {o.physical.state === "not_loaded" && <span className="text-sm text-slate-600" data-testid="physical-not-loaded">Not read yet: quantities are unknown, not zero.</span>}
         </div>
         {o.physical.state === "error" && <Alert tone="warning">{o.physical.error}</Alert>}
-        {o.physical.state === "not_loaded" && <p className="text-sm text-slate-600" data-testid="physical-not-loaded">Not read yet: quantities are unknown, not zero.</p>}
         {o.physical.totals && (
           <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4" data-testid="physical-totals">
             {[["Units ordered", qty(o.physical.totals.orderedUnits)], ["Units shipped", qty(o.physical.totals.shippedUnits)], ["Units still to ship", qty(o.physical.totals.remainingUnits)], ["Products short of stock", String(o.physical.totals.shortSkuCount)]].map(([k, v]) => (
@@ -298,8 +298,7 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
           </Panel>
         ))}
         <p className="text-sm font-medium text-slate-800" data-testid="invoiced-total">Invoiced in Cin7 across all Sales: {formatCents(o.reconciliation.invoicedExVatCents)} ex VAT</p>
-        <p className="text-xs text-slate-600">{o.reconciliation.cin7Note}</p>
-        <p className="text-xs font-medium text-amber-900">{o.reconciliation.xeroNote}</p>
+        <p className="text-xs text-slate-600">{o.reconciliation.cin7Note} <span className="font-medium text-amber-900">{o.reconciliation.xeroNote}</span></p>
       </Section>
     </div>
   );

@@ -30,6 +30,7 @@ import { hasAny, PROJECT_CREATE_ROLES, type OrgTier, type QuoteRole } from "@/ne
 import { toQuoteRoles } from "@/lib/approvals/roles";
 import { canSeeCosts, resolveRoles } from "@/lib/approvals/role-store";
 import { narrowTier, resolveSwitchState } from "@/lib/approvals/role-switch-store";
+import { RequestMemo } from "@/lib/approvals/request-memo";
 import type { SwitchRole } from "@/lib/approvals/active-role";
 import { demoAuditDetail, resolveActing, type DemoInfo } from "@/lib/demo-mode/context";
 import { evaluationContext } from "@/lib/newquip-quotes/context";
@@ -81,27 +82,30 @@ interface Actor {
 }
 
 async function authorise(): Promise<Actor> {
-  const { orgId } = await requireNewquipPocOrg();
-  // allowDemo: this is one of the scoped quotation / approval actions that resolve the effective identity themselves.
-  const access = await requireModuleAccess(QUOTES_MODULE.href, { allowDemo: true });
+  const current = await requireNewquipPocOrg();
+  const { orgId } = current;
+  const memo = new RequestMemo(); // this authorisation only: the role rows are read once instead of 3-4 times
+  // allowDemo: this is one of the scoped quotation / approval actions that resolve the effective identity themselves. The identity just resolved above is reused, not resolved again.
+  const access = await requireModuleAccess(QUOTES_MODULE.href, { allowDemo: true, current });
   const acting = await resolveActing(access, QUOTES_MODULE.href);
   let tier: OrgTier = "member";
   if (acting.demo) {
     tier = acting.tier === "admin" ? "admin" : "member"; // the effective user's OWN tier, never the owner's
   } else {
     try {
-      await requireOrgAdmin("act as a NewQuip manager");
+      await requireOrgAdmin("act as a NewQuip manager", { current: access });
       tier = "admin";
     } catch {
       tier = "member"; // fail closed: anything that is not provably admin is a plain member
     }
   }
   const db = createServiceRoleClient();
-  if (tier === "admin" && !(await narrowTier(db, orgId, acting.userId, true))) tier = "member"; // a role-switch user's admin tier counts only as Manager
-  const switchState = await resolveSwitchState(db, orgId, acting.userId);
+  if (tier === "admin" && !(await narrowTier(db, orgId, acting.userId, true, memo))) tier = "member"; // a role-switch user's admin tier counts only as Manager
+  // The three lookups below share the memoised role rows, so after the first they cost no further database round trip.
+  const switchState = await resolveSwitchState(db, orgId, acting.userId, memo);
   // Functional roles (migration 0112) when assigned; otherwise exactly the tier-based roles of Phase H.
-  const functional = await resolveRoles(db, orgId, acting.userId, tier === "admin");
-  return { orgId, userId: acting.userId, email: acting.email, tier, roles: toQuoteRoles(functional), canSeeCost: await canSeeCosts(db, orgId, acting.userId, tier === "admin"), demo: acting.demo, activeRole: switchState?.active ?? null };
+  const functional = await resolveRoles(db, orgId, acting.userId, tier === "admin", memo);
+  return { orgId, userId: acting.userId, email: acting.email, tier, roles: toQuoteRoles(functional), canSeeCost: await canSeeCosts(db, orgId, acting.userId, tier === "admin", { memo }), demo: acting.demo, activeRole: switchState?.active ?? null };
 }
 
 /** The approval context of the effective user. Under Demo Mode it carries the DEMO actor name and the real owner. */

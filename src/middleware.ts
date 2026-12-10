@@ -181,6 +181,10 @@ export async function middleware(request: NextRequest) {
     // bounded by its own Server Action guard, neither of which consult
     // middleware's resolution. Logged (not silently swallowed) so a
     // persistent failure is observable rather than invisible.
+    // The membership read does not depend on the super-admin answer, so it starts alongside it (one round trip instead of two); it is only USED when no impersonated org applies, exactly as before.
+    // (Promise.resolve starts the lazy query now; the no-op catch only marks a read nobody awaits as handled - an awaited failure still throws exactly as before.)
+    const membershipsRead = Promise.resolve(supabase.from("org_members").select("org_id, allowed_modules, role").eq("user_id", userId));
+    membershipsRead.catch(() => undefined);
     const { data: superAdminRow, error: superAdminError } = await db.from("super_admins").select("user_id").eq("user_id", userId).maybeSingle();
     if (superAdminError) console.error("middleware: super_admins read failed", superAdminError);
     const isSuperAdmin = Boolean(superAdminRow);
@@ -209,7 +213,7 @@ export async function middleware(request: NextRequest) {
       // membership and resolving via the SAME shared, pure function
       // Server Actions use makes middleware structurally incapable of
       // disagreeing with them.
-      const { data: memberships, error: membershipsError } = await supabase.from("org_members").select("org_id, allowed_modules, role").eq("user_id", userId);
+      const { data: memberships, error: membershipsError } = await membershipsRead;
       if (membershipsError) { console.error("middleware: org_members read failed", membershipsError); guardUncertain = true; }
       const membershipRows = memberships ?? [];
       const cookieOrgId = request.cookies.get(ACTIVE_ORG_COOKIE)?.value ?? null;

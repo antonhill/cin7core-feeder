@@ -65,9 +65,16 @@ describe("UX-006c Stage 4 steps (from the issued-document and sent records only)
   const st = (hasDocument: boolean, commercial: string | null) => deriveStage4Steps({ hasDocument, commercial }).map((s) => s.status);
   it("no PDF: issue is not complete and send is unavailable", () => expect(st(false, "APPROVED_INTERNALLY")).toEqual(["incomplete", "unavailable"]));
   it("PDF issued, not sent: issue complete, send open", () => expect(st(true, "APPROVED_INTERNALLY")).toEqual(["complete", "incomplete"]));
-  it("every sent or later status completes send", () => {
-    for (const c of ["SENT_TO_CUSTOMER", "ACCEPTANCE_PENDING_VERIFICATION", "ACCEPTANCE_REJECTED", "CUSTOMER_ACCEPTED", "CUSTOMER_DECLINED", "CHANGES_REQUESTED"]) expect(st(true, c), c).toEqual(["complete", "complete"]);
+  it("a recorded send completes send; a customer response alone does not (staff can record a response without anything being emailed)", () => {
+    const send = (commercial: string, emailSent?: boolean) => deriveStage4Steps({ hasDocument: true, commercial, emailSent }).map((s) => s.status);
+    expect(send("SENT_TO_CUSTOMER")).toEqual(["complete", "complete"]); // before the delivery read: the status itself proves a send
+    for (const c of ["ACCEPTANCE_PENDING_VERIFICATION", "ACCEPTANCE_REJECTED", "CUSTOMER_ACCEPTED", "CUSTOMER_DECLINED", "CHANGES_REQUESTED"]) {
+      expect(send(c), `${c} without a send`).toEqual(["complete", "incomplete"]);
+      expect(send(c, false), `${c} read as not sent`).toEqual(["complete", "incomplete"]);
+      expect(send(c, true), `${c} with a send`).toEqual(["complete", "complete"]);
+    }
   });
+  it("says plainly when a response was recorded without an email", () => expect(deriveStage4Steps({ hasDocument: true, commercial: "CUSTOMER_ACCEPTED", emailSent: false })[1].note).toMatch(/Not emailed/));
   it("unknown (null) commercial status never marks send complete", () => expect(st(true, null)).toEqual(["complete", "incomplete"]));
   it("Next incomplete step skips an unavailable step", () => expect(nextIncompleteStepId(deriveStage4Steps({ hasDocument: false, commercial: null }), "issue")).toBeNull());
   it("states that only a Rep can send, on the step itself", () => expect(deriveStage4Steps({ hasDocument: true, commercial: null })[1].note).toMatch(/Sent by a Rep/));

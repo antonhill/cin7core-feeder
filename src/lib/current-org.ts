@@ -38,13 +38,16 @@ export async function requireCurrentOrg(): Promise<CurrentOrg> {
   if (!user) throw new Error("Not signed in.");
 
   const db = createServiceRoleClient();
-  const { data: superAdminRow } = await db.from("super_admins").select("user_id").eq("user_id", user.id).maybeSingle();
+  // The super-admin check and the membership read depend only on the verified user, so they run together (one round trip instead of two). Both are still read on every call.
+  const [{ data: superAdminRow }, { data: memberships, error }] = await Promise.all([
+    db.from("super_admins").select("user_id").eq("user_id", user.id).maybeSingle(),
+    supabase.from("org_members").select("org_id").eq("user_id", user.id),
+  ]);
   if (superAdminRow) {
     const impersonatedOrgId = await getImpersonatedOrgId();
     if (impersonatedOrgId) return { userId: user.id, orgId: impersonatedOrgId, email: user.email ?? null };
   }
 
-  const { data: memberships, error } = await supabase.from("org_members").select("org_id").eq("user_id", user.id);
   if (error) throw new Error(error.message);
   if (!memberships || memberships.length === 0) {
     throw new Error("Your account isn't linked to an organization yet — ask your admin to invite you.");

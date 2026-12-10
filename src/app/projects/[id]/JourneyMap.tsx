@@ -12,21 +12,21 @@ const TONE: Record<JourneyStatus, BadgeTone> = { not_started: "neutral", in_prog
 const KEY: JourneyStatus[] = ["not_started", "in_progress", "completed", "needs_attention", "blocked"];
 
 function StationRow({ s, onOpenTab }: { s: JourneyStation; onOpenTab: (tab: OverviewTab) => void }) {
+  // Compact: name, status and the link share one line; the detail and any "needs" text follow as one paragraph. Every word the station carried is still shown.
+  const extra = [...(s.lines ?? []), ...s.needs];
   return (
-    <li className="space-y-1.5 py-3" data-testid={`journey-${s.id}`} data-status={s.unknown ? "unknown" : s.status}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <li className="py-1.5" data-testid={`journey-${s.id}`} data-status={s.unknown ? "unknown" : s.status}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="text-sm font-semibold text-slate-900">{s.label}</span>
         <Status tone={s.unknown ? "neutral" : s.soft ? "warning" : TONE[s.status]}>{s.unknown ? s.statusLabel ?? JOURNEY_UNKNOWN_LABEL : s.statusLabel ?? JOURNEY_STATUS_LABEL[s.status]}</Status>
         {s.informational && <span className="text-xs italic text-slate-600">(informational)</span>}
+        {s.link && (
+          <button type="button" aria-label={`${s.link.label}: ${s.label}`} className="ml-auto inline-flex min-h-11 min-w-11 items-center rounded-md px-1 text-xs font-medium text-indigo-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700 min-[701px]:min-h-8" onClick={() => onOpenTab(s.link!.tab)}>
+            {s.link.label}
+          </button>
+        )}
       </div>
-      <p className="text-xs leading-snug text-slate-700">{s.detail}</p>
-      {s.lines?.map((l) => <p key={l} className="text-xs leading-snug text-slate-700">{l}</p>)}
-      {s.needs.map((n) => <p key={n} className="text-xs font-medium leading-snug text-slate-800">{n}</p>)}
-      {s.link && (
-        <button type="button" aria-label={`${s.link.label}: ${s.label}`} className="inline-flex min-h-11 min-w-11 items-center rounded-md px-1 text-xs font-medium text-indigo-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" onClick={() => onOpenTab(s.link!.tab)}>
-          {s.link.label}
-        </button>
-      )}
+      <p className="text-xs leading-snug text-slate-700">{s.detail}{extra.length > 0 && <span className="font-medium text-slate-800"> {extra.join(" ")}</span>}</p>
     </li>
   );
 }
@@ -49,7 +49,7 @@ function summaryText(l: JourneyLane): string {
 function Lane({ lane, open, onToggle, onOpenTab, id }: { lane: JourneyLane; open: boolean; onToggle: () => void; onOpenTab: (tab: OverviewTab) => void; id: string }) {
   const bodyId = `${id}-body`;
   return (
-    <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid={`journey-lane-${lane.id}`}>
+    <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2" data-testid={`journey-lane-${lane.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="min-w-0">
           <h3 id={id} className="text-sm font-semibold text-slate-900">{lane.title}</h3>
@@ -60,7 +60,7 @@ function Lane({ lane, open, onToggle, onOpenTab, id }: { lane: JourneyLane; open
           {lane.title} stations<span aria-hidden className="ml-1.5">{open ? "\u25B4" : "\u25BE"}</span>
         </button>
       </div>
-      <div id={bodyId} className={open ? "" : "max-[700px]:hidden"} data-testid={`journey-body-${lane.id}`}>
+      <div id={bodyId} className={open ? "" : "hidden"} data-testid={`journey-body-${lane.id}`}>
         {lane.stations.length === 0
           ? <p className="py-3 text-xs text-slate-600">No variations have been raised.</p>
           : <ul className="divide-y divide-slate-100" aria-labelledby={id}>{lane.stations.map((s) => <StationRow key={s.id} s={s} onOpenTab={onOpenTab} />)}</ul>}
