@@ -56,7 +56,7 @@ function Lane({ lane, open, onToggle, onOpenTab, id }: { lane: JourneyLane; open
           <p className="text-xs text-slate-700" data-testid={`journey-summary-${lane.id}`}>{summaryText(lane)}</p>
         </div>
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}
-          className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700 min-[701px]:hidden">
+          className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
           {lane.title} stations<span aria-hidden className="ml-1.5">{open ? "\u25B4" : "\u25BE"}</span>
         </button>
       </div>

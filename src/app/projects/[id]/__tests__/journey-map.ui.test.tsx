@@ -161,15 +161,15 @@ describe("JourneyMap - presentation and accessibility", () => {
       expect(btn.getAttribute("aria-expanded")).toBe("false");
       const body = screen.getByTestId(`journey-body-${id}`);
       expect(btn.getAttribute("aria-controls")).toBe(body.id);
-      expect(body.className).toContain("hidden");
+      expect(body.className).toContain("hidden"); expect(btn.className).not.toContain("hidden"); // the control that opens it must be reachable at every width
       fireEvent.click(btn);
       expect(btn.getAttribute("aria-expanded")).toBe("true");
       expect(btn.textContent).toMatch(new RegExp(`^${id} stations`, "i")); // the label never changes with state; aria-expanded carries it
       expect(body.className).not.toContain("max-[700px]:hidden");
       fireEvent.keyDown(btn, { key: "Enter" });
     }
-    // the button is mobile-only so it never appears on a wide screen
-    expect(within(screen.getByTestId("journey-lane-commercial")).getByRole("button", { name: /^Commercial stations/ }).className).toContain("min-[701px]:hidden");
+    // the lanes are collapsed at every width, so the button is shown at every width (never hidden on a wide screen)
+    expect(within(screen.getByTestId("journey-lane-commercial")).getByRole("button", { name: /^Commercial stations/ }).className).not.toContain("hidden");
   });
 
   it("the lane summary line carries the counts (attention, in progress, not read yet) even when collapsed", () => {
