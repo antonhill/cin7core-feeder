@@ -13,8 +13,9 @@ const parse = (t: string): number | null => {
 };
 
 /** Optional inline validation: `error` is shown directly under the field (role "alert" is NOT used: the page decides when to show it); `ariaLabel` names a field whose visible label is empty. */
-export function NumField({ label, value, onChange, unit, hint, placeholder, disabled, error, ariaLabel, onBlur }: {
+export function NumField({ label, value, onChange, unit, hint, placeholder, disabled, error, ariaLabel, onBlur, align = "left" }: {
   label: string; value: number | null | undefined; onChange: (v: number | null) => void; unit?: string; hint?: string; placeholder?: string; disabled?: boolean; error?: string; ariaLabel?: string; onBlur?: () => void;
+  /** "right" for a compact numeric input inside a table, so the digits line up with the totals beside it. */ align?: "left" | "right";
 }) {
   const errId = useId();
   const [text, setText] = useState(value == null ? "" : String(value));
@@ -30,7 +31,7 @@ export function NumField({ label, value, onChange, unit, hint, placeholder, disa
       <input
         value={text} disabled={disabled} placeholder={placeholder} inputMode="decimal" aria-label={ariaLabel} aria-invalid={error ? true : undefined} aria-describedby={error ? errId : undefined} onBlur={onBlur}
         onChange={(e) => { setText(e.target.value); onChange(parse(e.target.value)); }}
-        className={`h-9 min-h-11 rounded-md border bg-white px-3 text-sm tabular-nums text-slate-900 disabled:bg-slate-50 disabled:text-slate-600 ${error ? "border-red-600" : "border-slate-300"}`}
+        className={`h-9 min-h-11 rounded-md border bg-white px-3 text-sm tabular-nums text-slate-900 disabled:bg-slate-50 disabled:text-slate-600 ${align === "right" ? "text-right" : ""} ${error ? "border-red-600" : "border-slate-300"}`}
       />
       {error ? <span id={errId} className="text-xs font-medium text-red-700" data-testid="field-error">{error}</span> : null}
       {hint ? <span className="text-xs text-slate-600">{hint}</span> : null}

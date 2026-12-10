@@ -92,6 +92,14 @@ const shown = (id: string) => !panel(id).hasAttribute("hidden");
 const current = () => document.querySelector('[data-testid="step-rail"] [aria-current="step"]')!.getAttribute("data-step");
 const urlStep = () => new URL(window.location.href).searchParams.get("step");
 
+/** Choose another Cin7 contact: open the list with "Change contact" when a contact is already chosen, then press that row's button. */
+const pickContact = (name: RegExp) => {
+  const open = screen.queryByRole("button", { name: "Change contact", expanded: false });
+  if (open) fireEvent.click(open);
+  const list = screen.getByRole("list", { name: /Contacts held in Cin7/ });
+  fireEvent.click(within(within(list).getByText(name).closest("li")!).getByRole("button", { name: /Use this contact/ }));
+};
+
 describe("initial screen of a fresh Rep draft", () => {
   it("five steps in an ordered list; the entry is step 1; steps 2-5 are LOCKED with a visible reason that names the Rep; their content stays mounted but hidden", async () => {
     await open();
@@ -128,7 +136,7 @@ describe("initial screen of a fresh Rep draft", () => {
     await open({ view: snapshotView(true), step: "2" });
     expect(screen.getAllByRole("group", { name: "Quotation contact", hidden: true }).length).toBe(1);
     expect(screen.queryByRole("link", { name: /Choose the contact in step 1/ })).toBeNull();
-    expect(screen.getByTestId("send-to-line").textContent).toBe("Quotation will be sent to s@x.co");
+    expect(screen.getByTestId("send-to-line").textContent).toBe("Emails@x.co"); // the contact and email are shown once, as labelled rows
     const details = screen.getByTestId("customer-details") as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.textContent).toContain("c-123"); // the Cin7 id and snapshot number are in Details only
@@ -144,7 +152,7 @@ describe("locks unlock only when the earlier steps are complete (and say why)", 
     await open({ view });
     expect(status("site")).toBe("Locked");
     const choose = vi.spyOn(ca, "chooseQuoteContactAction").mockResolvedValue({ ok: true, data: snapshotView(true) } as never);
-    fireEvent.click(screen.getByRole("button", { name: /Sean/ }));
+    pickContact(/Sean/);
     await waitFor(() => expect(choose).toHaveBeenCalled());
     await waitFor(() => expect(status("site")).not.toBe("Locked"), { timeout: 5000 });
     expect(current()).toBe("customer"); // choosing the contact does not move the viewer
@@ -189,7 +197,7 @@ describe("locks unlock only when the earlier steps are complete (and say why)", 
   it("established catalogue products are shown to the Rep as automatic selections, distinct from the Estimator's genuine product choices", async () => {
     await open({ view: snapshotView(true), draftOver: { config: { ...readyDraft.config }, estimator: { ...readyDraft.estimator, confirmedMappings: {}, priceResolutions: {} } }, step: "3" });
     for (const k of ["bulk_tank", "feeder", "concrete_slat", "feed_saver_mat"]) {
-      expect(screen.getByTestId(`catalogue-default-${k}`).textContent).toMatch(/standard product, selected automatically/);
+      expect(screen.getByTestId(`catalogue-default-${k}`).textContent).toMatch(/Standard product, selected automatically/);
       expect(screen.queryByTestId(`owner-row-${k}`)).toBeNull();
     }
     const remaining = screen.getAllByTestId(/^owner-row-/);
@@ -231,7 +239,7 @@ describe("the entry step is resolved ONCE, after the customer facts settle", () 
     await open({ view: snapshotView(false) });
     expect(current()).toBe("customer");
     vi.spyOn(ca, "chooseQuoteContactAction").mockResolvedValue({ ok: true, data: snapshotView(true) } as never);
-    fireEvent.click(screen.getByRole("button", { name: /Thandi/ }));
+    pickContact(/Thandi/);
     await waitFor(() => expect(status("site")).not.toBe("Locked"), { timeout: 5000 });
     expect(current()).toBe("customer");
   }, 30000);
@@ -420,7 +428,7 @@ describe("Submit to Estimator (step 5) and the moved Rep panels", () => {
     await open({ view: snapshotView(true), draftOver: readyDraft, step: "5" });
     const sub = panel("submit") as HTMLElement;
     await waitFor(() => expect(within(sub).getByTestId("confirmed-by-line")).toBeTruthy(), { timeout: 5000 });
-    expect(within(sub).getByTestId("confirmed-by-line").textContent).toContain("Customer price confirmed by Sean <s@x.co>");
+    expect(within(sub).getByTestId("confirmed-by-line").textContent).toMatch(/Price confirmed by.*Name.*Sean.*Email.*s@x\.co/);
     expect((within(sub).getByTestId("alt-confirmer") as HTMLDetailsElement).open).toBe(false);
     expect(within(sub).getByText("Price confirmed by someone other than the quotation contact (optional)")).toBeTruthy();
     expect(within(sub).getByTestId("submit-effects").textContent).toMatch(/Saves any edits and sends to the Estimator/);
@@ -640,7 +648,7 @@ describe("P2 fixes", () => {
   it("(a) the Rep reads 'Quantity needed' on quantities the Rep must enter, never 'Estimator input required'", async () => {
     await open({ view: snapshotView(true), step: "3" });
     const t = (panel("equipment") as HTMLElement).textContent ?? "";
-    expect(t).toContain("QUANTITY NEEDED");
+    expect(t).toContain("Quantity needed");
     expect(t).toContain("Quantity needed:");
     expect(t).not.toMatch(/ESTIMATOR INPUT REQUIRED|Estimator input required/);
   }, 30000);
@@ -1087,14 +1095,14 @@ describe("S1b: changing the contact", () => {
     const view = snapshotView(true, { contactChangeWithdrawsConfirmation: true, confirmationRecorded: true });
     await open({ view, step: "1" });
     const choose = vi.spyOn(ca, "chooseQuoteContactAction").mockResolvedValue({ ok: true, data: { ...snapshotView(true), effect: { confirmationCleared: true, signoffCleared: false, returnedToRep: true } } } as never);
-    fireEvent.click(screen.getByRole("button", { name: /Thandi/ }));
+    pickContact(/Thandi/);
     expect(screen.getByTestId("contact-withdraw-warning").textContent).toBe("Changing the contact withdraws the customer's confirmation (and returns the quotation to you if the Estimator is reviewing it)");
     expect(choose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("contact-withdraw-warning")).toBeNull();
     expect(choose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Thandi/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Change contact" }));
+    pickContact(/Thandi/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Change contact" }).at(-1)!); // the one inside the withdrawal warning
     await waitFor(() => expect(choose).toHaveBeenCalledTimes(1));
     expect(choose.mock.calls[0][2]).toBe(true);
     expect((await screen.findByTestId("confirmation-effect")).textContent).toBe("The customer's price confirmation was withdrawn; the quotation was returned to you as a new revision. Reconfirm the amount with the customer, then submit again.");
@@ -1103,7 +1111,7 @@ describe("S1b: changing the contact", () => {
   it("without a recorded confirmation there is no warning and the action is not asked to withdraw anything", async () => {
     await open({ view: snapshotView(true), step: "1" });
     const choose = vi.spyOn(ca, "chooseQuoteContactAction").mockResolvedValue({ ok: true, data: snapshotView(true) } as never);
-    fireEvent.click(screen.getByRole("button", { name: /Thandi/ }));
+    pickContact(/Thandi/);
     expect(screen.queryByTestId("contact-withdraw-warning")).toBeNull();
     await waitFor(() => expect(choose).toHaveBeenCalled());
     expect(choose.mock.calls[0][2]).toBe(false);

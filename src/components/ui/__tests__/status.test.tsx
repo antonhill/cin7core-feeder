@@ -27,25 +27,28 @@ const lum = (hex: string) => {
 const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 
 describe("Status", () => {
-  it.each(["neutral", "primary", "success", "warning", "danger", "info"] as const)("%s text is at least 4.5:1 on its own tint, and carries a non-colour mark", (tone) => {
+  // Only an actionable state (warning, danger) is tinted; every other tone is plain charcoal text on the white panel. No tone carries a decorative mark: the word names the state.
+  it.each(["warning", "danger"] as const)("%s text is at least 4.5:1 on its own pale tint", (tone) => {
     render(<Status tone={tone}>Label</Status>);
     const el = screen.getByText("Label");
     const bg = /bg-([a-z]+-\d+)/.exec(el.className)![1];
     const fg = /text-([a-z]+-\d+)/.exec(el.className)![1];
     expect(contrast(HEX[fg], HEX[bg])).toBeGreaterThanOrEqual(4.5);
-    expect(el.querySelector("[aria-hidden]")?.textContent).toMatch(/\S/);
   });
-  it("the neutral and the old Badge success tone were measured, so the guard has teeth: emerald-600 on emerald-50 fails 4.5:1", () => {
-    expect(contrast(HEX["emerald-600"], HEX["emerald-50"])).toBeLessThan(4.5);
+  it.each(["neutral", "primary", "success", "info"] as const)("%s is plain text, at least 4.5:1 on white, with no tint", (tone) => {
+    render(<Status tone={tone}>Label</Status>);
+    const el = screen.getByText("Label");
+    expect(el.className).not.toMatch(/\bbg-/);
+    const fg = /text-([a-z]+-\d+)/.exec(el.className)![1];
+    expect(contrast(HEX[fg], "#ffffff")).toBeGreaterThanOrEqual(4.5);
   });
-  it("uses a different mark for each meaning that differs from neutral", () => {
-    const marks = new Set<string>();
-    for (const tone of ["success", "warning", "danger", "info"] as const) {
-      const { container } = render(<Status tone={tone}>x</Status>);
-      marks.add(container.querySelector("[aria-hidden]")!.textContent!);
+  it("no tone puts a decorative dot, tick, exclamation mark or cross in front of the label", () => {
+    for (const tone of ["neutral", "primary", "success", "warning", "danger", "info"] as const) {
+      const { container } = render(<Status tone={tone}>Priced</Status>);
+      expect(container.querySelector("[aria-hidden]")).toBeNull();
+      expect(container.textContent).toBe("Priced");
       cleanup();
     }
-    expect(marks.size).toBe(4);
   });
   it("ScopeTag names BASE and VARIATION the same way everywhere", () => {
     render(<><ScopeTag scope="BASE" /><ScopeTag scope="VARIATION" /></>);

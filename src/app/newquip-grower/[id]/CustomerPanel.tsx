@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Spinner } from "@/app/Spinner";
 import { Status } from "@/components/ui/Status";
+import { DetailList } from "@/components/ui/DetailList";
 import { Button } from "@/components/ui/Button";
 import { formatSast } from "@/lib/approvals/time";
 import type { ContactChoice } from "@/lib/newquip-quotes/customer-snapshot";
@@ -45,6 +46,7 @@ export function CustomerPanel({ quoteId, takeOpening, editable, onPicked, onFact
   const [pending, setPending] = useState<{ kind: "replace"; name: string } | { kind: "clear" } | null>(null);
   const [fix, setFix] = useState<{ index: number; email: string; reason: string } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [choosing, setChoosing] = useState(false); // the list of other contacts is offered only on request, so the chosen contact and email are shown once
   // A contact change that would withdraw the customer's confirmation is stated BEFORE it happens and needs an explicit confirm (passed to the server as confirmWithdrawal).
   const [pendingContact, setPendingContact] = useState<{ choice: ContactChoice; label: string } | null>(null);
   const [effectNote, setEffectNote] = useState<string | null>(null);
@@ -110,20 +112,15 @@ export function CustomerPanel({ quoteId, takeOpening, editable, onPicked, onFact
   if (!v.available) return <Alert tone="info">Cin7 customer lookup is not available yet. The typed customer name is used.</Alert>;
   const s = v.snapshot;
   const a = s?.billingAddress;
+  const addressLines = a ? [[a.line1], [a.line2], [a.city, a.state, a.postcode], [a.country]].map((g) => g.map((f) => fieldValue(f)).filter(Boolean).join(", ")).filter(Boolean) : [];
   const canChange = v.editable && editable;
   const showSearch = canChange && (!s || changing);
   return (
     <div className="mt-4 space-y-3 rounded-md border border-slate-200 p-3" data-testid="customer-panel">
-      <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-slate-800">Cin7 customer</span>{s ? <Status tone="success">Selected</Status> : <Status tone="warning">Not selected</Status>}</div>
+      {!s && <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-slate-800">Cin7 customer</span><Status tone="warning">Not selected</Status></div>}
       {err && <Alert tone="danger">{err}</Alert>}
       {label && <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-slate-600" data-testid="customer-busy"><Spinner />{label}</p>}
       {!canChange && <Alert tone="info">{v.lockedReason ?? "The customer cannot be changed here."}</Alert>}
-      {canChange && s && !changing && !pending && (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => { resetSearch(); setChanging(true); }}>Change customer</Button>
-          <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => setPending({ kind: "clear" })}>Clear selection</Button>
-        </div>
-      )}
       {pending && (
         <Alert tone="warning">
           <p className="font-medium" data-testid="replace-warning-title">{pending.kind === "replace" ? `Replace ${show(s?.name)} with ${pending.name}?` : `Clear the customer (${show(s?.name)}) from this quotation?`}</p>
@@ -161,51 +158,66 @@ export function CustomerPanel({ quoteId, takeOpening, editable, onPicked, onFact
         </ul>
       )}
       {s && (
-        <div className="space-y-1" data-testid="customer-summary">
-          <h3 className="text-lg font-semibold text-slate-900" data-testid="customer-title">{s.tradingName.state === "present" ? s.tradingName.value : show(s.name)}</h3>
-          <p className="text-sm text-slate-700">
-            {s.tradingName.state === "present" && <>Registered name: {show(s.name)} · </>}
-            Currency {show(s.currency)} · Payment terms {show(s.paymentTerm)} · VAT {show(s.vatNumber)}
-          </p>
+        <div data-testid="customer-summary">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h3 className="min-w-0 text-xl font-semibold text-slate-900" data-testid="customer-title">{s.tradingName.state === "present" ? s.tradingName.value : show(s.name)}</h3>
+            {canChange && !changing && !pending && (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => { resetSearch(); setChanging(true); }}>Change customer</Button>
+                <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => setPending({ kind: "clear" })}>Clear selection</Button>
+              </div>
+            )}
+          </div>
+          <DetailList className="mt-3" rows={[
+            s.tradingName.state === "present" ? { label: "Registered name", value: show(s.name) } : { label: "", value: null },
+            { label: "Currency", value: show(s.currency) },
+            { label: "Payment terms", value: show(s.paymentTerm) },
+            { label: "VAT number", value: show(s.vatNumber) },
+            { label: "Billing address", value: a ? (addressLines.length ? addressLines.map((l, i) => <span key={i} className="block">{l}</span>) : "blank in Cin7") : "no billing address in Cin7" },
+          ]} />
         </div>
       )}
       {v.currency?.status === "MISSING" && <Alert tone="warning">{v.currency.message}</Alert>}
       {v.currency?.status === "INCOMPATIBLE" && <Alert tone="danger">{v.currency.message}</Alert>}
       {s && v.issues.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4">{v.issues.map((i) => <li key={i}>{i}</li>)}</ul></Alert>}
       {s && (
-        <div className="space-y-2" data-testid="contact-chooser">
-          <p className="text-sm font-medium text-slate-800" id={`${quoteId}-contact-label`}>Quotation contact</p>
-          {s.chosenContact
-            ? <p className="text-sm text-slate-800" data-testid="selected-contact" aria-live="polite">
-                <Status tone="success">Selected</Status> <b>{s.chosenContact.name}</b>
-                {s.chosenContact.source === "ENTERED" ? " (quotation-only contact)" : s.chosenContact.emailCorrection ? " (email corrected for this quotation; Cin7 unchanged)" : ""}
-                {notice && <span className="ml-2 text-emerald-700">{notice}</span>}
-              </p>
-            : <p className="text-sm text-amber-900" data-testid="selected-contact" aria-live="polite">No contact selected.</p>}
-          {s.chosenContact && <p className="text-sm text-slate-800" data-testid="send-to-line">Quotation will be sent to <b>{s.chosenContact.email}</b></p>}
-          {v.editable && editable && (<>
-          <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${quoteId}-contact-label`}>
-            {s.contacts.map((c, i) => {
-              const em = fieldValue(c.email);
-              const bad = !em || !isValidEmail(em);
-              const on = v.selectedContactIndex === i;
-              const cls = `h-auto! min-h-11 whitespace-normal! py-2 text-left ${on ? "ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50" : ""}`;
-              return bad ? (
-                <Button key={i} type="button" variant="secondary" className={cls} aria-pressed={on} disabled={busy} onClick={() => setFix({ index: i, email: em ?? "", reason: "" })}>
-                  {on && "✓ Selected · "}{show(c.name)} · {show(c.email)} — correct email for this quotation
-                </Button>
-              ) : (
-                <Button key={i} type="button" variant="secondary" className={cls} aria-pressed={on} disabled={busy} loading={picking === `contact-${i}`}
-                  onClick={() => { if (on) return; chooseContact({ source: "CIN7_CONTACT", contactIndex: i }, show(c.name), () => setNotice(`Contact set to ${show(c.name)}.`), `contact-${i}`); }}>
-                  {on && "✓ Selected · "}{show(c.name)} · {show(c.email)}
-                </Button>
-              );
-            })}
-            <Button type="button" variant="secondary" className={`min-h-11 ${s.chosenContact?.source === "ENTERED" ? "ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50" : ""}`} aria-pressed={s.chosenContact?.source === "ENTERED"} aria-expanded={adding} disabled={busy} onClick={() => setAdding((a) => !a)}>
-              {s.chosenContact?.source === "ENTERED" && "✓ Selected · "}Quotation-only contact{s.chosenContact?.source === "ENTERED" ? `: ${s.chosenContact.name}` : "…"}
-            </Button>
-            {s.contacts.length === 0 && <span className="self-center text-sm text-slate-600">Cin7 holds no contacts for this customer; add a quotation-only contact.</span>}
+        <div className="space-y-3 border-t border-slate-200 pt-4" data-testid="contact-chooser">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <p className="text-lg font-semibold text-slate-900" id={`${quoteId}-contact-label`}>Quotation contact</p>
+            {v.editable && editable && (
+              <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${quoteId}-contact-label`}>
+                {s.contacts.length > 0 && <Button type="button" variant="secondary" className="min-h-11" aria-expanded={choosing || !s.chosenContact} disabled={busy} onClick={() => setChoosing((c) => !c)}>Change contact</Button>}
+                {s.chosenContact?.source === "CIN7_CONTACT" && typeof v.selectedContactIndex === "number" && <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => setFix({ index: v.selectedContactIndex as number, email: s.chosenContact?.email ?? "", reason: "" })}>Correct email</Button>}
+                <Button type="button" variant="secondary" className={`min-h-11 ${adding ? "border-primary" : ""}`} aria-expanded={adding} disabled={busy} onClick={() => setAdding((x) => !x)}>Quotation-only contact{adding ? "" : "…"}</Button>
+              </div>
+            )}
           </div>
+          {s.chosenContact
+            ? <div aria-live="polite">
+                <DetailList rows={[{ label: "Contact", value: s.chosenContact.name, testId: "selected-contact" }, { label: "Email", value: s.chosenContact.email, testId: "send-to-line" }]} />
+                {(s.chosenContact.source === "ENTERED" || s.chosenContact.emailCorrection) && <p className="mt-1 text-xs text-slate-600">{s.chosenContact.source === "ENTERED" ? "Quotation-only contact: this quotation only, not written to Cin7." : "Email corrected for this quotation; Cin7 is unchanged."}</p>}
+                {notice && <p className="mt-1 text-sm text-slate-800">{notice}</p>}
+              </div>
+            : <p className="text-sm text-amber-900" data-testid="selected-contact" aria-live="polite">No contact selected.</p>}
+          {v.editable && editable && (<>
+          {(choosing || !s.chosenContact) && s.contacts.length > 0 && (
+            <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 text-sm" aria-label="Contacts held in Cin7 for this customer">
+              {s.contacts.map((c, i) => {
+                if (s.chosenContact?.source === "CIN7_CONTACT" && v.selectedContactIndex === i) return null;
+                const em = fieldValue(c.email);
+                const bad = !em || !isValidEmail(em);
+                return (
+                  <li key={i} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="min-w-0"><span className="block font-medium text-slate-900">{show(c.name)}</span><span className="block text-slate-700">{show(c.email)}</span></span>
+                    {bad
+                      ? <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => setFix({ index: i, email: em ?? "", reason: "" })}>Correct email to use</Button>
+                      : <Button type="button" variant="secondary" className="min-h-11" disabled={busy} loading={picking === `contact-${i}`} onClick={() => { chooseContact({ source: "CIN7_CONTACT", contactIndex: i }, show(c.name), () => { setNotice(`Contact set to ${show(c.name)}.`); setChoosing(false); }, `contact-${i}`); }}>Use this contact</Button>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {s.contacts.length === 0 && <p className="text-sm text-slate-600">Cin7 holds no contacts for this customer; add a quotation-only contact.</p>}
           {pendingContact && (
             <Alert tone="warning">
               <p className="font-medium" data-testid="contact-withdraw-warning">Changing the contact withdraws the customer&apos;s confirmation (and returns the quotation to you if the Estimator is reviewing it)</p>
@@ -243,11 +255,10 @@ export function CustomerPanel({ quoteId, takeOpening, editable, onPicked, onFact
       )}
       {s && (
         <details className="rounded-md border border-slate-200 p-2 text-sm" data-testid="customer-details">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-slate-700">Details (Cin7 reference, address, history)</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-slate-700">Details (Cin7 reference, history)</summary>
           <dl className="mt-2 grid gap-x-6 gap-y-1 md:grid-cols-2">
             <dt className="text-slate-600">Cin7 customer ID</dt><dd className="break-all">{s.cin7CustomerId}</dd>
             <dt className="text-slate-600">Customer snapshot</dt><dd>#{v.seq}</dd>
-            <dt className="text-slate-600">Billing address</dt><dd>{a ? [a.line1, a.line2, a.city, a.state, a.postcode, a.country].map((f) => fieldValue(f)).filter(Boolean).join(", ") || "blank in Cin7" : "no billing address in Cin7"}</dd>
           </dl>
           {v.history.length > 0 && <p className="mt-2 text-xs text-slate-600">History: {v.history.map((h) => `#${h.seq}${h.cleared ? " cleared" : ""} ${h.by} ${formatSast(h.at)}`).join(" · ")}</p>}
           {((v.editable && editable) || v.addressRefreshable) && (

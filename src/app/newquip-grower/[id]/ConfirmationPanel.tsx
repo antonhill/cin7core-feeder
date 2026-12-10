@@ -2,6 +2,7 @@
 
 import { DisabledReason } from "@/components/ApprovalDisabledReason";
 import { useEffect, useId, useRef, useState } from "react";
+import { DetailList } from "@/components/ui/DetailList";
 import { Alert } from "@/components/ui/Alert";
 import { Status } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
@@ -87,12 +88,6 @@ export function ConfirmationPanel({ quoteId, takeOpening, amountLabel, canAct, r
     <div className="space-y-3" data-testid="confirmation-panel">
       {err && <Alert tone="danger">{err}</Alert>}
       {blocked && <Alert tone="warning">{blocked}</Alert>}
-      <div className="text-sm" data-testid="confirmed-by-line">
-        {choice === "default" && quotationContact
-          ? <p>Customer price confirmed by <b>{quotationContact.name}</b> &lt;{quotationContact.email}&gt; <span className="text-slate-600">· the quotation contact from step 1{customer ? ` at ${customer}` : ""}</span></p>
-          : choice === "default" ? <p className="text-amber-900">No quotation contact is chosen yet: choose one in step 1, or say who else confirmed the price below.</p>
-          : <p>Customer price confirmed by <b>{picked ? `${picked.name}${picked.email ? ` <${picked.email}>` : ""}` : "—"}</b>{picked && <span className="text-slate-600"> · {picked.origin}</span>}</p>}
-      </div>
       {s && (
         <details className="rounded-md border border-slate-200 p-2 text-sm" data-testid="alt-confirmer" open={choice !== "default" ? true : undefined}>
           <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-slate-700">Price confirmed by someone other than the quotation contact (optional)</summary>
@@ -124,13 +119,23 @@ export function ConfirmationPanel({ quoteId, takeOpening, amountLabel, canAct, r
           </fieldset>
         </details>
       )}
-      <div className="border-t border-slate-100 pt-3 text-sm">
+      <div className="rounded-md border border-slate-300 bg-slate-50 p-4 text-sm" data-testid="submit-group">
+        <div className="mb-3" data-testid="confirmed-by-line">
+          <p className="mb-1 text-sm font-semibold text-slate-900">Price confirmed by</p>
+          {choice === "default" && !quotationContact
+            ? <p className="text-sm text-amber-900">No quotation contact is chosen yet: choose one in step 1, or say who else confirmed the price below.</p>
+            : <DetailList labelWidth="6rem" rows={[
+                { label: "Name", value: choice === "default" ? quotationContact?.name : picked?.name ?? "—" },
+                { label: "Email", value: choice === "default" ? quotationContact?.email : picked?.email },
+                { label: "Source", value: choice === "default" ? `The quotation contact from step 1${customer ? ` at ${customer}` : ""}` : picked?.origin },
+              ]} />}
+        </div>
         {incompleteText && <div className="mb-2" data-testid="confirm-incomplete"><Alert tone="warning"><p className="font-semibold">{incompleteText}</p><p className="mt-1 text-sm">The amount below is a subtotal of the known items only. Make sure the customer understands it is not the price of the whole project.</p></Alert></div>}
         {basisNote && <div className="mb-2" data-testid="confirm-basis"><Alert tone="warning"><p className="text-sm">{basisNote}</p></Alert></div>}
         <p>{basisNote ? "Hand-off figure confirmed - verified basis, not the Budget estimate (ex VAT)" : incompleteText ? "Known items subtotal confirmed - NOT a complete quotation total (ex VAT)" : indicativeLines > 0 ? "Indicative total confirmed (ex VAT)" : "Quote total confirmed (ex VAT)"}: <b>{amountLabel ?? "not available yet"}</b></p>
         <p className="mt-1 text-xs text-slate-700" data-testid="submit-effects">Saves any edits and sends to the Estimator. This is not an approval and not the customer&apos;s formal acceptance.</p>
         {picked && amountLabel && (
-          <label htmlFor={ackId} className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 rounded-md border border-slate-300 p-2 text-sm text-slate-900" data-testid="confirm-ack">
+          <label htmlFor={ackId} className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 rounded-md border border-slate-300 bg-white p-2 text-sm text-slate-900" data-testid="confirm-ack">
             <input id={ackId} type="checkbox" className="mt-0.5 size-6 shrink-0" checked={ackFor === ackKey} disabled={!canAct || loading || !ready} onChange={(e) => setAckFor(e.target.checked ? ackKey : null)} />
             <span>I confirm that <b>{picked.name}</b> has confirmed {basisNote ? <>the hand-off figure of <b>{amountLabel}</b> ex VAT (verified basis; it leaves out provisional and unpriced items).</> : incompleteText ? <>the known items subtotal of <b>{amountLabel}</b> ex VAT, which EXCLUDES the unpriced equipment and is not a complete quotation total.</> : <>the {indicativeLines > 0 ? "indicative " : ""}quotation total of <b>{amountLabel}</b> ex VAT.</>}</span>
           </label>

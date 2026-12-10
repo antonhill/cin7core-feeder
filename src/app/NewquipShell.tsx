@@ -30,7 +30,7 @@ export function NewquipShell({
 }) {
   const pathname = usePathname();
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="newquip-workspace">
+    <div className="nq-theme flex min-h-0 min-w-0 flex-1 flex-col" data-testid="newquip-workspace">
       <a
         href="#newquip-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-slate-900 focus:shadow-md"
