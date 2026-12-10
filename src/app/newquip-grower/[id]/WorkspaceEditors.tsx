@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -32,9 +32,11 @@ export function Rail({ tasks, activeId, onSelect }: { tasks: Array<{ id: string;
 }
 
 /** One product's supplier cost, currency, FX, freight and price. Used for a single SKU line, a package component, and the door once chosen. */
-export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, save, onDirty, onSaved, saveLabel = "Save cost", testId = "sku-form" }: {
+export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, save, onDirty, onSaved, saveLabel = "Save cost", testId = "sku-form", impact }: {
   quoteId: string; sku: string; label: string; quantity: number; bundle: WorkspaceBundle; canEdit: boolean;
   save: (sku: string, e: SkuEditor) => Promise<SaveResult>; onDirty: (dirty: boolean) => void; onSaved?: () => void; saveLabel?: string; testId?: string;
+  /** Pricing impact shown beside the form on wide screens and directly above Save on narrow ones (the first supplier cost). */
+  impact?: ReactNode;
 }) {
   const [initial, setInitial] = useState<SkuEditor>(() => editorFrom(bundle.current, sku));
   const [ed, setEd] = useState<SkuEditor>(initial);
@@ -52,6 +54,12 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
   const set = (f: (e: SkuEditor) => void) => { setSaved(null); setEd((p) => { const n = structuredClone(p); f(n); return n; }); };
   const foreign = isForeign(ed.currency);
   const disabled = !canEdit || busy;
+  // Freight and the selling-price override are compact expandable sections. One that holds a blocker opens by itself, and "Go to the field" takes the user straight to it.
+  const sectionOf = (t: string): "freight" | "price" | null => (/freight|add-on/i.test(t) ? "freight" : /selling price|override/i.test(t) ? "price" : null);
+  const blockedSection = problems.map(sectionOf).find((x) => x !== null) ?? null;
+  const [openSec, setOpenSec] = useState<{ freight: boolean; price: boolean }>({ freight: false, price: false });
+  const freightRef = useRef<HTMLDetailsElement>(null); const priceRef = useRef<HTMLDetailsElement>(null);
+  const goToField = (sec: "freight" | "price") => { setOpenSec((o) => ({ ...o, [sec]: true })); setTimeout(() => { const el = (sec === "freight" ? freightRef : priceRef).current; el?.scrollIntoView({ block: "center" }); el?.querySelector<HTMLElement>("input")?.focus(); }, 50); };
   async function doSave() {
     if (problems.length > 0 || busy) return;
     setBusy(true); setErrors([]); setSaved(null);
@@ -61,9 +69,11 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
       setInitial(structuredClone(ed)); setSaved("Saved."); onDirty(false); onSaved?.();
     } catch { setErrors(["That did not complete (the connection or the server failed). Nothing you typed was lost."]); } finally { setBusy(false); }
   }
+  const why = !canEdit ? "Only an Estimator can enter pricing." : problems.length > 0 ? `Needs: ${problems[0]}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ""}` : !dirty ? (saved ?? "No unsaved changes.") : "Ready to save.";
+  const jump = problems.length > 0 ? sectionOf(problems[0]) : null;
   return (
-    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start" data-testid={testId}>
-      <div className="flex min-w-0 flex-[1_1_28rem] flex-col gap-4">
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start" data-testid={testId}>
+      <div className="flex min-w-0 flex-col gap-4">
         <Section title="Supplier cost" hint={`${label} · ${sku}`}>
           <SupplierCostSection quoteId={quoteId} sku={sku} ed={ed} set={set} disabled={disabled} />
         </Section>
@@ -88,14 +98,19 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
             )}
           </Section>
         )}
-        <Section title="Freight and landed cost">
+        <details ref={freightRef} open={openSec.freight || blockedSection === "freight"} onToggle={(e) => setOpenSec((o) => ({ ...o, freight: (e.currentTarget as HTMLDetailsElement).open }))} className="rounded-xl border border-slate-200 bg-white" data-testid="freight-section">
+          <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">Freight and landed cost{blockedSection === "freight" && <span className="ml-2 font-normal text-amber-900" data-testid="freight-blocker">Needs attention</span>}</summary>
+          <div className="px-4 pb-4">
           <div className="flex flex-wrap gap-4">
             <div className="w-44"><Input label="Freight factor" inputMode="decimal" className="tabular-nums" value={ed.freightFactorText} disabled={disabled} onChange={(e) => set((d) => { d.freightFactorText = e.target.value; })} helperText="1 means none. 1.2 adds 20%." /></div>
             <div className="w-52"><Input label="Fixed add-on per unit (R)" inputMode="decimal" className="tabular-nums" value={ed.addOnText} disabled={disabled} onChange={(e) => set((d) => { d.addOnText = e.target.value; })} helperText="Duty, clearing, local freight." /></div>
             <div className="min-w-[12rem] flex-1"><Input label="Freight source" value={ed.freightSource} disabled={disabled} onChange={(e) => set((d) => { d.freightSource = e.target.value; })} /></div>
           </div>
-        </Section>
-        <Section title="Selling price">
+          </div>
+        </details>
+        <details ref={priceRef} open={openSec.price || ed.override.on || blockedSection === "price"} onToggle={(e) => setOpenSec((o) => ({ ...o, price: (e.currentTarget as HTMLDetailsElement).open }))} className="rounded-xl border border-slate-200 bg-white" data-testid="price-section">
+          <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">Selling price override{blockedSection === "price" && <span className="ml-2 font-normal text-amber-900" data-testid="price-blocker">Needs attention</span>}</summary>
+          <div className="px-4 pb-4">
           <p className="text-sm text-slate-800">Calculated from landed cost and the project rule. {pv?.priceCents != null && <strong className="tabular-nums" data-testid="calc-price-inline">{money(pv.priceCents / 100)} each, ex VAT.</strong>}</p>
           <p className="mt-1.5 text-[12.5px] text-slate-700" data-testid="markup-source">{markupInForceText(bundle.current)}</p>
           <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={ed.override.on} disabled={disabled} onChange={(e) => set((d) => { d.override.on = e.target.checked; })} /><span><strong>Quote a different selling price for this product</strong> <span className="text-slate-700">(an exception: needs a reason, shown as an override, audited)</span></span></label>
@@ -103,15 +118,13 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
             <div className="mt-2 flex flex-wrap gap-4"><div className="w-44"><Input label="Selling price each (R)" inputMode="decimal" className="tabular-nums" value={ed.override.priceText} disabled={disabled} onChange={(e) => set((d) => { d.override.priceText = e.target.value; })} /></div><div className="min-w-[14rem] flex-1"><Input label="Reason for the override" value={ed.override.reason} disabled={disabled} onChange={(e) => set((d) => { d.override.reason = e.target.value; })} /></div></div>
           )}
           <Hint>Cost overrides of the old Cin7 cost capture do not apply once supplier pricing is on: the supplier cost above is the cost. This selling-price override is the existing authorised exception.</Hint>
-        </Section>
+          </div>
+        </details>
         <div className="rounded-lg bg-slate-50 px-4 py-3 text-[13px] text-slate-900">A Manager verifies this cost independently. You cannot verify your own entry. The Rep never sees cost, rate or margin.</div>
-        {errors.length > 0 && <Alert tone="warning"><ul className="list-disc pl-5" data-testid="save-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" className="min-h-11" loading={busy} disabled={!canEdit || problems.length > 0 || busy || !dirty} onClick={doSave} aria-describedby={`${testId}-why`}>{saveLabel}</Button>
-          <span id={`${testId}-why`} className="text-sm text-amber-900" data-testid="save-why" role="status">{!canEdit ? "Only an Estimator can enter pricing." : problems.length > 0 ? `Needs: ${problems[0]}` : !dirty ? (saved ?? "No unsaved changes.") : "Ready to save."}</span>
-        </div>
       </div>
-      <aside aria-labelledby={`${testId}-calc`} className="flex min-w-0 flex-[1_1_16rem] flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 text-sm lg:max-w-xs" data-testid="live-calc">
+      <aside aria-label="Pricing impact" className="flex min-w-0 flex-col gap-3 lg:row-span-2 lg:col-start-2 lg:row-start-1" data-testid="impact-aside">
+        {impact}
+      <div role="group" aria-labelledby={`${testId}-calc`} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 text-sm" data-testid="live-calc">
         <h3 id={`${testId}-calc`} className="text-base font-bold">This line, as you type</h3>
         {!pv ? <p className="text-slate-700">Complete the fields to see the price.</p> : (
           <>
@@ -124,7 +137,16 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
           </>
         )}
         {row && <p className="border-t border-slate-200 pt-2 text-xs text-slate-700" data-testid="stored-state">Saved state: {row.costStateText}.</p>}
+      </div>
       </aside>
+      <div className="flex min-w-0 flex-col gap-3 lg:col-start-1 lg:row-start-2">
+        {errors.length > 0 && <Alert tone="warning"><ul className="list-disc pl-5" data-testid="save-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" className="min-h-11" loading={busy} disabled={!canEdit || problems.length > 0 || busy || !dirty} onClick={doSave} aria-describedby={`${testId}-why`}>{saveLabel}</Button>
+          <span id={`${testId}-why`} className="text-sm text-amber-900" data-testid="save-why" role="status">{why}</span>
+          {jump && !busy && <button type="button" className="min-h-11 text-sm font-semibold text-primary underline" onClick={() => goToField(jump)} data-testid="go-to-blocker">Go to the field</button>}
+        </div>
+      </div>
     </div>
   );
 }

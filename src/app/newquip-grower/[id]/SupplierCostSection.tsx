@@ -77,7 +77,7 @@ export function SupplierCostSection({ quoteId, sku, ed, set, disabled }: { quote
         <h4 className="text-sm font-bold text-slate-900">What Cin7 already holds for this product</h4>
         {ctx.state === "loading" && <p className="mt-1 text-sm text-slate-700" role="status" data-testid="cin7-context-loading">Reading Cin7…</p>}
         {ctx.state === "error" && (
-          <p className="mt-1 text-sm text-amber-900" role="alert" data-testid="cin7-context-error">{ctx.message} <button type="button" className="min-h-11 font-semibold text-primary underline" onClick={loadCtx}>Try again</button></p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-amber-900" role="alert" data-testid="cin7-context-error"><span className="rounded-md bg-amber-100 px-2 py-0.5 font-semibold">Cin7 supplier data unavailable</span><button type="button" className="min-h-11 font-semibold text-primary underline" onClick={loadCtx} data-testid="retry-cin7">Retry Cin7</button><span className="basis-full text-slate-800">A supplier must be chosen from Cin7, so no cost can be saved until it is back. Retry now; your entries are kept.</span><span className="sr-only">{ctx.message}</span></div>
         )}
         {ctx.state === "ok" && (
           <>

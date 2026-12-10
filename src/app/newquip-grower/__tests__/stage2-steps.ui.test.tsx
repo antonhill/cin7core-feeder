@@ -454,7 +454,7 @@ describe("UX-006i2 Stage 2: Sign-off or return (only the actions valid for the a
     const ret = screen.getByTestId("return-section");
     expect(screen.getByTestId("return-next-owner").textContent).toMatch(/Next responsible role: Rep\. The quotation comes back as a new revision/);
     expect(ret.textContent).toMatch(/Say what the Rep must correct/);
-    const button = within(ret).getByRole("button", { name: "Return to rep" }) as HTMLButtonElement;
+    const button = within(screen.getByTestId("signoff-panel")).getByRole("button", { name: "Return to rep" }) as HTMLButtonElement; // beside Sign off: one consistent place
     expect(button.disabled).toBe(true);
     expect(document.getElementById("return-rep-why")!.textContent).toMatch(/reason/i);
   }, 30000);
@@ -864,7 +864,7 @@ describe("UX-006i2 round 2: sign-off waits for the review mark, one margin story
   it("Sign off is visible but DISABLED with the visible reason until the review is marked; Return to the Rep is never gated; marking enables it", async () => {
     await open({ roles: ["ESTIMATOR"], commercials: true, step: "4", ...SUBMITTED , draftOver: COSTED });
     expect(signBtn().disabled).toBe(true);
-    expect(document.getElementById("signoff-why")!.textContent).toBe("Mark the costing reviewed first (Final review).");
+    expect(document.getElementById("signoff-why")!.textContent!.replace(/\s*(Open it|Return it)$/, "")).toBe("Mark the costing reviewed first (Final review).");
     expect(signBtn().getAttribute("aria-describedby")).toBe("signoff-why");
     expect(rail().querySelector('[data-step="signoff"]')!.textContent).toContain("Sign-off waits for the final review mark; Return is open");
     expect(status("signoff")).not.toBe("Locked"); // the step is open; only the sign-off action waits
@@ -888,7 +888,7 @@ describe("UX-006i2 round 2: sign-off waits for the review mark, one margin story
     fireEvent.click(screen.getByRole("button", { name: /Mark reviewed/ }));
     expect(signBtn().disabled).toBe(true);
     const list = screen.getByTestId("signoff-blockers");
-    expect(list.textContent).toMatch(/^Costing is incomplete: .*Complete it \(or record an authorised incomplete-cost exception\) before signing off\.$/);
+    expect(list.textContent!.replace(/\s*(Open it|Return it|Go to the queue)$/, "")).toMatch(/^Costing is incomplete: .*Complete it \(or record an authorised incomplete-cost exception\) before signing off\.$/);
     expect(within(list).getAllByRole("listitem").length).toBe(1); // the review mark is done: only the server's reason remains
     expect(signBtn().getAttribute("aria-describedby")).toBe("signoff-why");
     expect(screen.queryByTestId("signoff-costs-consequence")).toBeNull();
@@ -896,7 +896,7 @@ describe("UX-006i2 round 2: sign-off waits for the review mark, one margin story
 
   it("every sign-off refusal is listed up front, in the server's order: READY, costing, amount = total, then the review mark", async () => {
     await open({ roles: ["ESTIMATOR"], commercials: true, step: "4", state: "ESTIMATOR_REVIEW", row: { customer_confirmed_cents: 100, customer_confirmed_by: "A", customer_confirmed_at: "2026-11-02T08:00:00Z" } });
-    const items = within(screen.getByTestId("signoff-blockers")).getAllByRole("listitem").map((l) => l.textContent!);
+    const items = within(screen.getByTestId("signoff-blockers")).getAllByRole("listitem").map((l) => l.textContent!.replace(/\s*(Open it|Return it|Go to the queue)$/, ""));
     expect(items[0]).toMatch(/^Costing is incomplete:/);
     expect(items[1]).toMatch(/^The total changed from what the customer confirmed \(.* -> .*\)\. Return to the Rep to reconfirm\.$/);
     expect(items[2]).toBe("Mark the costing reviewed first (Final review).");

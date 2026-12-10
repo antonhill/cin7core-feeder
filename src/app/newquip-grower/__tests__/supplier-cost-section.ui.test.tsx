@@ -195,12 +195,12 @@ describe("supplier changes, save and reload", () => {
 });
 
 describe("failure and permissions", () => {
-  it("when Cin7 cannot be read the form says so, offers Try again, and cannot be saved (no supplier can be chosen)", async () => {
+  it("when Cin7 cannot be read the form says so, offers Retry Cin7, and cannot be saved (no supplier can be chosen)", async () => {
     vi.mocked(supplier.getSkuCostContextAction).mockResolvedValueOnce({ ok: false, error: "Cin7 supplier data is not available right now. Nothing was changed." });
     mount();
     expect((await screen.findByTestId("cin7-context-error")).textContent).toMatch(/not available right now/);
     expect(saveBtn().disabled).toBe(true);
-    fireEvent.click(within(screen.getByTestId("cin7-context-error")).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(screen.getByTestId("cin7-context-error")).getByRole("button", { name: "Retry Cin7" }));
     expect(await screen.findByTestId("cin7-supplier-records")).toBeTruthy();
   });
 

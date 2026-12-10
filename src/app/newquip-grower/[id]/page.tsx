@@ -54,6 +54,8 @@ import { ScheduleChooser } from "./ScheduleChooser";
 import { CostPanel } from "./CostPanel";
 import { EstimatorPricingPanel } from "./EstimatorPricingPanel";
 import { ActivationPanel } from "./ActivationPanel";
+import { CostStartPanel, EstimatorPricedList } from "./CostStartPanel";
+import { SignoffBlockers, type BlockerItem } from "./SignoffBlockers";
 import { EstimatorWorkspace } from "./EstimatorWorkspace";
 import { CostVerifyBanner, LegacyCostingDisclosure } from "./CostVerifyBanner";
 import { approvalBlockers, buildPricingWorkspace, nextCostVerifyAction, phase2CostNote, phase2CostStatus, phase2CostingReason, selectRuleVersion } from "@/newquip/pricing/estimator";
@@ -823,6 +825,7 @@ export default function QuoteEditorPage() {
   }
 
   // THE NEXT ACTION lives INSIDE the section of the role whose turn it is, beside its control (no separate banner). A role that is only looking gets none: the phase rail's status text says whose turn it is.
+  const queueCount = startPreview ? startPreview.excluded.length : 0;
   const nextInline = (() => {
     const acting = uxChrome && !wsStage2 && (stage === 1 ? roles.has("rep") && q.state === "REP_DRAFT" : stage === 2 ? roles.has("estimator") && q.state === "ESTIMATOR_REVIEW" : stage === 3 ? roles.has("manager") && q.state === "ESTIMATOR_REVIEW" && s2Base.signoff === "current" : false);
     if (!acting) return null;
@@ -832,7 +835,7 @@ export default function QuoteEditorPage() {
     const starter = startPreview?.starters[0] ?? null;
     if (startUx && !s2Edit) return null;
     const na = startUx
-      ? (starter ? { headline: `Enter the supplier cost for ${starter.label}`, detail: "The effect on the total is shown before you save." }
+      ? (starter ? { headline: `Enter supplier cost for ${starter.label}`, detail: `${queueCount} supplier cost${queueCount === 1 ? "" : "s"} to enter. The effect on the total is shown beside the form before you save.` }
         : { headline: "Supplier costing cannot be started from this screen", detail: "No single product can take the first cost. The explanation and the older costing panel are below." })
       : phaseUx && stage === 1 && !wizard.returned && firstOpenStep
         ? { headline: `Complete “${STAGE1_STEP_LABEL[firstOpenStep.id as Stage1StepId]}”`, detail: "The problems to fix are shown beside the fields on that step." }
@@ -842,6 +845,69 @@ export default function QuoteEditorPage() {
 
   // Page order: title, status and total, then the tasks (each role's next action sits inside its own section). The pricing notice follows the next action; on the workspace it follows the workspace.
   const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
+
+  // What blocks the sign-off, as actionable items. The Estimator's own items link to what resolves them; the Manager's and the Rep's checks are listed apart.
+  const yourBlockers: BlockerItem[] = (() => {
+    const out: BlockerItem[] = [];
+    if (startUx && queueCount > 0) out.push({ text: `${queueCount} supplier cost${queueCount === 1 ? "" : "s"} to enter`, target: "cost-queue", linkLabel: "Go to the queue" });
+    const skipCosting = startUx && queueCount > 0; // the queue item above already says it
+    for (const b of signoffBlockers) {
+      if (skipCosting && /supplier cost|costing|cost/i.test(b) && !/reviewed/i.test(b)) continue;
+      const target = /reviewed|final review/i.test(b) ? "est-section-final" : /readiness|READY|quote must be/i.test(b) ? "est-section-mapping" : /cost/i.test(b) ? "est-section-costs" : undefined;
+      const toRep = /amount|total|reconfirm/i.test(b) && /rep/i.test(b); // the Rep owns the reconfirmation (listed below); the Estimator's way out is to return it
+      out.push({ text: b, target: toRep ? "return-section" : target, linkLabel: toRep ? "Return it" : target ? "Open it" : undefined });
+    }
+    return out;
+  })();
+  const othersBlockers: Array<{ owner: "Manager" | "Rep"; text: string }> = [
+    ...(amountChange.changed ? [{ owner: "Rep" as const, text: "reconfirm the customer total (it has changed since the Rep confirmed it)" }] : []),
+    { owner: "Manager", text: "independently verify the supplier costs and approve, after your sign-off" },
+  ];
+  const signoffBlock = (
+        <div id="ws-signoff">
+        <EstimatorSection wrap={false} id="signoff" number={4} title={SECTION_TITLE.signoff} status={sectionStatus("signoff").status} tone={sectionStatus("signoff").tone} forceOpen={signedNow || acts.stateOf("signoff").kind !== "idle" || acts.stateOf("return-rep").kind !== "idle"}><StepPanel railId="s2" stepId="signoff" number={visible2.indexOf("signoff") + 1} title={STAGE2_WIZARD_LABEL.signoff} current={workspaceMode || step2Id === "signoff"} showAll={showAllSteps || workspaceMode || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("signoff")} className="mt-6 space-y-6">
+          <Panel>
+            <h3 className="sr-only">Sign off or return</h3>
+            {editWarning && <div className="mt-1"><Alert tone="warning"><span data-testid="edit-clears-signoff-signoff">{editWarning}</span></Alert></div>}
+            <div className="mt-1 space-y-4">
+              {q.state === "REP_DRAFT" && <p className="text-sm text-slate-800" data-testid="signoff-waiting">Not submitted yet: the Estimator signs off or returns it after the Rep has submitted.</p>}
+              {final && <Status tone="success">Signed off and approved</Status>}
+              {q.state === "ESTIMATOR_REVIEW" && (q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash ? (
+                <div className="rounded-lg border border-slate-300 bg-white p-3" role="status" data-testid="signoff-success">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2"><Status tone="success">Estimator sign-off complete</Status><span className="min-w-0 break-words text-sm text-slate-800">{q.estimator_signoff_by_email ?? "estimator"}{q.estimator_signoff_at ? `, ${formatSast(q.estimator_signoff_at)}` : ""}</span></span>
+                  <p className="mt-2 text-sm text-slate-900" data-testid="signoff-next-owner">Next responsible role: <b>Manager</b>. The Manager approves or returns it in Stage 3.</p>
+                  <Button type="button" className="mt-3 min-h-11" onClick={() => goStage(3)}>Open Manager approval (Stage 3)</Button>
+                </div>
+              ) : (
+                <>
+                  {isEstimator ? (
+                    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Sign-off" data-testid="signoff-panel">
+                      <h3 className="text-lg font-bold text-slate-900">Sign-off</h3>
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <Button variant="secondary" className="min-h-11" loading={acts.isPending("return-rep")} aria-describedby={returnWhy ? "return-rep-why" : undefined} disabled={isWorking || !returnReason.trim()} onClick={() => act(() => returnGrowerQuoteToRepAction(id, returnReason), "Returned to the rep as a new revision.", "return-rep", (v) => v.quote.state === "REP_DRAFT", undefined, OP.returnToRep)}>Return to rep</Button>
+                        <Button loading={acts.isPending("signoff")} className="min-h-11" aria-describedby={signoffBlockers.length ? "signoff-why" : "signoff-effect"} disabled={isWorking || !roles.has("estimator") || rd.state !== "READY" || signoffNeedsReview || costingIncomplete || amountChange.changed} onClick={() => act(() => signOffGrowerQuoteAction(id), "Estimator sign-off recorded for this exact content.", "signoff", (v) => !!v.quote.estimator_signoff_hash && v.quote.estimator_signoff_hash === v.quote.draft_hash, undefined, OP.signOff)}>Sign off for Manager approval</Button>
+                        <span id="signoff-effect" className="text-sm text-slate-700" data-testid="signoff-effect">{signoffBlockers.length > 0 || yourBlockers.length > 0 ? "Not ready to sign off yet: see what is blocking it below." : "Signs off this version for the Manager. Any later edit withdraws it."}</span>
+                      </div>
+                      <div className="mt-3"><SignoffBlockers yours={yourBlockers} others={othersBlockers} /></div>
+                      <section className="mt-4 border-t border-slate-200 pt-3" aria-label="Return to the Rep" data-testid="return-section">
+                        <p className="text-sm text-slate-800" data-testid="return-next-owner">Next responsible role: <b>Rep</b>. The quotation comes back as a new revision and the Rep submits it again once the correction is made.</p>
+                        <div className="mt-2 max-w-2xl"><TextField label="Return to rep — reason" value={returnReason} onChange={setReturnReason} hint="Say what the Rep must correct. It is recorded in the Approval history, where the Rep reads it." /></div>
+                        <div className="mt-1"><DisabledReason id="return-rep-why">{returnWhy}</DisabledReason></div>
+                      </section>
+                    </section>
+                  ) : <p className="text-sm text-slate-700" data-testid="signoff-not-yours">{wizard2.statusLine} Only an Estimator can sign off or return it here.</p>}
+                </>
+              ))}
+            </div>
+            <ActionFeedback state={firstActive("signoff", "return-rep")} />
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <p className="mt-1 text-xs text-slate-600">The Estimator signs off for the Manager or returns the quote to the Rep. This is not the customer&apos;s formal acceptance, which comes after Manager approval.</p>
+              {handoffFacts}
+            </div>
+          </Panel>
+        </StepPanel></EstimatorSection>
+        </div>
+  );
 
   return (
     <main className={pageContainerClass("data")}>
@@ -900,12 +966,12 @@ export default function QuoteEditorPage() {
         </nav>
       )}
 
-      {!wsStage2 && pricingNotice}
+      {!wsStage2 && !startUx && pricingNotice}
 
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
       {canCommercials && q.state === "ESTIMATOR_REVIEW" && <EstimatorReturnNotice info={view.returnInfo} fmt={fmtCents} onOpenReview={stage === 2 ? undefined : () => goStage(2)} />}
-      {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+      {stage > 1 && !startUx && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
       {gated1 && <p role="status" aria-live="polite" className="mt-4 text-sm text-slate-700" data-testid="stage1-shell">Preparing your quotation steps…</p>}
       {readOnlyP1 && (
         <ReadOnlyPhase1 owner="the Rep" statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
@@ -952,22 +1018,14 @@ export default function QuoteEditorPage() {
       {startUx && budget && (
         <div className="mt-4 space-y-4" data-testid="supplier-costing-start">
           {nextInline}
-          <nav aria-label="Estimator checklist sections" data-testid="estimator-section-index">
-            <ul className="flex flex-wrap gap-2">
-              {(["mapping", "costs", "final", "signoff"] as const).map((sid) => (
-                <li key={sid}><button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm hover:bg-slate-50" data-testid={`jump-${sid}`}
-                  onClick={() => { const el = document.querySelector<HTMLDetailsElement>(`[data-testid="est-section-${sid}"]`); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>
-                  <span className="font-semibold">{{ mapping: "Products", costs: "Costs", final: "Readiness", signoff: "Sign off" }[sid]}</span><span className="text-xs text-slate-700">{sid === "mapping" && mappingOpen.length > 0 ? `${mappingOpen.length} open` : sectionStatus(sid).status === "Needs attention" ? "Open" : sectionStatus(sid).status}</span></button></li>
-              ))}
-            </ul>
-          </nav>
-          <ActivationPanel firstTask quoteId={id} budget={budget} confirmedCents={q.customer_confirmed_cents} canEdit={s2Edit} pausedReason={dirty ? "You have unsaved changes below. Save them first: starting supplier costing reloads the quotation and would discard them." : null} reload={reloadQuote} onDirtyChange={setWsDirty} onUseLegacy={() => setLegacyOpen(true)} />
+          <CostStartPanel quoteId={id} budget={budget} confirmedCents={q.customer_confirmed_cents} canEdit={s2Edit} pausedReason={dirty ? "You have unsaved changes below. Save them first: starting supplier costing reloads the quotation and would discard them." : null} reload={reloadQuote} onDirtyChange={setWsDirty} onUseLegacy={() => setLegacyOpen(true)} />
+          {s2Edit && signoffBlock}
+          {s2Edit && <EstimatorPricedList budget={budget} />}
+          <h3 className="pt-2 text-base font-bold text-slate-900" data-testid="estimator-checklist-intro">Readiness checks and supporting detail</h3>
+          {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+          {pricingNotice}
           <div data-testid="start-save-row">{s2Edit && saveRow("")}{s2Edit && saveWhy && <p className="mt-1 text-sm text-slate-800" data-testid="start-save-why">{saveWhy}</p>}</div>
-          <section className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm text-slate-800" aria-label="Estimator checklist" data-testid="estimator-checklist-intro">
-            <h3 className="font-bold text-slate-900">Everything else you do on this quotation</h3>
-            <p className="mt-1">Available below. You do not need to start supplier costing first.</p>
-          </section>
-        </div>
+                  </div>
       )}
       {startMode && legacyOpen && (
         <div className="mt-4"><Alert tone="info"><span data-testid="legacy-costing-note">You opened the older costing panel on purpose.</span> <button type="button" className="min-h-11 font-semibold text-blue-800 underline" onClick={() => setLegacyOpen(false)} data-testid="back-to-workspace">Back to the Estimator workspace</button></Alert></div>
@@ -975,7 +1033,7 @@ export default function QuoteEditorPage() {
       {repPhase2 && (
         <section className="mt-4 rounded-xl border border-slate-200 bg-white px-5 py-4" data-testid="phase2-readonly">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Phase 2 · Cost &amp; Verify · read-only</p>
-          <p className="mt-1 text-sm text-slate-700" data-testid="stage2-status-line">This phase belongs to the Estimator. Supplier costs and margins are internal and are not shown to you.</p>
+          <p className="mt-1 text-sm text-slate-700" data-testid="stage2-status-line">Next: the Estimator checks the costing and signs off or returns it. There is nothing for you to do in this phase; if it comes back to you the Estimator will say what to correct. Supplier costs and margins are internal and are not shown to you.</p>
         </section>
       )}
       {stage === 2 && !repPhase2 && !startUx && (
@@ -1486,51 +1544,7 @@ export default function QuoteEditorPage() {
         </>
         )}
 
-        <div id="ws-signoff">
-        <EstimatorSection wrap={startUx} id="signoff" number={4} title={SECTION_TITLE.signoff} status={sectionStatus("signoff").status} tone={sectionStatus("signoff").tone} forceOpen={signedNow || acts.stateOf("signoff").kind !== "idle" || acts.stateOf("return-rep").kind !== "idle"}><StepPanel railId="s2" stepId="signoff" number={visible2.indexOf("signoff") + 1} title={STAGE2_WIZARD_LABEL.signoff} current={workspaceMode || step2Id === "signoff"} showAll={showAllSteps || workspaceMode || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("signoff")} className="mt-6 space-y-6">
-          <Panel>
-            <h3 className="sr-only">Sign off or return</h3>
-            {editWarning && <div className="mt-1"><Alert tone="warning"><span data-testid="edit-clears-signoff-signoff">{editWarning}</span></Alert></div>}
-            <div className="mt-1 space-y-4">
-              {q.state === "REP_DRAFT" && <p className="text-sm text-slate-800" data-testid="signoff-waiting">Not submitted yet: the Estimator signs off or returns it after the Rep has submitted.</p>}
-              {final && <Status tone="success">Signed off and approved</Status>}
-              {q.state === "ESTIMATOR_REVIEW" && (q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash ? (
-                <div className="rounded-lg border border-slate-300 bg-white p-3" role="status" data-testid="signoff-success">
-                  <span className="flex min-w-0 flex-wrap items-center gap-2"><Status tone="success">Estimator sign-off complete</Status><span className="min-w-0 break-words text-sm text-slate-800">{q.estimator_signoff_by_email ?? "estimator"}{q.estimator_signoff_at ? `, ${formatSast(q.estimator_signoff_at)}` : ""}</span></span>
-                  <p className="mt-2 text-sm text-slate-900" data-testid="signoff-next-owner">Next responsible role: <b>Manager</b>. The Manager approves or returns it in Stage 3.</p>
-                  <Button type="button" className="mt-3 min-h-11" onClick={() => goStage(3)}>Open Manager approval (Stage 3)</Button>
-                </div>
-              ) : (
-                <>
-                  {isEstimator ? (
-                    <div>
-                      <Button loading={acts.isPending("signoff")} className="min-h-11" aria-describedby={signoffBlockers.length ? "signoff-why" : "signoff-effect"} disabled={isWorking || !roles.has("estimator") || rd.state !== "READY" || signoffNeedsReview || costingIncomplete || amountChange.changed} onClick={() => act(() => signOffGrowerQuoteAction(id), "Estimator sign-off recorded for this exact content.", "signoff", (v) => !!v.quote.estimator_signoff_hash && v.quote.estimator_signoff_hash === v.quote.draft_hash, undefined, OP.signOff)}>Sign off for Manager approval</Button>
-                      <p id="signoff-effect" className="mt-1 text-xs text-slate-700" data-testid="signoff-effect">Signs off this version for the Manager. Any later edit withdraws it.</p>
-                      {signoffBlockers.length > 0 && <ul id="signoff-why" className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-700" data-testid="signoff-blockers">{signoffBlockers.map((b) => <li key={b}>{b}</li>)}</ul>}
-                    </div>
-                  ) : <p className="text-sm text-slate-700" data-testid="signoff-not-yours">{wizard2.statusLine} Only an Estimator can sign off or return it here.</p>}
-                  {isEstimator && (
-                    <section className="rounded-lg border border-slate-200 p-4" aria-label="Return to the Rep" data-testid="return-section">
-                      <h3 className="text-sm font-semibold text-slate-900">Or return it to the Rep</h3>
-                      <p className="mt-1 text-sm text-slate-800" data-testid="return-next-owner">Next responsible role: <b>Rep</b>. The quotation comes back as a new revision and the Rep submits it again once the correction is made.</p>
-                      <div className="mt-3 max-w-2xl"><TextField label="Return to rep — reason" value={returnReason} onChange={setReturnReason} hint="Say what the Rep must correct. It is recorded in the Approval history, where the Rep reads it." /></div>
-                      <div className="mt-3">
-                        <Button variant="secondary" className="min-h-11" loading={acts.isPending("return-rep")} aria-describedby={returnWhy ? "return-rep-why" : undefined} disabled={isWorking || !returnReason.trim()} onClick={() => act(() => returnGrowerQuoteToRepAction(id, returnReason), "Returned to the rep as a new revision.", "return-rep", (v) => v.quote.state === "REP_DRAFT", undefined, OP.returnToRep)}>Return to rep</Button>
-                      </div>
-                      <div className="mt-1"><DisabledReason id="return-rep-why">{returnWhy}</DisabledReason></div>
-                    </section>
-                  )}
-                </>
-              ))}
-            </div>
-            <ActionFeedback state={firstActive("signoff", "return-rep")} />
-            <div className="mt-4 border-t border-slate-100 pt-3">
-              <p className="mt-1 text-xs text-slate-600">The Estimator signs off for the Manager or returns the quote to the Rep. This is not the customer&apos;s formal acceptance, which comes after Manager approval.</p>
-              {handoffFacts}
-            </div>
-          </Panel>
-        </StepPanel></EstimatorSection>
-        </div>
+        {!startUx && signoffBlock}
 
         {!showAllSteps && !workspaceMode && !startUx && (
         <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:-mx-6 md:px-6" data-testid="step-buttons">
