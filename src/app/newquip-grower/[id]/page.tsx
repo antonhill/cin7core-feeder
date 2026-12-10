@@ -852,6 +852,7 @@ export default function QuoteEditorPage() {
   const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
 
   // What blocks the sign-off, as actionable items. The Estimator's own items link to what resolves them; the Manager's and the Rep's checks are listed apart.
+  const MGR_VERIFY = /independent verification|by a Manager|Manager verif/i; const ESTIMATOR_OPEN = /to enter|evidence not recorded|not complete/i; // a message that names both the Estimator's open work and the Manager's verification is split between the two lists
   const yourBlockers: BlockerItem[] = (() => {
     const out: BlockerItem[] = [];
     if (startUx && queueCount > 0) out.push({ text: `${queueCount} supplier cost${queueCount === 1 ? "" : "s"} to enter`, target: "cost-queue", linkLabel: "Go to the queue" });
@@ -859,7 +860,7 @@ export default function QuoteEditorPage() {
     for (const b of signoffBlockers) {
       if (skipCosting && /supplier cost|costing|cost/i.test(b) && !/reviewed/i.test(b)) continue;
       const target = wsStage2 ? (/reviewed|final review/i.test(b) ? "ws-final-review" : "ws-needs") : /reviewed|final review/i.test(b) ? "est-section-final" : /readiness|READY|quote must be/i.test(b) ? "est-section-mapping" : /cost/i.test(b) ? "est-section-costs" : undefined;
-      if (/independent verification|by a Manager|Manager verif/i.test(b)) continue; // the Manager's check: listed under "Owned by others"
+      if (MGR_VERIFY.test(b)) { if (ESTIMATOR_OPEN.test(b)) out.push({ text: "Supplier costs and pricing evidence are still open: finish the open tasks", target: wsStage2 ? "ws-needs" : "est-section-costs", linkLabel: "Go to the open tasks" }); continue; } // the Manager's check is listed under "Owned by others"; a mixed message also carries the Estimator's own open work
       const toRep = /amount|total|reconfirm/i.test(b) && /rep/i.test(b); // the Rep owns the reconfirmation (listed below); the Estimator's way out is to return it
       out.push({ text: b, target: toRep ? "return-section" : target, linkLabel: toRep ? "Return it" : target ? "Open it" : undefined });
     }
@@ -867,7 +868,7 @@ export default function QuoteEditorPage() {
   })();
   const othersBlockers: Array<{ owner: "Manager" | "Rep"; text: string }> = [
     ...(amountChange.changed ? [{ owner: "Rep" as const, text: "reconfirm the customer total (it has changed since the Rep confirmed it)" }] : []),
-    ...(signoffBlockers.some((b) => /independent verification|by a Manager|Manager verif/i.test(b)) ? signoffBlockers.filter((b) => /independent verification|by a Manager|Manager verif/i.test(b)).map((b) => ({ owner: "Manager" as const, text: b })) : [{ owner: "Manager" as const, text: "independently verify each supplier cost once it is entered (you cannot verify your own entries), then approve after your sign-off" }]),
+    ...(signoffBlockers.some((b) => MGR_VERIFY.test(b)) ? signoffBlockers.filter((b) => MGR_VERIFY.test(b)).map((b) => ({ owner: "Manager" as const, text: ESTIMATOR_OPEN.test(b) ? "independently verify each supplier cost once it is entered (you cannot verify your own entries), then approve after your sign-off" : b })) : [{ owner: "Manager" as const, text: "independently verify each supplier cost once it is entered (you cannot verify your own entries), then approve after your sign-off" }]),
   ];
   const signoffBlock = (
         <div id="ws-signoff">
