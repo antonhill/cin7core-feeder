@@ -25,16 +25,18 @@ export const seedIfBound = (s: BundleSeed | null, key: string): BundleSeed | nul
 
 /**
  * The customer details and Budget status that arrive in the opening bundle, handed to the panels that would otherwise each read them (one server call each, queued one after another).
- * A part is used by each consumer at most ONCE, only for the exact quotation version and viewer it was read for, only for 30 seconds, and ONLY while the person has not touched the page since the
- * bundle arrived (any click, key press or submit - such as choosing another customer - ends it). After that every panel reads for itself, exactly as before.
+ * A part is used only for the exact quotation version and viewer it was read for, only for 10 seconds after the page opened (the panels mount, and re-mount once as the page settles, within a few
+ * milliseconds), and ONLY while the person has not touched the page since the bundle arrived (any click, key press or submit - such as choosing another customer - ends it). After that every panel reads
+ * for itself, exactly as before. Nothing is kept beyond this page view.
  */
-export interface OpeningReads { key: string; at: number; readAt: number; customer?: BundlePart<QuoteCustomerView>; budget?: BundlePart<BudgetStatus>; used: Set<string> }
+export interface OpeningReads { key: string; at: number; readAt: number; customer?: BundlePart<QuoteCustomerView>; budget?: BundlePart<BudgetStatus> }
+/** How long after the page opened these reads may still stand in for a panel's own read. Short on purpose: it only has to cover the panels mounting (and re-mounting) as the page opens. */
+export const OPENING_MAX_AGE_MS = 10_000;
 export type TakeOpeningRead = <K extends "customer" | "budget">(part: K, consumer: string) => NonNullable<OpeningReads[K]> | null;
 export function takeOpeningRead<K extends "customer" | "budget">(o: OpeningReads | null, currentKey: string, part: K, consumer: string, now: number = Date.now(), touched: (sinceMs: number) => boolean = inputSince): NonNullable<OpeningReads[K]> | null {
   if (!o || currentKey === "" || o.key !== currentKey) return null;
-  if (now - o.at >= SEED_MAX_AGE_MS || now - o.readAt >= SEED_MAX_AGE_MS) return null;
+  if (now - o.at >= OPENING_MAX_AGE_MS || now - o.readAt >= OPENING_MAX_AGE_MS) return null;
   if (touched(o.at)) return null;
-  const tag = `${part}:${consumer}`; if (o.used.has(tag)) return null;
   const p = o[part]; if (!p || !p.ok || p.data === undefined) return null;
-  o.used.add(tag); return p as NonNullable<OpeningReads[K]>;
+  void consumer; return p as NonNullable<OpeningReads[K]>;
 }

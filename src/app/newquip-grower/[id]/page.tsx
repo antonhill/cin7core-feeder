@@ -323,7 +323,7 @@ export default function QuoteEditorPage() {
       if (!(r.ok && r.data)) { setError(r.error ?? "Unknown error"); return; }
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
-      if (b.customer || b.budget) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, customer: b.customer, budget: b.budget, used: new Set() };
+      if (b.customer || b.budget) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, customer: b.customer, budget: b.budget };
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
   }, [id]);

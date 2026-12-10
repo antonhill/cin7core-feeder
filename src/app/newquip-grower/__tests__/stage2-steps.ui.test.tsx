@@ -22,6 +22,8 @@ vi.mock("@/lib/require-org-admin", () => ({ requireOrgAdmin: vi.fn() }));
 vi.mock("@/newquip/require-newquip-poc-org", () => ({ requireNewquipPocOrg: vi.fn() }));
 vi.mock("@/lib/approvals/role-store", () => ({ resolveRoles: vi.fn(), canSeeCosts: vi.fn() }));
 vi.mock("@/supabase/server", () => ({ createServiceRoleClient: () => db }));
+// The opening bundle also reads the customer and Budget status itself; this file injects the customer through getQuoteCustomerAction to test the PANELS' reads, so the bundle's parts are switched off here.
+vi.mock("../page-reads", async (orig) => ({ ...(await orig<typeof import("../page-reads")>()), customerViewOf: () => Promise.reject(new Error("off in this test")), budgetStatusOf: () => Promise.reject(new Error("off in this test")) }));
 vi.mock("@/lib/activity-log", () => ({ logActivity: vi.fn(() => Promise.resolve()) }));
 import { seedGoldenLibrary } from "@/newquip/grower/__tests__/golden-catalogue";
 const ORG = "org-nq";
