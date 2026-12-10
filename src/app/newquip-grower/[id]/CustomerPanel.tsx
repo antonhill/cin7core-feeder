@@ -187,7 +187,7 @@ export function CustomerPanel({ quoteId, takeOpening, editable, onPicked, onFact
             {v.editable && editable && (
               <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${quoteId}-contact-label`}>
                 {s.contacts.length > 0 && <Button type="button" variant="secondary" className="min-h-11" aria-expanded={choosing || !s.chosenContact} disabled={busy} onClick={() => setChoosing((c) => !c)}>Change contact</Button>}
-                {s.chosenContact?.source === "CIN7_CONTACT" && typeof v.selectedContactIndex === "number" && !isValidEmail(s.chosenContact.email ?? "") && <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => setFix({ index: v.selectedContactIndex as number, email: s.chosenContact?.email ?? "", reason: "" })}>Correct email</Button>}
+                {s.chosenContact?.source === "CIN7_CONTACT" && typeof v.selectedContactIndex === "number" && <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => setFix({ index: v.selectedContactIndex as number, email: s.chosenContact?.email ?? "", reason: "" })}>Correct email</Button>}
                 <Button type="button" variant="secondary" className={`min-h-11 ${adding ? "border-primary" : ""}`} aria-expanded={adding} disabled={busy} onClick={() => setAdding((x) => !x)}>Quotation-only contact{adding ? "" : "…"}</Button>
               </div>
             )}
