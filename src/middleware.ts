@@ -361,6 +361,9 @@ export async function middleware(request: NextRequest) {
 // logged-out marketing page's Features section, which renders the same
 // module icons the authenticated app's sidebar/tiles use.
 export const config = {
+  // Node.js runtime (stable since Next 15.5): the middleware then runs in the same Vercel region as the application functions and the database, instead of at an Edge location near the
+  // visitor, where each of its database reads and its hand-off to the function crossed a long distance (measured: ~0.3 s added to every request and server action). Behaviour is unchanged.
+  runtime: "nodejs",
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|icon.svg|marketing/|icons/|api/sync|api/delete-expired-trials|api/notify-ship-by-changes|api/approvals-deliver|api/webhooks).*)",
   ],
