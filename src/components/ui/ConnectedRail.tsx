@@ -14,12 +14,12 @@ export function ConnectedRail({ ariaLabel, segments, testId, extra }: { ariaLabe
   const at = Math.max(0, segments.findIndex((s) => s.viewing));
   return (
     <nav aria-label={ariaLabel} data-testid={testId} className="min-w-0">
-      <p className="mb-1 text-xs font-semibold text-slate-700 sm:hidden" aria-hidden>Step {at + 1} of {segments.length} · {segments[at]?.label}</p>
-      <ol className="flex min-w-0 gap-0.5 sm:gap-0">
+      <p className="mb-1.5 text-xs font-semibold text-slate-700 sm:hidden" aria-hidden data-testid="rail-phone-summary">Step {at + 1} of {segments.length} · {segments[at]?.label}{segments[at]?.status ? <span className="font-normal"> · {segments[at].status}</span> : null}</p>
+      <ol className="flex min-w-0 gap-1 sm:gap-0">
         {segments.map((s, i) => {
           const tone = s.viewing ? "bg-primary text-white" : s.state === "complete" ? "bg-slate-100 text-slate-900 hover:bg-slate-200" : "bg-slate-100 text-slate-800 hover:bg-slate-200";
           return (
-            <li key={s.id} className={`min-w-0 ${s.viewing ? "max-sm:flex-[3]" : "max-sm:flex-1"} sm:flex-1 ${i > 0 ? "sm:-ml-2" : ""}`}>
+            <li key={s.id} className={`min-w-0 max-sm:flex-1 sm:flex-1 ${i > 0 ? "sm:-ml-2" : ""}`}>
               <button
                 type="button"
                 aria-current={s.viewing ? "step" : undefined}
@@ -29,7 +29,7 @@ export function ConnectedRail({ ariaLabel, segments, testId, extra }: { ariaLabe
               >
                 <span className="flex min-w-0 items-baseline gap-1.5 font-semibold">
                   <span className={`text-xs ${s.viewing ? "text-white/85" : "text-slate-600"}`}>{s.number}</span>
-                  <span className={`truncate ${s.viewing ? "" : "max-sm:sr-only"}`}>{s.label}</span>
+                  <span className="truncate max-sm:sr-only">{s.label}</span>
                 </span>
                 {s.status && <span className={`truncate text-xs max-sm:sr-only ${s.awaiting ? (s.viewing ? "font-semibold text-amber-200" : "font-semibold text-amber-900") : s.viewing ? "text-white/85" : "text-slate-700"}`}>{s.status}</span>}
                 {s.awaiting && <span aria-hidden className={`absolute inset-x-0 bottom-0 h-1 ${s.viewing ? "bg-amber-300" : "bg-amber-600"}`} />}

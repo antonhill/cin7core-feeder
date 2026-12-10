@@ -28,6 +28,10 @@ export interface Control { enabled: boolean; reason?: string }
 export interface Controls { generate: Control; download: Control; send: Control; readyToSend: boolean }
 
 export const GENERATE_LABEL = "Generate final quotation";
+export const SEND_GUIDANCE_OTHERS = "The Rep sends the quotation to the customer.";
+export const SEND_GUIDANCE_REP = "You are the Rep: you send the quotation to the customer.";
+/** Role-specific guidance shown beside the Send action once a final quotation exists. */
+export function sendRoleGuidance(viewerIsRep: boolean | undefined): string { return viewerIsRep ? SEND_GUIDANCE_REP : SEND_GUIDANCE_OTHERS; }
 export const AVAILABLE_AFTER_GENERATED = "Available after the final quotation is generated.";
 
 export function deliveryControls(i: ControlsInput): Controls {
@@ -39,7 +43,7 @@ export function deliveryControls(i: ControlsInput): Controls {
   const sendReason = !i.hasDocument ? AVAILABLE_AFTER_GENERATED
     : i.accepted ? "The customer has accepted; nothing further to send."
     : i.expired ? "Expired: it cannot be sent until a Manager extends it."
-    : !i.canSend ? (i.viewerIsRep === false ? "Only the Rep can send the quotation to the customer." : "Sending is not available for this quotation right now.")
+    : !i.canSend ? (i.viewerIsRep === false ? SEND_GUIDANCE_OTHERS : "Sending is not available for this quotation right now.")
     : i.busy ? "Another action is in progress. Please wait."
     : i.emailSent && !i.resending ? "Already sent. Use Send again in the history below to send it once more."
     : !i.reviewed ? "Tick the box confirming you opened the PDF and the recipients are right."
@@ -51,7 +55,7 @@ export function deliveryControls(i: ControlsInput): Controls {
     generate: { enabled: generateReason === undefined, reason: generateReason },
     download,
     send: { enabled: sendReason === undefined, reason: sendReason },
-    readyToSend: i.hasDocument && !i.emailSent && i.canSend && !i.expired && !i.accepted,
+    readyToSend: i.hasDocument && !i.emailSent && !i.expired && !i.accepted, // quotation-level: the same for every login
   };
 }
 

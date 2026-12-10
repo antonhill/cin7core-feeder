@@ -20,7 +20,7 @@ import { resolveScheduleChoice, type ScheduleChoice } from "@/newquip/quote/bill
 import { DisabledReason } from "@/components/ApprovalDisabledReason";
 import { ScheduleChooser } from "./ScheduleChooser";
 import { BTN, CustomerAcceptanceSection, CustomerDeliveryDisabled } from "./HandoverSections";
-import { acceptanceStatusText, deliveryControls, deliveryStatus, GENERATE_LABEL } from "@/newquip/quote/handover-controls";
+import { acceptanceStatusText, deliveryControls, deliveryStatus, GENERATE_LABEL, sendRoleGuidance } from "@/newquip/quote/handover-controls";
 import { AuditDetails } from "./AuditDetails";
 
 // The customer-facing half of an APPROVED quotation: issue the PDF, review it, send it (Rep), then record the customer's response. Manager approval authorises issue;
@@ -33,7 +33,7 @@ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? 
 export type { DeliveryGate } from "./delivery-gate";
 
 /** Stage 4 (Customer Quotation): the Final quotation, Customer delivery and Customer acceptance sections. Both halves stay mounted. The same data and server actions as before serve them. */
-export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance }: { /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
+export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance, refreshKey }: { /** Bumped by the page when something this panel depends on changed elsewhere (e.g. Company details approved): the blockers and Generate state are re-read at once. */ refreshKey?: number; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
   const [init] = useState(() => (seed && seedFresh(seed) && seed.documents?.ok && seed.documents.data && seed.delivery?.ok && seed.delivery.data ? { docs: seed.documents.data, d: seed.delivery.data } : null));
   const seededOnce = useRef(false);
   const [docs, setDocs] = useState<QuoteDocumentsView | null>(init?.docs ?? null);
@@ -59,6 +59,8 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
     void (async () => { if (live) await reload(); })();
     return () => { live = false; };
   }, [reload, init, onSeedUsed]);
+  const lastRefresh = useRef(refreshKey);
+  useEffect(() => { if (refreshKey !== lastRefresh.current) { lastRefresh.current = refreshKey; void reload(); } }, [refreshKey, reload]);
 
   // An approved quotation's customer is locked, but its BILLING ADDRESS may be re-read from Cin7 (read-only GET; only the address is stored; audited). Shown only beside the missing-address blocker.
   const refreshAddress = async () => {
@@ -196,10 +198,11 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
           </div>
         )}
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Button type="button" variant="primary" className={BTN} data-testid="send-to-customer" loading={busy === OP.sendCustomerEmail} aria-describedby={ctl.send.reason ? "send-customer-why" : undefined} disabled={busy !== null || !ctl.send.enabled} onClick={doSend}>{sendLabel}</Button>
+          <Button type="button" variant="primary" className={BTN} data-testid="send-to-customer" loading={busy === OP.sendCustomerEmail} aria-describedby={ctl.send.reason && ctl.send.reason !== sendRoleGuidance(viewerIsRep) ? "send-customer-why" : "send-role-guidance"} disabled={busy !== null || !ctl.send.enabled} onClick={doSend}>{sendLabel}</Button>
           <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>
         </div>
-        <div className="mt-2"><DisabledReason id="send-customer-why">{ctl.send.reason}</DisabledReason></div>
+        <p className="mt-2 text-sm text-slate-700" id="send-role-guidance" data-testid="send-role-guidance">{sendRoleGuidance(viewerIsRep)}</p>
+        {ctl.send.reason && ctl.send.reason !== sendRoleGuidance(viewerIsRep) && <div className="mt-1"><DisabledReason id="send-customer-why">{ctl.send.reason}</DisabledReason></div>}
         {d.sends.length > 0 && (
           <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm" data-testid="send-history">
             {d.sends.map((s) => (

@@ -159,6 +159,7 @@ export default function QuoteEditorPage() {
   const [draft, setDraft] = useState<QuoteDraft | null>(null);
   const [ev, setEv] = useState<QuoteEvaluation | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [readinessTick, setReadinessTick] = useState(0); // bumped when Commercial readiness is approved: the handover panel re-reads its blockers
   useUnsavedGuard(dirty); // the editor already tracks unsaved edits; saving or reloading from the server clears it
   // The Estimator workspace's editors hold their own typed values until a save succeeds. This is deliberately NOT `dirty` (that would make the workspace's own draft saves refuse); it guards the page's other buttons and links.
   const [wsDirty, setWsDirty] = useState(false);
@@ -904,7 +905,7 @@ export default function QuoteEditorPage() {
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
       {canCommercials && q.state === "ESTIMATOR_REVIEW" && <EstimatorReturnNotice info={view.returnInfo} fmt={fmtCents} onOpenReview={stage === 2 ? undefined : () => goStage(2)} />}
-      {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+      {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
       {gated1 && <p role="status" aria-live="polite" className="mt-4 text-sm text-slate-700" data-testid="stage1-shell">Preparing your quotation steps…</p>}
       {readOnlyP1 && (
         <ReadOnlyPhase1 owner="the Rep" statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
@@ -1653,7 +1654,7 @@ export default function QuoteEditorPage() {
         <div className="mt-6 space-y-6">
           <h2 className="text-xl font-bold text-slate-900" data-testid="phase4-heading">Customer &amp; Handover</h2>
           {(!final || !q.accepted_baseline) && <HandoverNotReady readiness={firstUnmetPrerequisite({ state: q.state, signedOff: s2Base.signoff === "current", final })} onGoPhase={(ph) => goStage(ph as StageId)} onOpenAcceptance={() => goStage(5)} />}
-          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} onOpenAcceptance={() => goStage(5)} />}
+          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} refreshKey={readinessTick} onOpenAcceptance={() => goStage(5)} />}
         <Panel>
           {!summary ? (
             <Alert tone="warning">The customer summary appears once the quote is complete (READY). Resolve the items on the Estimator review tab.</Alert>

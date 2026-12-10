@@ -30,8 +30,8 @@ describe("deliveryControls matrix", () => {
   it("document + Manager (server canSend false): Download enabled, Send disabled with the Rep-only reason", () => {
     const c = deliveryControls({ ...base, hasDocument: true, canSend: false, viewerIsRep: false });
     expect(c.download.enabled).toBe(true);
-    expect(c.send).toEqual({ enabled: false, reason: "Only the Rep can send the quotation to the customer." });
-    expect(c.readyToSend).toBe(false);
+    expect(c.send).toEqual({ enabled: false, reason: "The Rep sends the quotation to the customer." });
+    expect(c.readyToSend).toBe(true); // the quotation-level status is the same for every login
   });
   it("expired and accepted take precedence over the role reason", () => {
     expect(deliveryControls({ ...base, hasDocument: true, canSend: false, expired: true }).send.reason).toMatch(/Expired/);

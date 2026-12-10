@@ -201,9 +201,10 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
     await open({ stage: "4", roles: ["MANAGER"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", canSend: false }), docs: docs(1) });
     await waitFor(() => expect(screen.getByTestId("send-to-customer")).toBeTruthy(), { timeout: 8000 });
     expect(btn("send-to-customer").disabled).toBe(true);
-    expect(reasonOf("send-to-customer")).toBe("Only the Rep can send the quotation to the customer.");
+    expect(reasonOf("send-to-customer")).toBe("The Rep sends the quotation to the customer.");
+    expect(screen.getByTestId("send-role-guidance").textContent).toBe("The Rep sends the quotation to the customer.");
     expect(screen.getByTestId("download-final-quotation").getAttribute("href")).toBe("/api/newquip-quote-documents/d0");
-    expect(screen.getByTestId("delivery-status").textContent).toBe("Not sent yet");
+    expect(screen.getByTestId("delivery-status").textContent).toBe("Ready to send");
   }, 30000);
   it("a FAILED recorded send: persistent error, still 'Ready to send', Retry available, never 'Awaiting customer response'", async () => {
     await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", sends: [failedRow] }), docs: docs(1) });

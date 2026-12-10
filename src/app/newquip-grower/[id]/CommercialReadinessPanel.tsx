@@ -20,7 +20,7 @@ function Rows({ quiet, children }: { quiet: boolean; children: React.ReactNode }
   return <details data-testid="commercial-readiness-quiet"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium text-slate-900">Nothing needs action. Show details</summary>{children}</details>;
 }
 
-export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: { quoteId: string; refreshKey: string; takeOpening?: TakeOpeningRead }) {
+export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening, onApproved }: { quoteId: string; refreshKey: string; takeOpening?: TakeOpeningRead; /** Called after an approval was saved, so the rest of the page (e.g. Generate final quotation) re-reads at once. */ onApproved?: () => void }) {
   const [view, setView] = useState<ReadinessPanelView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: {
     setBusy(true); setErr(null);
     try {
       const r = await approveCommercialReadinessAction(quoteId, open.map((x) => ({ key: x.key, values: x.values })));
-      if (r.ok && r.data) setView(r.data); else { await load(); setErr(r.error ?? "Nothing was approved."); }
+      if (r.ok && r.data) { setView(r.data); onApproved?.(); } else { await load(); setErr(r.error ?? "Nothing was approved."); }
     } catch { setErr("We could not confirm the approval. Reload before trying again."); }
     finally { setBusy(false); }
   };
