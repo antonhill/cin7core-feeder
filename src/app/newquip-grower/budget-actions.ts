@@ -3,11 +3,9 @@
 // NewQuip: the BUDGET QUOTATION actions (customer UAT feedback). A Rep previews a provisional PDF and may send it to a customer (UAT: only an authorised test mailbox). LOCAL ONLY: nothing here reaches
 // Cin7, approves, issues, accepts or creates a Project; the only record is the audit trail. Re-authorised inside EVERY action. Only async functions and erased types are exported.
 import { authoriseActor, errText, assertQuoteAccessFor } from "./actor";
+import { budgetStatusOf } from "./page-reads";
 import { createServiceRoleClient } from "@/supabase/server";
-import { budgetSendRefusal, prepareBudget, sendBudgetQuotation } from "@/lib/newquip-quotes/budget-quotation";
-import { latestProfile } from "@/lib/newquip-quotes/document-store";
-import { describeProfileProblems, profileProblems } from "@/lib/newquip-quotes/company-profile";
-import { isRestricted } from "@/lib/approvals/email-policy";
+import { sendBudgetQuotation } from "@/lib/newquip-quotes/budget-quotation";
 import { completeAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
 
 export interface BudgetActionResult<T> { ok: boolean; error?: string; data?: T }
@@ -26,15 +24,7 @@ const ID = /^[0-9a-f-]{36}$/i;
 export async function getBudgetStatusAction(quoteId: string): Promise<BudgetActionResult<BudgetStatus>> {
   try {
     const a = await authoriseActor(); await assertQuoteAccessFor(a, quoteId);
-    if (!a.roles.has("rep") && !a.roles.has("estimator") && !a.roles.has("manager")) throw new Error("Not authorised.");
-    if (!ID.test(quoteId)) throw new Error("Quotation not found.");
-    const db = createServiceRoleClient();
-    const prep = await prepareBudget(db, a.orgId, quoteId, process.env);
-    const prof = await latestProfile(db, a.orgId);
-    const problems = prof ? describeProfileProblems(profileProblems(prof.profile)) : ["no company details have been saved"];
-    const refusal = a.roles.has("rep") ? budgetSendRefusal(process.env, !!prof && problems.length === 0, problems) : "Only a Rep sends a budget quotation.";
-    const testRecipient = isRestricted(process.env) ? (process.env.NEWQUIP_UAT_TEST_CUSTOMER_EMAIL?.trim() || "anton@sparkconsulting.co.za").toLowerCase() : null;
-    return { ok: true, data: { canSend: !refusal, blockedReason: refusal, testMode: prep.testMode, draftHash: prep.draftHash, draftRef: prep.model.quote.draftRef, complete: prep.model.complete, unpricedCount: prep.model.unpriced.count, unpricedItems: prep.model.unpriced.items, provisionalCount: prep.model.provisional.count, testRecipient } };
+    return { ok: true, data: await budgetStatusOf(createServiceRoleClient(), a, quoteId) };
   } catch (e) { return { ok: false, error: errText(e) }; }
 }
 

@@ -3,6 +3,7 @@
 // NewQuip: Cin7 customer lookup, quotation contact selection and the immutable customer snapshot. Cin7 stays the customer master: the only Cin7 call is a GET of /customer
 // (never a create/update/delete), and nothing is written back. Re-authorised inside EVERY action: the NewQuip org check, then the Rep role (the effective Demo user when
 // Demo Mode is on). A quotation of another organisation is indistinguishable from "not found". Only async functions and erased types are exported.
+import { customerViewOf as viewOf } from "./page-reads";
 import { returnByOf } from "@/lib/newquip-quotes/return-store";
 import { authoriseActor, auditActor, errText, ownerEmailOf, type Actor, type Db, assertQuoteAccessFor } from "./actor";
 import { createServiceRoleClient } from "@/supabase/server";
@@ -11,8 +12,8 @@ import { confirmedContactStillValid } from "@/lib/newquip-quotes/confirmation-st
 import { resyncApprovalsLogged } from "@/lib/newquip-quotes/confirmation-reconcile";
 import { applyCustomerChange, invalidateConfirmation, loadQuote } from "@/lib/newquip-quotes/quote-store";
 import { readCin7Customer, searchSyncedCustomers, type CustomerHit } from "@/lib/newquip-customers/cin7-customer-read";
-import { appendClearMarker, appendSnapshot, customerFeaturesAvailable, latestSnapshot, isClearedRow, snapshotHistory } from "@/lib/newquip-quotes/customer-store";
-import { buildCustomerSnapshot, currencyStatus, describeContact, diffSnapshots, sameContact, selectedContactIndex, snapshotIssues, withChosenContact, type ContactChoice, type CurrencyStatus, type CustomerSnapshot } from "@/lib/newquip-quotes/customer-snapshot";
+import { appendClearMarker, appendSnapshot, customerFeaturesAvailable, latestSnapshot, isClearedRow } from "@/lib/newquip-quotes/customer-store";
+import { buildCustomerSnapshot, describeContact, diffSnapshots, sameContact, withChosenContact, type ContactChoice, type CurrencyStatus, type CustomerSnapshot } from "@/lib/newquip-quotes/customer-snapshot";
 
 export interface CustomerActionResult<T> { ok: boolean; error?: string; data?: T }
 
@@ -59,24 +60,6 @@ async function resyncApprovals(db: Db, a: Actor, quoteId: string, effect: Confir
   return err ? { ...effect, approvalSyncError: err } : effect;
 }
 
-async function viewOf(db: Db, a: Actor, quoteId: string, effect?: ConfirmationEffect): Promise<QuoteCustomerView> {
-  const q = await loadQuote(db, a.orgId, quoteId);
-  if (!q) throw new Error("Quote not found.");
-  if (!(await customerFeaturesAvailable(db))) return { available: false, snapshot: null, snapshotId: null, seq: null, issues: [], currency: null, editable: false, lockedReason: null, changeReturnsToRep: false, confirmationRecorded: false, contactChangeWithdrawsConfirmation: false, selectedContactIndex: null, confirmationContact: null, history: [] };
-  const [s, hist] = await Promise.all([latestSnapshot(db, a.orgId, quoteId), snapshotHistory(db, a.orgId, quoteId)]);
-  // confirmationContact is exposed only while a pre-approval confirmation is actually on the quotation
-  return {
-    ...(effect ? { effect } : {}),
-    available: true, snapshot: s?.snapshot ?? null, snapshotId: s?.id ?? null, seq: s?.seq ?? null, issues: s ? snapshotIssues(s.snapshot) : ["Select the customer from Cin7."],
-    currency: s ? currencyStatus(s.snapshot) : null, selectedContactIndex: s ? selectedContactIndex(s.snapshot) : null, confirmationContact: q.customer_confirmed_cents != null ? s?.snapshot.confirmationContact ?? null : null, editable: a.roles.has("rep") && canEditDraft(a.roles, q.state),
-    addressRefreshable: q.state === "MANAGER_APPROVED_FINAL" && (a.roles.has("rep") || a.roles.has("manager")),
-    lockedReason: q.state === "MANAGER_APPROVED_FINAL" ? "This quotation is approved, so its customer cannot be changed. Start a new quotation (or a variation) for a different customer." : !a.roles.has("rep") ? "Only a Rep can change the customer." : null,
-    changeReturnsToRep: q.state === "ESTIMATOR_REVIEW",
-    confirmationRecorded: q.customer_confirmed_cents != null,
-    contactChangeWithdrawsConfirmation: q.customer_confirmed_cents != null && s?.snapshot.confirmationContact?.source === "QUOTATION_CONTACT",
-    history: hist.map((h) => ({ seq: h.seq, by: h.captured_by_email, at: h.created_at, reason: h.reason, cleared: isClearedRow(h) })),
-  };
-}
 
 export async function getQuoteCustomerAction(quoteId: string): Promise<CustomerActionResult<QuoteCustomerView>> {
   try {

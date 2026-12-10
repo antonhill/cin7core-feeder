@@ -1,6 +1,9 @@
 import type { BundlePart } from "../actions";
 import type { DeliveryView } from "../delivery-actions";
 import type { QuoteDocumentsView } from "../document-actions";
+import type { QuoteCustomerView } from "../customer-actions";
+import type { BudgetStatus } from "../budget-actions";
+import { inputSince } from "@/lib/shared-mount-read";
 
 // The opening page bundle (getQuotePageBundleAction) hands the approved quotation's delivery status and issued documents to the page's gate and to the Stage 4 / 5 panels, so they do not
 // each read them again. A seed is valid for ONE use per consumer (the gate once; a panel once, then it asks the page to drop it), only for the exact quotation version AND viewer it was read for
@@ -19,3 +22,19 @@ export const seedKeyOf = (q: { id: string; updated_at: string; project_id: strin
 export const seedFresh = (s: BundleSeed, now: number = Date.now()): boolean => now - s.at < SEED_MAX_AGE_MS && now - s.readAt < SEED_MAX_AGE_MS;
 /** The seed a consumer may use: only one bound to exactly this quotation version and viewer (never when the key is unknown). */
 export const seedIfBound = (s: BundleSeed | null, key: string): BundleSeed | null => (s && key !== "" && s.key === key ? s : null);
+
+/**
+ * The customer details and Budget status that arrive in the opening bundle, handed to the panels that would otherwise each read them (one server call each, queued one after another).
+ * A part is used by each consumer at most ONCE, only for the exact quotation version and viewer it was read for, only for 30 seconds, and ONLY while the person has not touched the page since the
+ * bundle arrived (any click, key press or submit - such as choosing another customer - ends it). After that every panel reads for itself, exactly as before.
+ */
+export interface OpeningReads { key: string; at: number; readAt: number; customer?: BundlePart<QuoteCustomerView>; budget?: BundlePart<BudgetStatus>; used: Set<string> }
+export type TakeOpeningRead = <K extends "customer" | "budget">(part: K, consumer: string) => NonNullable<OpeningReads[K]> | null;
+export function takeOpeningRead<K extends "customer" | "budget">(o: OpeningReads | null, currentKey: string, part: K, consumer: string, now: number = Date.now(), touched: (sinceMs: number) => boolean = inputSince): NonNullable<OpeningReads[K]> | null {
+  if (!o || currentKey === "" || o.key !== currentKey) return null;
+  if (now - o.at >= SEED_MAX_AGE_MS || now - o.readAt >= SEED_MAX_AGE_MS) return null;
+  if (touched(o.at)) return null;
+  const tag = `${part}:${consumer}`; if (o.used.has(tag)) return null;
+  const p = o[part]; if (!p || !p.ok || p.data === undefined) return null;
+  o.used.add(tag); return p as NonNullable<OpeningReads[K]>;
+}

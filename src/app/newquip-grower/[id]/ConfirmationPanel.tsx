@@ -1,13 +1,14 @@
 "use client";
 
 import { DisabledReason } from "@/components/ApprovalDisabledReason";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Status } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
 import { formatSast } from "@/lib/approvals/time";
 import { getQuoteCustomerAction, type QuoteCustomerView } from "../customer-actions";
 import { sharedMountRead } from "@/lib/shared-mount-read";
+import type { TakeOpeningRead } from "./bundle-seed";
 import { fieldValue } from "@/lib/newquip-quotes/customer-snapshot";
 import type { ConfirmationInput } from "@/lib/newquip-quotes/confirmation-contact";
 
@@ -17,7 +18,7 @@ import type { ConfirmationInput } from "@/lib/newquip-quotes/confirmation-contac
 
 const inputCls = "h-11 rounded-md border border-slate-300 bg-white px-2 text-sm";
 
-export function ConfirmationPanel({ quoteId, amountLabel, canAct, ready, loading, otherBusy = false, refreshKey, recorded, onConfirm, indicativeLines = 0, incompleteText = null, basisNote = null }: {
+export function ConfirmationPanel({ quoteId, takeOpening, amountLabel, canAct, ready, loading, otherBusy = false, refreshKey, recorded, onConfirm, indicativeLines = 0, incompleteText = null, basisNote = null }: { takeOpening?: TakeOpeningRead;
   /** The hand-off amount is on the verified basis and differs from the Budget estimate: say so, so the customer is never told the wrong figure. */ basisNote?: string | null;
   /** UX-007: ANOTHER action is running - the send button waits (without a spinner of its own) so two actions cannot overlap. */ otherBusy?: boolean;
   /** > 0: the total is INDICATIVE while this many lines await the Estimator (the Rep confirms the current figure). */ indicativeLines?: number;
@@ -32,9 +33,11 @@ export function ConfirmationPanel({ quoteId, amountLabel, canAct, ready, loading
   const [ackFor, setAckFor] = useState<string | null>(null);
   const ackId = useId();
 
+  const first = useRef(true);
   useEffect(() => {
     let live = true;
-    void sharedMountRead(`customer:${quoteId}`, () => getQuoteCustomerAction(quoteId)).then((r) => { if (!live) return; if (r.ok && r.data) { setV(r.data); setErr(null); } else setErr(r.error ?? "Could not load the customer contacts."); });
+    const seed = first.current ? takeOpening?.("customer", "ConfirmationPanel") : null; first.current = false; // only the first read of this panel may use the opening bundle
+    void (seed ? Promise.resolve({ ok: true as const, data: seed.data, error: undefined }) : sharedMountRead(`customer:${quoteId}`, () => getQuoteCustomerAction(quoteId))).then((r) => { if (!live) return; if (r.ok && r.data) { setV(r.data); setErr(null); } else setErr(r.error ?? "Could not load the customer contacts."); });
     return () => { live = false; };
   }, [quoteId, refreshKey]);
 

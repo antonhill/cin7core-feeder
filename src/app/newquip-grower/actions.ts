@@ -8,7 +8,9 @@ import { runAutoPricing } from "@/lib/newquip-quotes/auto-pricing-service";
 import { requireModuleAccess } from "@/lib/authorization";
 import { requireOrgAdmin } from "@/lib/require-org-admin";
 import { logActivity } from "@/lib/activity-log";
-import { deliveryViewOf, documentsViewOf } from "./page-reads";
+import { budgetStatusOf, customerViewOf, deliveryViewOf, documentsViewOf } from "./page-reads";
+import type { QuoteCustomerView } from "./customer-actions";
+import type { BudgetStatus } from "./budget-actions";
 import { createServiceRoleClient } from "@/supabase/server";
 import { QUOTES_MODULE } from "@/app/module-nav";
 import { requireNewquipPocOrg } from "@/newquip/require-newquip-poc-org";
@@ -328,6 +330,9 @@ export interface QuotePageBundle {
   readAt: number;
   delivery?: BundlePart<import("./delivery-actions").DeliveryView>;
   documents?: BundlePart<import("./document-actions").QuoteDocumentsView>;
+  /** The customer details and the Budget status the page would otherwise read one after another right after opening: the same shared readers the individual actions use, for the same already-authorised actor, run in parallel. Each part fails on its own. */
+  customer?: BundlePart<QuoteCustomerView>;
+  budget?: BundlePart<BudgetStatus>;
 }
 
 const settled = async <T,>(p: Promise<T>): Promise<BundlePart<T>> => { try { return { ok: true, data: await p }; } catch (e) { return { ok: false, error: errMsg(e) }; } };
@@ -346,12 +351,15 @@ export async function getQuotePageBundleAction(quoteId: string): Promise<GrowerA
     if (!q) return { ok: false, error: "Quote not found." };
     const final = q.state === "MANAGER_APPROVED_FINAL";
     const readAt = Date.now();
-    const [quote, delivery, documents] = await Promise.all([
+    const budgetShown = q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW" || final; // the states in which the page mounts the Budget panel
+    const [quote, delivery, documents, customer, budget] = await Promise.all([
       view(db, q, a),
       final ? settled(deliveryViewOf(db, a, quoteId)) : Promise.resolve(undefined),
       final ? settled(documentsViewOf(db, a, quoteId)) : Promise.resolve(undefined),
+      settled((async () => customerViewOf(db, a, quoteId))()), // a synchronous throw must fail this part only
+      budgetShown ? settled((async () => budgetStatusOf(db, a, quoteId))()) : Promise.resolve(undefined),
     ]);
-    return { ok: true, data: { quote, readAt, ...(delivery ? { delivery } : {}), ...(documents ? { documents } : {}) } };
+    return { ok: true, data: { quote, readAt, customer, ...(budget ? { budget } : {}), ...(delivery ? { delivery } : {}), ...(documents ? { documents } : {}) } };
   } catch (e) {
     return { ok: false, error: errMsg(e) };
   }

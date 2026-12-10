@@ -103,7 +103,7 @@ import { AcceptancePanel } from "./AcceptancePanel";
 import { CommercialReadinessPanel } from "./CommercialReadinessPanel";
 import { computeStages, currentStage, parseStage, type CommercialState, type StageId } from "@/newquip/quote/stages";
 import { getQuoteDeliveryAction, type DeliveryView } from "../delivery-actions";
-import { gateKeyOf, seedFresh, seedIfBound, seedKeyOf, type BundleSeed } from "./bundle-seed";
+import { gateKeyOf, seedFresh, seedIfBound, seedKeyOf, takeOpeningRead, type BundleSeed, type OpeningReads, type TakeOpeningRead } from "./bundle-seed";
 import { ScopePanel } from "./ScopePanel";
 import { useUnsavedGuard } from "@/lib/use-unsaved-guard";
 import { ApprovalHistory } from "@/components/ApprovalHistory";
@@ -315,11 +315,15 @@ export default function QuoteEditorPage() {
   const bundleSeed = useRef<BundleSeed | null>(null); // read only by the gate effect below
   const [panelSeed, setPanelSeed] = useState<BundleSeed | null>(null); // handed to the Stage 4 / 5 panels (they report back when they have used it)
   const dropPanelSeed = useCallback(() => setPanelSeed(null), []);
+  const openingReads = useRef<OpeningReads | null>(null); // the customer and Budget reads of the opening bundle: each panel takes its own, once (see takeOpeningRead)
+  const currentSeedKey = useRef("");
+  const takeOpening: TakeOpeningRead = useCallback((part, consumer) => takeOpeningRead(openingReads.current, currentSeedKey.current, part, consumer), []);
   useEffect(() => {
     getQuotePageBundleAction(id).then((r) => {
       if (!(r.ok && r.data)) { setError(r.error ?? "Unknown error"); return; }
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
+      if (b.customer || b.budget) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, customer: b.customer, budget: b.budget, used: new Set() };
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
   }, [id]);
@@ -328,6 +332,7 @@ export default function QuoteEditorPage() {
   const finalNow = view?.quote.state === "MANAGER_APPROVED_FINAL";
   const gateKey = view ? gateKeyOf(view.quote) : "::";
   const seedKey = view ? seedKeyOf(view.quote, view.viewer) : ""; // the quotation version AND viewer a seed must have been read for
+  currentSeedKey.current = seedKey;
   useEffect(() => {
     if (!finalNow) return;
     let live = true;
@@ -1043,7 +1048,7 @@ export default function QuoteEditorPage() {
               {customerFacts.loaded && !customerFacts.available && (
                 <div className="mt-4 grid gap-4 md:grid-cols-3"><TextField label="Customer" value={draft.customerName} onChange={(v) => edit((d) => { d.customerName = v; })} hint="Typed name, used only because Cin7 customer lookup is not available yet." /></div>
               )}
-              <CustomerPanel quoteId={id} editable={stage1Edit} onPicked={onCustomerChanged} onFacts={onCustomerFacts} />
+              <CustomerPanel quoteId={id} takeOpening={takeOpening} editable={stage1Edit} onPicked={onCustomerChanged} onFacts={onCustomerFacts} />
           {q.state === "REP_DRAFT" && (
             <div className="mt-3 text-xs text-slate-700" data-testid="estimator-note">
               {estimatorWorkOpen && <>Some products must be mapped and priced by an Estimator before this quotation can be submitted - you can finish your part first; we will show exactly what is waiting on them.{" "}
@@ -1185,14 +1190,14 @@ export default function QuoteEditorPage() {
             {repFinalStep && !wizard.submitted && (
               <div className="mt-3 space-y-3" data-testid="review-budget-submit">
                 <PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} />
-                <BudgetQuotationPanel quoteId={id} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} embedded onPriced={() => { void reloadQuote(); }} />
+                <BudgetQuotationPanel quoteId={id} takeOpening={takeOpening} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} embedded onPriced={() => { void reloadQuote(); }} />
               </div>
             )}
             {wizard.submitted ? (
               <div className="mt-2 space-y-3" data-testid="rep-complete">
                 <p className="text-sm font-semibold text-emerald-900"><span aria-hidden>✓ </span>Rep preparation complete - next: {wizard.nextOwner}</p>
                 <p className="text-sm text-slate-800" data-testid="submit-state">{final ? "Submitted and approved." : "Submitted: the quote is with the Estimator for review."}</p>
-                {q.customer_confirmed_cents != null && <ConfirmationPanel quoteId={id} amountLabel={fmtCents(q.customer_confirmed_cents)} canAct={false} ready loading={false} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded onConfirm={() => undefined} />}
+                {q.customer_confirmed_cents != null && <ConfirmationPanel quoteId={id} takeOpening={takeOpening} amountLabel={fmtCents(q.customer_confirmed_cents)} canAct={false} ready loading={false} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded onConfirm={() => undefined} />}
                 <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStage(final ? 3 : 2)}>{final ? "Open Manager approval" : "Open Estimator review"}</Button>
               </div>
             ) : (
@@ -1205,7 +1210,7 @@ export default function QuoteEditorPage() {
                   </div>
                 ) : (
                 <div className="mt-3">
-                  <ConfirmationPanel quoteId={id} amountLabel={totalCents == null ? null : fmtCents(totalCents)} canAct={roles.has("rep") && q.state === "REP_DRAFT"} ready={repReady} indicativeLines={totalIndicative ? awaiting.lines : 0} incompleteText={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? null : (incompleteEstimate?.text ?? null)} basisNote={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? `Hand-off figure (verified basis), NOT the Budget estimate above. Leaves out ${view.budgetPricing.counts.provisional} provisional and ${view.budgetPricing.counts.unpriced} unpriced item${view.budgetPricing.counts.unpriced === 1 ? "" : "s"}.` : null} loading={phaseUx ? false : acts.isPending("send")} otherBusy={phaseUx ? isWorking : isWorking && !acts.isPending("send")} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded={false}
+                  <ConfirmationPanel quoteId={id} takeOpening={takeOpening} amountLabel={totalCents == null ? null : fmtCents(totalCents)} canAct={roles.has("rep") && q.state === "REP_DRAFT"} ready={repReady} indicativeLines={totalIndicative ? awaiting.lines : 0} incompleteText={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? null : (incompleteEstimate?.text ?? null)} basisNote={view.budgetPricing && view.budgetPricing.counts.provisional + view.budgetPricing.counts.unpriced > 0 ? `Hand-off figure (verified basis), NOT the Budget estimate above. Leaves out ${view.budgetPricing.counts.provisional} provisional and ${view.budgetPricing.counts.unpriced} unpriced item${view.budgetPricing.counts.unpriced === 1 ? "" : "s"}.` : null} loading={phaseUx ? false : acts.isPending("send")} otherBusy={phaseUx ? isWorking : isWorking && !acts.isPending("send")} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded={false}
                     onConfirm={(c) => act(() => sendGrowerQuoteToEstimatorAction(id, totalCents!, c), "Submitted to the Estimator: the customer's price confirmation is recorded and the Estimator has been notified.", "send", (v) => v.quote.state === "ESTIMATOR_REVIEW", 1, OP.submitToEstimator)} />
                 </div>
                 )}
@@ -1779,7 +1784,7 @@ export default function QuoteEditorPage() {
           </div>
         )}
       </AuditDetails>
-      {!repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")) && <div className="mt-4"><BudgetQuotationPanel quoteId={id} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} /></div>}
+      {!repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")) && <div className="mt-4"><BudgetQuotationPanel quoteId={id} takeOpening={takeOpening} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} /></div>}
       {view.viewer.previewTools && editable && stage <= 2 && search.get("tools") === "1" && (
           <details className="mt-8 max-w-4xl rounded-lg border border-dashed border-slate-400 px-3 py-1 text-sm" data-testid="preview-tools">
             <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-slate-800">Testing utility (Preview only)</summary>

@@ -4,13 +4,16 @@ import { testPdfEmailEnabled } from "@/lib/newquip-quotes/test-pdf-email";
 // page bundle (getQuotePageBundleAction) without ever becoming callable from the browser themselves. Every caller passes the database client and an Actor it has just authorised: nothing in here
 // authorises, writes, or reaches Cin7.
 import type { Actor, Db } from "./actor";
-import { assertQuoteAccess } from "@/lib/newquip-quotes/quote-store";
+import { assertQuoteAccess, loadQuote } from "@/lib/newquip-quotes/quote-store";
+import { customerFeaturesAvailable, isClearedRow, snapshotHistory } from "@/lib/newquip-quotes/customer-store";
+import { canEditDraft } from "@/newquip/quote/workflow";
+import { budgetSendRefusal, prepareBudget } from "@/lib/newquip-quotes/budget-quotation";
 import { documentsAvailable, latestGovernance, latestProfile, listDocuments } from "@/lib/newquip-quotes/document-store";
 import { readinessFor } from "@/lib/newquip-quotes/governance";
 import { readinessRefusal } from "@/lib/newquip-quotes/commercial-readiness";
 import { currentDocumentOf, effectiveValidUntil, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import { latestSnapshot } from "@/lib/newquip-quotes/customer-store";
-import { snapshotIssues } from "@/lib/newquip-quotes/customer-snapshot";
+import { currencyStatus, selectedContactIndex, snapshotIssues } from "@/lib/newquip-quotes/customer-snapshot";
 import { describeProfileProblems, profileProblems } from "@/lib/newquip-quotes/company-profile";
 import { listSends } from "@/lib/newquip-quotes/send-store";
 import { COMMERCIAL_STATUS_LABEL, commercialStatus, evidenceCounts, listResponses, listReviews, portalAvailable, requiresAcceptance, standingOf } from "@/lib/newquip-quotes/acceptance";
@@ -98,4 +101,35 @@ export async function documentsViewOf(db: Db, a: Actor, quoteId: string): Promis
   }
   return { available: true, blockers, previewAvailable, testEmailAvailable: previewAvailable && testPdfEmailEnabled(process.env), canIssue: (a.roles.has("rep") || a.roles.has("manager")) && blockers.length === 0,
     documents: docs.map((d) => ({ id: d.id, version: d.version, revision: d.revision, issuedAt: d.created_at, issuedBy: d.issued_by_email, byteSize: d.byte_size, contentHash: d.content_hash })) };
+}
+
+export async function customerViewOf(db: Db, a: Actor, quoteId: string, effect?: import("./customer-actions").ConfirmationEffect): Promise<import("./customer-actions").QuoteCustomerView> {
+  const q = await loadQuote(db, a.orgId, quoteId);
+  if (!q) throw new Error("Quote not found.");
+  if (!(await customerFeaturesAvailable(db))) return { available: false, snapshot: null, snapshotId: null, seq: null, issues: [], currency: null, editable: false, lockedReason: null, changeReturnsToRep: false, confirmationRecorded: false, contactChangeWithdrawsConfirmation: false, selectedContactIndex: null, confirmationContact: null, history: [] };
+  const [s, hist] = await Promise.all([latestSnapshot(db, a.orgId, quoteId), snapshotHistory(db, a.orgId, quoteId)]);
+  // confirmationContact is exposed only while a pre-approval confirmation is actually on the quotation
+  return {
+    ...(effect ? { effect } : {}),
+    available: true, snapshot: s?.snapshot ?? null, snapshotId: s?.id ?? null, seq: s?.seq ?? null, issues: s ? snapshotIssues(s.snapshot) : ["Select the customer from Cin7."],
+    currency: s ? currencyStatus(s.snapshot) : null, selectedContactIndex: s ? selectedContactIndex(s.snapshot) : null, confirmationContact: q.customer_confirmed_cents != null ? s?.snapshot.confirmationContact ?? null : null, editable: a.roles.has("rep") && canEditDraft(a.roles, q.state),
+    addressRefreshable: q.state === "MANAGER_APPROVED_FINAL" && (a.roles.has("rep") || a.roles.has("manager")),
+    lockedReason: q.state === "MANAGER_APPROVED_FINAL" ? "This quotation is approved, so its customer cannot be changed. Start a new quotation (or a variation) for a different customer." : !a.roles.has("rep") ? "Only a Rep can change the customer." : null,
+    changeReturnsToRep: q.state === "ESTIMATOR_REVIEW",
+    confirmationRecorded: q.customer_confirmed_cents != null,
+    contactChangeWithdrawsConfirmation: q.customer_confirmed_cents != null && s?.snapshot.confirmationContact?.source === "QUOTATION_CONTACT",
+    history: hist.map((h) => ({ seq: h.seq, by: h.captured_by_email, at: h.created_at, reason: h.reason, cleared: isClearedRow(h) })),
+  };
+}
+
+/** The Budget panel's status (READ-ONLY): what getBudgetStatusAction returns, for an Actor the caller has already authorised and checked against the quotation. */
+export async function budgetStatusOf(db: Db, a: Actor, quoteId: string): Promise<import("./budget-actions").BudgetStatus> {
+    if (!a.roles.has("rep") && !a.roles.has("estimator") && !a.roles.has("manager")) throw new Error("Not authorised.");
+    if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error("Quotation not found.");
+    const prep = await prepareBudget(db, a.orgId, quoteId, process.env);
+    const prof = await latestProfile(db, a.orgId);
+    const problems = prof ? describeProfileProblems(profileProblems(prof.profile)) : ["no company details have been saved"];
+    const refusal = a.roles.has("rep") ? budgetSendRefusal(process.env, !!prof && problems.length === 0, problems) : "Only a Rep sends a budget quotation.";
+    const testRecipient = isRestricted(process.env) ? (process.env.NEWQUIP_UAT_TEST_CUSTOMER_EMAIL?.trim() || "anton@sparkconsulting.co.za").toLowerCase() : null;
+    return { canSend: !refusal, blockedReason: refusal, testMode: prep.testMode, draftHash: prep.draftHash, draftRef: prep.model.quote.draftRef, complete: prep.model.complete, unpricedCount: prep.model.unpriced.count, unpricedItems: prep.model.unpriced.items, provisionalCount: prep.model.provisional.count, testRecipient };
 }

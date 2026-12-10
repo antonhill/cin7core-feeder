@@ -10,6 +10,7 @@ import { formatSast } from "@/lib/approvals/time";
 import type { ContactChoice } from "@/lib/newquip-quotes/customer-snapshot";
 import { chooseQuoteContactAction, clearQuoteCustomerAction, getQuoteCustomerAction, refreshApprovedBillingAddressAction, refreshQuoteCustomerAction, searchQuoteCustomersForQuoteAction, selectQuoteCustomerAction, type QuoteCustomerView, type RefreshPreview } from "../customer-actions";
 import { sharedMountRead } from "@/lib/shared-mount-read";
+import type { TakeOpeningRead } from "./bundle-seed";
 import type { CustomerHit } from "@/lib/newquip-customers/cin7-customer-read";
 import { fieldValue, isValidEmail, type Field } from "@/lib/newquip-quotes/customer-snapshot";
 import type { Stage1CustomerFacts } from "@/newquip/quote/stage1-steps";
@@ -26,7 +27,7 @@ function effectText(e: { confirmationCleared: boolean; signoffCleared: boolean; 
 const show = (f: Field | undefined): string => (!f || f.state === "missing" ? "not in Cin7" : f.state === "empty" ? "blank in Cin7" : f.value);
 const inputCls = "h-11 rounded-md border border-slate-300 bg-white px-2 text-sm";
 
-export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteChanged }: { quoteId: string; editable: boolean; onPicked: (customerName: string) => void; onFacts?: (facts: Stage1CustomerFacts) => void; /** A contact change withdrew the confirmation / returned the quotation: the page re-reads the quotation. */ onQuoteChanged?: () => void }) {
+export function CustomerPanel({ quoteId, takeOpening, editable, onPicked, onFacts, onQuoteChanged }: { quoteId: string; takeOpening?: TakeOpeningRead; editable: boolean; onPicked: (customerName: string) => void; onFacts?: (facts: Stage1CustomerFacts) => void; /** A contact change withdrew the confirmation / returned the quotation: the page re-reads the quotation. */ onQuoteChanged?: () => void }) {
   const [v, setV] = useState<QuoteCustomerView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // What the server is doing right now (null = idle). Every button that waits on the server shows it: a click is never silent.
@@ -61,7 +62,8 @@ export function CustomerPanel({ quoteId, editable, onPicked, onFacts, onQuoteCha
   useEffect(() => {
     let live = true;
     const failed = (message: string) => { setErr(message); factsRef.current?.({ loaded: true, available: true, hasSnapshot: false, hasContact: false, contactName: null, loadError: true }); };
-    void sharedMountRead(`customer:${quoteId}`, () => getQuoteCustomerAction(quoteId)).then((r) => { if (!live) return; if (r.ok && r.data) setV(r.data); else failed(r.error ?? "Could not load the customer details."); }).catch(() => { if (live) failed("Could not load the customer details."); });
+    const seed = takeOpening?.("customer", "CustomerPanel"); // the opening bundle already read it (once, bound to this quotation version, no input since): no extra server call
+    void (seed ? Promise.resolve({ ok: true as const, data: seed.data, error: undefined }) : sharedMountRead(`customer:${quoteId}`, () => getQuoteCustomerAction(quoteId))).then((r) => { if (!live) return; if (r.ok && r.data) setV(r.data); else failed(r.error ?? "Could not load the customer details."); }).catch(() => { if (live) failed("Could not load the customer details."); });
     return () => { live = false; };
   }, [quoteId]);
 
