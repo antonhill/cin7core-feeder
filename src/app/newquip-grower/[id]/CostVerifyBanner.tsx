@@ -7,9 +7,9 @@ import type { NextAction } from "@/newquip/pricing/estimator";
 // already holds (nextCostVerifyAction); it has no controls and decides nothing.
 
 const TONE: Record<NextAction["tone"], string> = {
-  success: "border-emerald-300 bg-emerald-50 text-emerald-950",
-  warning: "border-amber-400 bg-amber-50 text-amber-950",
-  info: "border-indigo-300 bg-indigo-50 text-indigo-950",
+  success: "border-primary bg-slate-50 text-slate-800",
+  warning: "border-amber-400 bg-amber-50 text-amber-900",
+  info: "border-primary bg-primary-subtle text-slate-900",
   danger: "border-red-300 bg-red-50 text-red-950",
 };
 

@@ -27,15 +27,15 @@ export default async function GrowerTemplatePage() {
   return (
     <main className={pageContainerClass("wide")}>
       <ModuleHeader variant="workspace" module={SOLUTION_BUILDER_MODULE}>
-        <Link href="/newquip-grower" className="text-indigo-700 hover:underline">← Solution Builder quotes</Link> · Template detail
+        <Link href="/newquip-grower" className="text-primary hover:underline">← Solution Builder quotes</Link> · Template detail
       </ModuleHeader>
 
       <Panel className="mt-6">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">{TEMPLATE_HEADER.name}</h1>
           <Status tone="neutral">Version {TEMPLATE_HEADER.version}</Status>
-          <Status tone="success">{TEMPLATE_HEADER.status}</Status>
-          <Status tone="info">Read-only</Status>
+          <Status tone="neutral">{TEMPLATE_HEADER.status}</Status>
+          <Status tone="neutral">Read-only</Status>
         </div>
         <p className="mt-2 text-sm text-slate-600">{TEMPLATE_HEADER.note}</p>
         <p className="mt-1 text-xs text-slate-600">Rule set {GROWER_RULESET_VERSION} — frozen into every accepted quote.</p>
@@ -46,17 +46,17 @@ export default async function GrowerTemplatePage() {
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[1100px] text-left text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600">
-                <th scope="col" className="py-2 pr-3">#</th><th scope="col" className="py-2 pr-3">Section</th><th scope="col" className="py-2 pr-3">Required</th><th scope="col" className="py-2 pr-3">Rule reference</th>
+              <tr className="border-b border-slate-200 bg-slate-100 text-xs font-semibold text-slate-800">
+                <th scope="col" className="px-2 py-2 text-right">#</th><th scope="col" className="py-2 pr-3">Section</th><th scope="col" className="py-2 pr-3">Required</th><th scope="col" className="py-2 pr-3">Rule reference</th>
                 <th scope="col" className="py-2 pr-3">Current rule behaviour</th><th scope="col" className="py-2 pr-3">Product mapping</th><th scope="col" className="py-2">Override policy</th>
               </tr>
             </thead>
             <tbody>
               {sections.map((s) => (
-                <tr key={s.n} className="border-b border-slate-100 align-top">
-                  <td className="py-3 pr-3 tabular-nums text-slate-600">{s.n}</td>
+                <tr key={s.n} className="border-b border-slate-200 align-top">
+                  <td className="px-2 py-3 text-right tabular-nums text-slate-600">{s.n}</td>
                   <td className="py-3 pr-3 font-medium text-slate-900">{s.name}<div className="mt-1"><Status tone={s.treatment === "engineering_review" ? "warning" : s.treatment === "estimator_input" || s.treatment === "charge" ? "neutral" : "info"}>{TREATMENT_LABEL[s.treatment]}</Status></div></td>
-                  <td className="py-3 pr-3"><Status tone={s.required ? "primary" : "warning"}>{s.required ? "Required" : "Optional"}</Status><div className="mt-1 max-w-[190px] text-xs text-slate-600">{s.requirementNote}</div></td>
+                  <td className="py-3 pr-3"><Status tone="neutral">{s.required ? "Required" : "Optional"}</Status><div className="mt-1 max-w-[190px] text-xs text-slate-600">{s.requirementNote}</div></td>
                   <td className="py-3 pr-3 font-mono text-xs text-slate-600">{s.ruleRefs.map((r) => <div key={r}>{r}</div>)}</td>
                   <td className="py-3 pr-3 max-w-[340px] text-slate-700">{s.behaviour}</td>
                   <td className="py-3 pr-3 max-w-[260px] text-slate-700">{s.mappingRef}</td>
@@ -74,7 +74,7 @@ export default async function GrowerTemplatePage() {
           {register.map((i) => (
             <li key={i.n} className="rounded-md border border-slate-200 p-3">
               <div className="flex items-center gap-2"><span className="font-medium text-slate-900">{i.topic}</span>
-                <Status tone={i.disposition === "resolved" ? "success" : i.disposition === "manual_by_design" ? "neutral" : "warning"}>{i.disposition === "resolved" ? "Resolved" : i.disposition === "manual_by_design" ? "Manual by design" : "Post-POC"}</Status></div>
+                <Status tone="neutral">{i.disposition === "resolved" ? "Resolved" : i.disposition === "manual_by_design" ? "Manual by design" : "Post-POC"}</Status></div>
               <p className="mt-1 text-xs text-slate-600">{i.treatment}</p>
             </li>
           ))}

@@ -19,7 +19,7 @@ export function CommercialSummary({ view }: { view: ProjectView }) {
         {cells.map((k) => (
           <div key={k.label} className="min-w-0">
             <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600">{k.label}</dt>
-            <dd className={`mt-1 whitespace-nowrap text-lg font-bold tabular-nums ${k.emphasis ? "text-indigo-800" : "text-slate-900"}`}>{k.value}</dd>
+            <dd className={`mt-1 whitespace-nowrap text-lg font-bold tabular-nums ${k.emphasis ? "text-primary" : "text-slate-900"}`}>{k.value}</dd>
             {k.hint && <p className="text-xs text-slate-600">{k.hint}</p>}
           </div>
         ))}

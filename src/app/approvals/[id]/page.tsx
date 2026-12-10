@@ -12,6 +12,7 @@ import { Alert } from "@/components/ui/Alert";
 import { ActionFeedback, useKeyedActions } from "@/components/ui/action-feedback";
 import { ApprovalTimeline } from "@/components/ApprovalTimeline";
 import { Status } from "@/components/ui/Status";
+import { DetailList } from "@/components/ui/DetailList";
 import type { BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -109,13 +110,11 @@ export default function ApprovalDetailPage() {
 
       <Panel className="mt-4">
         <div className="flex flex-wrap items-center gap-2"><PanelTitle>Approval request {r.revision}</PanelTitle><Status tone={TONE[r.status]}>{STATUS_LABEL[r.status]}</Status>{r.admin_override && <Status tone="warning">administrator override</Status>}{late && <Status tone="danger">overdue</Status>}</div>
-        <dl className="mt-3 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          {([
+        <DetailList className="mt-3 max-w-2xl" labelWidth="11rem" rows={([
             ["Customer", r.customer_name ?? "-"], ["Project", r.project_ref ?? "-"], ["Amount (ex VAT)", rand(r.amount_cents)],
             ["Submitted by", r.prepared_by_email], ["Submitted at", formatSast(r.submitted_at)], ["Waiting", r.status === "PENDING" ? waitingLabel(r.submitted_at, now) : "-"],
             ...(d.stage ? [["Stage", d.stage.label]] : []), ["Assigned approver", r.assigned_to_email ?? (d.stage ? `any ${d.stage.role.toLowerCase().replace("_", " ")}` : "any manager")], ...(r.return_destination ? [["Returned to", r.return_destination === "ESTIMATOR" ? "The estimator" : "The preparer"]] : []), ["Due", r.due_at ? formatSast(r.due_at) : "-"],
-          ] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt className="text-xs text-slate-700">{k}</dt><dd className="font-medium text-slate-900 tabular-nums">{v}</dd></div>)}
-        </dl>
+          ] as Array<[string, string]>).map(([label, value]) => ({ label, value }))} />
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer text-slate-700">Audit details</summary>
           <dl className="mt-2 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -129,7 +128,7 @@ export default function ApprovalDetailPage() {
         <Panel key={s.title} className="mt-4">
           <PanelTitle>{s.title}</PanelTitle>
           {s.warning && <div className="mt-2"><Alert tone="warning">{s.warning}</Alert></div>}
-          {s.rows.length > 0 && <dl className="mt-2 grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">{s.rows.map(([k, v]) => <div key={k}><dt className="text-xs text-slate-700">{k}</dt><dd className="text-slate-900">{v}</dd></div>)}</dl>}
+          {s.rows.length > 0 && <DetailList className="mt-2 max-w-2xl" labelWidth="12rem" rows={s.rows.map(([label, value]) => ({ label, value }))} />}
           {s.items && s.items.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-slate-700">{s.items.map((i, n) => <li key={n}>{i}</li>)}</ul>}
         </Panel>
       ))}
@@ -139,7 +138,7 @@ export default function ApprovalDetailPage() {
           <PanelTitle>Decision recorded</PanelTitle>
           <p className="mt-2 text-sm text-slate-800"><Status tone={TONE[r.status]}>{STATUS_LABEL[r.status]}</Status> by <strong>{r.decided_by_name ?? r.decided_by_email}</strong> on {formatSast(r.decided_at)}.</p>
           {r.admin_override && <div className="mt-2"><Alert tone="warning"><strong>Administrator override of separation of duties.</strong> {r.decision_reason ? `Reason given: ${r.decision_reason}` : "No reason was recorded."}</Alert></div>}
-          {(() => { const bx = parseBaselineExceptionDecision(r.decision_reason); return bx ? <p className="mt-2 text-sm text-amber-900" data-testid="accepted-exception-line"><strong>{baselineExceptionLine(bx)}</strong>. Reason recorded: {bx.reason}</p> : null; })()}
+          {(() => { const bx = parseBaselineExceptionDecision(r.decision_reason); return bx ? <p className="mt-2 text-sm text-slate-900" data-testid="accepted-exception-line"><strong>{baselineExceptionLine(bx)}</strong>. Reason recorded: {bx.reason}</p> : null; })()}
           {!r.admin_override && r.decision_reason && !parseBaselineExceptionDecision(r.decision_reason) && <p className="mt-2 text-sm text-slate-700"><strong>Reason:</strong> {r.decision_reason}</p>}
           <ActionFeedback state={acts.stateOf("decision")} />
           <p className="mt-2 text-xs text-slate-600">This decision is final. It cannot be repeated or changed from here.</p>
@@ -159,7 +158,7 @@ export default function ApprovalDetailPage() {
           {d.can.withdraw && <p className="mt-2 text-xs text-slate-700" data-testid="withdraw-explain">Withdraw takes this submission back from review without a decision.</p>}
           <div className="mt-2"><DisabledReason id="decision-busy-why">{busyWhy}</DisabledReason></div>
           {mode && (
-            <div className="mt-3 max-w-2xl space-y-2 border-l-4 border-indigo-600 bg-slate-50 py-3 pl-4 pr-3 text-sm">
+            <div className="mt-3 max-w-2xl space-y-2 border-l-4 border-primary bg-slate-50 py-3 pl-4 pr-3 text-sm">
               <p>{mode === "APPROVE" ? "Approve" : mode === "RETURN" ? "Return" : mode === "REJECT" ? "Reject" : "Withdraw"} {DOC_TYPE_LABEL[r.doc_type].toLowerCase()} <strong>{r.doc_ref}</strong>, approval request {r.revision}, <strong>{rand(r.amount_cents)}</strong> ex VAT, submitted {formatSast(r.submitted_at)}?</p>
               <Input {...(overrideReasonHint && !reasonError(mode) ? { "aria-describedby": "override-reason-why" } : {})} label={mode === "RETURN" ? "What must change? (required)" : mode === "REJECT" ? "Reason for rejection (required)" : mode === "APPROVE" && d.can.needsOverride ? "Override reason (required)" : "Comment (optional)"} value={reason} onChange={(e) => { setReason(e.target.value); setReasonTouched(true); }} error={reasonError(mode)} />
               {!reasonError(mode) && <DisabledReason id="override-reason-why">{overrideReasonHint}</DisabledReason>}

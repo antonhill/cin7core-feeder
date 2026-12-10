@@ -27,14 +27,14 @@ export function EstimatorReturnNotice({ info, fmt, onOpenReview }: { info: Retur
   if (!info || info.destination !== "ESTIMATOR") return null;
   const t = returnNoticeText(info, fmt);
   return (
-    <details className="group mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 text-sm text-amber-950" data-testid="estimator-return-notice">
+    <details className="group mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 text-sm text-amber-900" data-testid="estimator-return-notice">
       <summary className="flex min-h-11 cursor-pointer items-center gap-x-2 py-1 group-open:items-start">
         <span className="shrink-0 font-semibold">{t.headline}</span>
         {t.detail && <span className="min-w-0 flex-1 truncate group-open:overflow-visible group-open:whitespace-normal" data-testid="estimator-return-reason">{t.detail}</span>}
-        <span className="shrink-0 text-xs font-semibold text-indigo-700">Details</span>
+        <span className="shrink-0 text-xs font-semibold text-primary">Details</span>
       </summary>
       {t.action && <p className="pb-2">{t.action}</p>}
-      {onOpenReview && <p className="pb-2"><button type="button" className="inline-flex min-h-11 items-center font-semibold text-indigo-700 underline" onClick={onOpenReview} data-testid="estimator-return-open-review">Open the Estimator review (Stage 2)</button></p>}
+      {onOpenReview && <p className="pb-2"><button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary underline" onClick={onOpenReview} data-testid="estimator-return-open-review">Open the Estimator review (Stage 2)</button></p>}
     </details>
   );
 }
@@ -44,7 +44,7 @@ export function EstimatorReturnNotice({ info, fmt, onOpenReview }: { info: Retur
 
 const sgn = (c: number, fmt: (cents: number) => string) => `${c > 0 ? "+" : c < 0 ? "−" : ""}${fmt(Math.abs(c))}`;
 const KIND_LABEL: Record<ChangeKind, string> = { added: "Added", removed: "Removed", changed: "Changed", unchanged: "Unchanged" };
-const KIND_STYLE: Record<ChangeKind, string> = { added: "bg-emerald-100 text-emerald-950", removed: "bg-rose-100 text-rose-950", changed: "bg-amber-100 text-amber-950", unchanged: "bg-slate-100 text-slate-800" };
+const KIND_STYLE: Record<ChangeKind, string> = { added: "bg-slate-50 text-slate-800", removed: "bg-rose-100 text-rose-950", changed: "bg-amber-100 text-amber-900", unchanged: "bg-slate-100 text-slate-800" };
 
 /** The one-line summary the banner shows without opening anything (pure, for tests). */
 export function repChangesSummary(c: RepRevisionChanges, fmt: (cents: number) => string): string {
@@ -109,7 +109,7 @@ export function RepChangesPanel({ changes, fmt, reason }: { changes: RepRevision
       {!c.available && <p className="mt-1 text-[13px] text-slate-800" data-testid="rep-changes-unavailable">{c.unavailableReason === "NOT_PRICED" ? "There is no priced quotation to compare yet." : "The itemised comparison is not available for this revision: the quotation you confirmed was not recorded line by line. The totals above are all that can be compared reliably."}</p>}
       {c.available && (
         <details className="mt-2" data-testid="rep-changes-details">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white" data-testid="view-changes">View Changes</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg bg-primary px-4 text-sm font-semibold text-white" data-testid="view-changes">View Changes</summary>
           {!c.anyChange ? <p className="mt-2 font-medium" data-testid="rep-changes-none">No customer-facing quotation changes detected</p> : (
             <div className="mt-2">
               {reason && <p className="text-[13px]" data-testid="rep-changes-reason"><span className="font-semibold">Reason given: </span>{reason}</p>}
@@ -131,7 +131,7 @@ export function RepChangesPanel({ changes, fmt, reason }: { changes: RepRevision
               )}
               {same.length > 0 && (
                 <details className="mt-2 border-t border-amber-200 pt-2" data-testid="rep-changes-unchanged">
-                  <summary className="min-h-11 cursor-pointer py-2 text-[13px] font-semibold text-indigo-800">{same.length} unchanged {same.length === 1 ? "line" : "lines"}</summary>
+                  <summary className="min-h-11 cursor-pointer py-2 text-[13px] font-semibold text-primary">{same.length} unchanged {same.length === 1 ? "line" : "lines"}</summary>
                   <ul>{same.map((l) => <LineRow key={l.key} l={l} fmt={fmt} />)}</ul>
                 </details>
               )}

@@ -53,11 +53,11 @@ export default function RolesPage() {
         <p className="mt-1 text-sm text-slate-600">One person can hold several roles. Until someone is given an explicit role they keep the organisation-tier behaviour (member = salesperson + estimator, owner/admin = also manager). Once roles are assigned, switch on strict roles so that only explicit roles count.</p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-slate-600"><th className="py-1 pr-3">User</th><th className="pr-3">Tier</th>{FUNCTIONAL_ROLES.map((r) => <th key={r} className="px-2" title={ROLE_DESCRIPTION[r]}>{ROLE_LABEL[r]}</th>)}</tr></thead>
+            <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th className="px-2 py-2">User</th><th className="px-2">Tier</th>{FUNCTIONAL_ROLES.map((r) => <th key={r} className="px-2" title={ROLE_DESCRIPTION[r]}>{ROLE_LABEL[r]}</th>)}</tr></thead>
             <tbody>
               {d.users.map((u) => (
-                <tr key={u.userId} className="border-t border-slate-100">
-                  <td className="py-1 pr-3">{u.email}</td><td className="pr-3 text-xs text-slate-600">{u.tier}</td>
+                <tr key={u.userId} className="border-b border-slate-200">
+                  <td className="px-2 py-1.5">{u.email}</td><td className="px-2 text-xs text-slate-600">{u.tier}</td>
                   {FUNCTIONAL_ROLES.map((r) => (
                     <td key={r} className="px-2 text-center">
                       <input type="checkbox" aria-label={`${u.email} ${ROLE_LABEL[r]}`} disabled={!canEdit || busy} checked={u.roles.includes(r)}

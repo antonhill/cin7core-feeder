@@ -441,15 +441,15 @@ describe("UX-006 PR B: technical identifiers live in collapsed Audit details", (
     const d = inAudit(fp)!;
     expect(d.open).toBe(false);
     expect(d.querySelector("summary")!.getAttribute("aria-label")).toBe("Audit details for revision 1, version 1");
-    const line = d.parentElement!.querySelector("span")!;
+    const line = d.parentElement!.querySelector("dl")!;
     expect(line.textContent).toContain("2 KB");
     expect(line.textContent).not.toMatch(/sha256|abcdef/);
   }, 60000);
   it("Stage 5: the evidence sentence is plain; the document id and every hash are inside that response's Audit details", async () => {
     await open({ stage: "5", roles: ["MANAGER"], row: FINAL, delivery: delivery({ status: "CUSTOMER_ACCEPTED", accepted: true, latestDocumentId: "d0", responses: [response] }) });
     const list = await screen.findByTestId("response-history", {}, { timeout: 8000 });
-    const ev = [...list.querySelectorAll("div")].find((n) => n.textContent?.startsWith("Evidence:"))!;
-    expect(ev.textContent).toContain("Customer response link · Anton (Spark, anton@x.co) accepted quotation NQ-Q-0029, revision 1 and confirmed being authorised. Comment: thanks"); // the company/email parenthetical and the comment stay
+    const ev = [...list.querySelectorAll("dd")].find((n) => n.previousElementSibling?.textContent === "Evidence")!.closest("dl")!;
+    expect(ev.textContent).toContain("EvidenceCustomer response linkNoteAnton (Spark, anton@x.co) accepted quotation NQ-Q-0029, revision 1 and confirmed being authorised. Comment: thanks"); // the company/email parenthetical and the comment stay
     expect(ev.textContent).not.toContain(UUID);
     expect(ev.textContent).not.toContain(SHA);
     const d = screen.getByTestId("audit-details-r1") as HTMLDetailsElement;

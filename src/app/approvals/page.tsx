@@ -70,7 +70,7 @@ export default function ApprovalsPage() {
 
       {s.awaitingMe > 0 && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400 bg-amber-50 px-4 py-3" data-testid="awaiting-me">
-          <p className="text-sm text-amber-900"><strong className="tabular-nums">{s.awaitingMe}</strong> {s.awaitingMe === 1 ? "approval is" : "approvals are"} waiting for your decision.</p>
+          <p className="text-sm text-slate-900"><strong className="tabular-nums">{s.awaitingMe}</strong> {s.awaitingMe === 1 ? "approval is" : "approvals are"} waiting for your decision.</p>
           <Button size="sm" onClick={() => { setTab("queue"); setF({ mine: true, status: "PENDING" }); }}>Show what needs my decision</Button>
         </div>
       )}
@@ -100,21 +100,22 @@ export default function ApprovalsPage() {
             {d.rows.length === 0 ? <p className="text-sm text-slate-600">{d.available ? (activeFilters(f).length ? "Nothing matches these filters. Use Clear filters to see every approval." : "Nothing to show.") : "No approvals yet."}</p> : (
               <>
               <p className="mb-2 text-sm text-slate-700" data-testid="queue-count">{d.rows.length} {d.rows.length === 1 ? "approval" : "approvals"}: <strong>{d.rows.filter((r) => r.status === "PENDING").length} pending</strong>, {d.rows.filter((r) => r.status !== "PENDING").length} completed or returned.</p>
-              <Table scrollLabel="Approvals queue">
-                <THead><TR>{["Reference", "Project", "Customer", "Type", "Amount (ex VAT)", "Submitted", "Stage", "Assigned approver", "Status", "Waiting", "Due"].map((h) => <TH key={h} align={h.startsWith("Amount") ? "right" : "left"}>{h}</TH>)}</TR></THead>
+              <Table scrollLabel="Approvals queue" className="min-w-[1180px] table-fixed">
+                <colgroup><col className="w-[8rem]" /><col className="w-[6.5rem]" /><col className="w-[9rem]" /><col className="w-[6.5rem]" /><col className="w-[8.5rem]" /><col className="w-[11rem]" /><col className="w-[7.5rem]" /><col className="w-[9rem]" /><col className="w-[8rem]" /><col className="w-[5.5rem]" /><col className="w-[8.5rem]" /></colgroup>
+                <THead><TR>{["Reference", "Project", "Customer", "Type", "Amount (ex VAT)", "Submitted", "Stage", "Assigned approver", "Status", "Waiting", "Due"].map((h) => <TH key={h} align={h.startsWith("Amount") ? "right" : "left"} className={`text-slate-800 ${h === "Status" ? "border-l border-slate-200" : ""}`}>{h}</TH>)}</TR></THead>
                 <TBody>
                   {d.rows.map((r) => {
                     const late = r.status === "PENDING" && isOverdue(r.due_at, d.nowIso);
                     const mine = r.status === "PENDING" && d.awaitingMeIds.includes(r.id);
                     return (
                       <TR key={r.id} flagged={mine ? "warning" : undefined} className={r.status === "PENDING" ? "" : "bg-slate-50"}>
-                        <TD><Link href={`/approvals/${r.id}`} className="font-medium text-blue-700 underline">{r.doc_ref}</Link><div className="text-xs text-slate-600">rev {r.revision}</div>{mine && <div className="mt-1"><Status tone="warning">Your decision</Status></div>}</TD>
-                        <TD>{r.project_ref ?? "-"}</TD><TD>{r.customer_name ?? "-"}</TD><TD>{DOC_TYPE_LABEL[r.doc_type]}</TD>
+                        <TD><Link href={`/approvals/${r.id}`} className="font-medium text-primary underline">{r.doc_ref}</Link><div className="text-xs text-slate-600">rev {r.revision}</div>{mine && <div className="mt-1"><Status tone="warning">Your decision</Status></div>}</TD>
+                        <TD className="break-words">{r.project_ref ?? "-"}</TD><TD className="break-words">{r.customer_name ?? "-"}</TD><TD>{DOC_TYPE_LABEL[r.doc_type]}</TD>
                         <TD align="right" className="whitespace-nowrap tabular-nums">{rand(r.amount_cents)}</TD>
-                        <TD className="text-xs"><div>{r.prepared_by_email}</div><div className="whitespace-nowrap text-slate-600">{formatSast(r.submitted_at)}</div></TD>
+                        <TD className="text-xs"><div className="break-all">{r.prepared_by_email}</div><div className="whitespace-nowrap text-slate-600">{formatSast(r.submitted_at)}</div></TD>
                         <TD className="text-xs">{r.stage === "ESTIMATOR" ? "Estimator review" : r.doc_type === "QUOTE" ? "Manager approval" : "Approval"}</TD>
-                        <TD className="text-xs">{r.assigned_to_email ?? (r.stage_role ? `any ${r.stage_role.toLowerCase().replace("_", " ")}` : "any manager")}</TD>
-                        <TD><Status tone={TONE[r.status]}>{STATUS_LABEL[r.status]}</Status>{r.admin_override && <Status tone="warning">override</Status>}</TD>
+                        <TD className="break-all text-xs">{r.assigned_to_email ?? (r.stage_role ? `any ${r.stage_role.toLowerCase().replace("_", " ")}` : "any manager")}</TD>
+                        <TD className="border-l border-slate-200"><Status tone={TONE[r.status]}>{STATUS_LABEL[r.status]}</Status>{r.admin_override && <div className="mt-1"><Status tone="warning">override</Status></div>}</TD>
                         <TD className="whitespace-nowrap text-xs">{r.status === "PENDING" ? waitingLabel(r.submitted_at, d.nowIso) : "-"}</TD>
                         <TD className={`whitespace-nowrap text-xs ${late ? "font-medium text-red-700" : ""}`}>{r.due_at ? formatSast(r.due_at) : "-"}{late ? " (overdue)" : ""}</TD>
                       </TR>

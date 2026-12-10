@@ -16,26 +16,26 @@ const CHECKS: Array<[keyof TaskIndicators, string]> = [["mapping", "Mapping"], [
 export function ReadinessList({ value }: { value: TaskIndicators }) {
   return (
     <ul aria-label="Readiness checks" className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-700" data-testid="editor-readiness">
-      {CHECKS.filter(([k]) => value[k] !== "na").map(([k, name]) => <li key={k}><span className="text-slate-600">{name}:</span> <strong className={value[k] === "done" ? "text-emerald-800" : value[k] === "open" ? "text-amber-900" : "text-slate-600"}>{WORD[value[k]]}</strong></li>)}
+      {CHECKS.filter(([k]) => value[k] !== "na").map(([k, name]) => <li key={k}><span className="text-slate-600">{name}:</span> <strong className={value[k] === "done" ? "text-slate-800" : value[k] === "open" ? "text-amber-900" : "text-slate-600"}>{WORD[value[k]]}</strong></li>)}
     </ul>
   );
 }
 
 const STATUS_CLASS: Record<StatusWord, string> = {
-  "Confirmation needed": "bg-amber-100 text-amber-950", "Supplier cost needed": "bg-amber-100 text-amber-950", "Product selection needed": "bg-amber-100 text-amber-950", "Component pricing needed": "bg-amber-100 text-amber-950", "Price needed": "bg-amber-100 text-amber-950",
-  "Evidence needed": "bg-amber-100 text-amber-950", Provisional: "bg-amber-800 text-white", Complete: "bg-emerald-100 text-emerald-900",
+  "Confirmation needed": "bg-amber-50 text-amber-900", "Supplier cost needed": "bg-amber-50 text-amber-900", "Product selection needed": "bg-amber-50 text-amber-900", "Component pricing needed": "bg-amber-50 text-amber-900", "Price needed": "bg-amber-50 text-amber-900",
+  "Evidence needed": "bg-amber-50 text-amber-900", Provisional: "bg-amber-50 text-amber-900", Complete: "text-slate-800",
 };
 export const StatusChip = ({ word }: { word: StatusWord }) => <span className={`inline-flex items-center whitespace-nowrap rounded px-2 py-0.5 text-xs font-bold ${STATUS_CLASS[word]}`} data-testid="row-status">{word}</span>;
 
-const TAG_CLASS: Record<TaskTag, string> = { PRICE: "bg-blue-700 text-white", COST: "bg-blue-700 text-white", PRODUCT: "border-2 border-purple-800 bg-white text-purple-900", COMPONENTS: "border-2 border-purple-800 bg-white text-purple-900" };
+const TAG_CLASS: Record<TaskTag, string> = { PRICE: "border border-slate-400 bg-white text-slate-800", COST: "border border-slate-400 bg-white text-slate-800", PRODUCT: "border border-slate-400 bg-white text-slate-800", COMPONENTS: "border border-slate-400 bg-white text-slate-800" };
 export const Tag = ({ t }: { t: TaskTag }) => <span className={`inline-flex h-[22px] items-center rounded px-2 text-xs font-bold tracking-wide ${TAG_CLASS[t]}`}>{t}</span>;
 
 /** ONE line of the open list: its name, ONE plain-English status and ONE action button. The four readiness checks live in the product editor. */
 export function OpenRow({ n, id, plain, testId, dataState, label, tags, meta, why, status, action, active, onAct, canEdit, children }: { n: number; id: string; plain?: boolean; testId?: string; dataState?: string; label: string; tags?: TaskTag[]; meta: string; why: string; status: StatusWord; action: string; active: boolean; onAct: () => void; canEdit: boolean; children?: ReactNode }) {
   return (
-    <li className={`border-b border-slate-200 px-4 py-2.5 sm:px-5 ${active ? "bg-sky-50" : ""}`} data-testid={testId ?? `task-${id}`} data-state={dataState}>
+    <li className={`border-b border-slate-200 px-4 py-2.5 sm:px-5 ${active ? "bg-primary-subtle" : ""}`} data-testid={testId ?? `task-${id}`} data-state={dataState}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${active ? "border-blue-700 bg-blue-700 text-white" : "border-slate-600 text-slate-900"}`} aria-hidden>{n}</span>
+        <span className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${active ? "border-primary bg-primary text-white" : "border-slate-600 text-slate-900"}`} aria-hidden>{n}</span>
         <div className="min-w-0 flex-[1_1_14rem]">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><strong className="text-[15px] text-slate-900">{label}</strong><StatusChip word={status} />{(tags ?? []).map((t) => <Tag key={t} t={t} />)}<span className="text-sm tabular-nums text-slate-600">{meta}</span></div>
           <p className="mt-0.5 text-[13px] text-slate-800">{why}</p>
@@ -49,9 +49,9 @@ export function OpenRow({ n, id, plain, testId, dataState, label, tags, meta, wh
 
 export function NextActionBar({ next, onAction }: { next: NextAction; onAction: (() => void) | null }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950 px-5 py-3 text-white" data-testid="next-action" role="status">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary px-5 py-3 text-white" data-testid="next-action" role="status">
       <div className="min-w-0 flex-[1_1_16rem]"><p className="text-xs font-semibold tracking-widest opacity-85">NEXT ACTION</p><p className="text-lg font-bold leading-snug">{next.headline}</p>{next.detail && <p className="mt-0.5 text-sm opacity-90">{next.detail}</p>}</div>
-      {next.button && onAction && <button type="button" onClick={onAction} className="inline-flex min-h-11 items-center rounded-lg bg-white px-5 text-sm font-semibold text-sky-950 hover:bg-slate-100">{next.button}</button>}
+      {next.button && onAction && <button type="button" onClick={onAction} className="inline-flex min-h-11 items-center rounded-lg bg-white px-5 text-sm font-semibold text-slate-900 hover:bg-slate-100">{next.button}</button>}
     </div>
   );
 }
@@ -94,8 +94,8 @@ function EvidenceRecorder({ line, canEdit, onRecord }: { line: CompleteLine; can
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-1" data-testid={`evidence-${line.id}`} data-state={ev.state}>
-      <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-bold ${ev.state === "recorded" ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>{ev.state === "recorded" ? "Evidence recorded" : ev.state === "outdated" ? "Evidence outdated" : "Evidence needed"}</span>
-      {canEdit && <button type="button" className="ml-2 min-h-11 text-xs font-semibold text-blue-800 underline" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{ev.state === "recorded" ? "Change evidence" : "Record evidence"}</button>}
+      <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-bold ${ev.state === "recorded" ? "bg-slate-50 text-slate-800" : "bg-amber-50 text-amber-900"}`}>{ev.state === "recorded" ? "Evidence recorded" : ev.state === "outdated" ? "Evidence outdated" : "Evidence needed"}</span>
+      {canEdit && <button type="button" className="ml-2 min-h-11 text-xs font-semibold text-primary underline" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{ev.state === "recorded" ? "Change evidence" : "Record evidence"}</button>}
       {open && <EvidenceForm line={line} onRecord={onRecord} onDone={() => setOpen(false)} />}
     </div>
   );
@@ -107,14 +107,14 @@ export function CompleteGroup({ lines, charges, onEdit, canEdit, onRecordEvidenc
   const chargesTotal = charges.reduce((a, c) => a + (c.amountExTax ?? 0), 0);
   return (
     <details className="group overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="complete-group">
-      <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 px-4 py-2.5 sm:px-5"><h2 id="ws-complete" className="text-base font-bold text-emerald-800">Complete <span className="font-medium text-slate-700" data-testid="complete-count">· {lines.length} line{lines.length === 1 ? "" : "s"} · {charges.length} charge{charges.length === 1 ? "" : "s"}{provisionalCount > 0 && <strong className="text-amber-900" data-testid="complete-provisional"> · {provisionalCount} provisional</strong>}</span></h2><span className="text-xs font-semibold text-blue-800 underline group-open:hidden">Show</span><span className="hidden text-xs font-semibold text-blue-800 underline group-open:inline">Hide</span></summary>
+      <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 px-4 py-2.5 sm:px-5"><h2 id="ws-complete" className="text-base font-bold text-slate-900">Complete <span className="font-medium text-slate-700" data-testid="complete-count">· {lines.length} line{lines.length === 1 ? "" : "s"} · {charges.length} charge{charges.length === 1 ? "" : "s"}{provisionalCount > 0 && <strong className="text-amber-900" data-testid="complete-provisional"> · {provisionalCount} provisional</strong>}</span></h2><span className="text-xs font-semibold text-primary underline group-open:hidden">Show</span><span className="hidden text-xs font-semibold text-primary underline group-open:inline">Hide</span></summary>
       <div className="overflow-x-auto border-t border-slate-200"><table className="w-full min-w-[480px] text-sm">
-        <thead><tr className="text-left text-xs text-slate-700"><th scope="col" className="px-4 py-2 font-semibold sm:px-5">LINE</th><th scope="col" className="px-2 py-2 font-semibold">HOW IT WAS RESOLVED</th><th scope="col" className="px-2 py-2 text-right font-semibold">QTY × UNIT</th><th scope="col" className="px-4 py-2 text-right font-semibold sm:px-5">EX VAT</th></tr></thead>
+        <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="px-4 py-2 font-semibold sm:px-5">LINE</th><th scope="col" className="px-2 py-2 font-semibold">HOW IT WAS RESOLVED</th><th scope="col" className="px-2 py-2 text-right font-semibold">QTY × UNIT</th><th scope="col" className="px-4 py-2 text-right font-semibold sm:px-5">EX VAT</th></tr></thead>
         <tbody>
           {lines.map((c) => (
             <tr key={c.id} className="border-t border-slate-200" data-testid={`complete-${c.id}`}>
-              <td className="px-4 py-2.5 sm:px-5"><span aria-hidden className="text-emerald-700">✓ </span>{c.label}{c.provisional && <span className="ml-2 rounded bg-amber-800 px-1.5 py-0.5 text-xs font-bold text-white">PROVISIONAL</span>}</td>
-              <td className="px-2 py-2.5 text-slate-700">{c.how}{c.manual && <details className="mt-1" data-testid={`manual-detail-${c.id}`}><summary className="cursor-pointer font-semibold text-blue-800">Reason and evidence</summary><dl className="mt-1 text-[13px] text-slate-900"><dt className="font-semibold">Reason</dt><dd className="whitespace-pre-wrap break-words">{c.manual.reason || "—"}</dd><dt className="mt-1 font-semibold">Evidence</dt><dd className="whitespace-pre-wrap break-words">{c.manual.evidence || (c.manual.legacy ? "Not recorded separately (an earlier entry): add it by editing." : "—")}</dd></dl></details>}{!c.estimatorPriced && canEdit && <> · <button type="button" className="font-semibold text-blue-800 underline" onClick={() => onEdit(c.id)}>Edit</button></>}{c.evidence && onRecordEvidence && <EvidenceRecorder line={c} canEdit={canEdit} onRecord={onRecordEvidence} />}</td>
+              <td className="px-4 py-2.5 sm:px-5">{c.label}{c.provisional && <span className="ml-2 rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-900">Provisional</span>}</td>
+              <td className="px-2 py-2.5 text-slate-700">{c.how}{c.manual && <details className="mt-1" data-testid={`manual-detail-${c.id}`}><summary className="cursor-pointer font-semibold text-primary">Reason and evidence</summary><dl className="mt-1 text-[13px] text-slate-900"><dt className="font-semibold">Reason</dt><dd className="whitespace-pre-wrap break-words">{c.manual.reason || "—"}</dd><dt className="mt-1 font-semibold">Evidence</dt><dd className="whitespace-pre-wrap break-words">{c.manual.evidence || (c.manual.legacy ? "Not recorded separately (an earlier entry): add it by editing." : "—")}</dd></dl></details>}{!c.estimatorPriced && canEdit && <> · <button type="button" className="font-semibold text-primary underline" onClick={() => onEdit(c.id)}>Edit</button></>}{c.evidence && onRecordEvidence && <EvidenceRecorder line={c} canEdit={canEdit} onRecord={onRecordEvidence} />}</td>
               <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{c.quantity ?? "—"} × {c.unit == null ? "—" : money(c.unit)}</td>
               <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums sm:px-5">{c.revenue == null ? "—" : money(c.revenue)}</td>
             </tr>
@@ -143,7 +143,7 @@ export function SummaryPanel({ s }: { s: Summary }) {
       <Row label={<span className="text-slate-600">VAT 15%{partial ? " on this partial" : ""}</span>} value={<span className="text-slate-600">{money(s.vat)}</span>} />
       <Row label={<span className="text-slate-600">Incl VAT{partial ? ", partial" : ""}</span>} value={<span className="text-slate-600">{money(s.totalIncVat)}</span>} />
       {s.excluded.length > 0 && (
-        <div className="rounded-lg border border-amber-600 bg-amber-50 p-2.5 text-[13px] text-amber-950" data-testid="excluded-lines">
+        <div className="rounded-lg border border-amber-600 bg-amber-50 p-2.5 text-[13px] text-amber-900" data-testid="excluded-lines">
           <p className="font-bold">Excluded from this total until costed</p>
           <p className="mt-0.5">Priced at handover; not in the total above.</p>
           <ul className="mt-1.5 flex flex-col gap-1">{s.excluded.map((e) => <li key={e.id} className="flex items-baseline justify-between gap-3" data-testid={`excluded-${e.id}`}><span className="min-w-0">{e.label} <span className="text-amber-900">· {e.why}</span></span><span className="shrink-0 whitespace-nowrap tabular-nums">was {money(e.previous)}</span></li>)}</ul>
@@ -201,14 +201,14 @@ export function WorkspaceHeader({ name, reference, customer, rooms, basis, stage
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><h2 className="text-xl font-bold text-slate-900" data-testid="header-name">{name}</h2><span className="rounded border border-amber-600 bg-amber-50 px-2 py-0.5 text-xs font-bold tracking-wide text-amber-900" data-testid="header-stage">{stageLabel}</span></div>
           <p className="mt-0.5 text-sm text-slate-700" data-testid="header-sub"><span data-testid="header-ref">{reference}</span> · {customer} · {rooms} room{rooms === 1 ? "" : "s"} · {basis}</p>
         </div>
-        <div className="min-w-0 flex-[0_1_16rem]"><p className={`text-xs font-semibold tracking-wider ${s.totalKind === "confirmed" ? "text-emerald-800" : "text-amber-900"}`} data-testid="header-total-label">{s.totalLabel}</p><p className="text-2xl font-bold tabular-nums" data-testid="header-total">{money(s.totalExVat)}</p><p className="text-xs text-slate-700" data-testid="header-total-note">{s.totalKind === "confirmed" ? "Matches the Rep's amount." : "Not a contract value."}</p></div>
+        <div className="min-w-0 flex-[0_1_16rem]"><p className={`text-xs font-semibold tracking-wider ${s.totalKind === "confirmed" ? "text-slate-800" : "text-amber-900"}`} data-testid="header-total-label">{s.totalLabel}</p><p className="text-2xl font-bold tabular-nums" data-testid="header-total">{money(s.totalExVat)}</p><p className="text-xs text-slate-700" data-testid="header-total-note">{s.totalKind === "confirmed" ? "Matches the Rep's amount." : "Not a contract value."}</p></div>
         <div className="min-w-0 flex-[0_1_14rem]"><p className="text-xs font-semibold tracking-wider text-slate-600">REP-CONFIRMED (INDICATIVE)</p><p className="text-lg font-bold tabular-nums" data-testid="header-confirmed">{s.confirmedCents === null ? "none yet" : money(s.confirmedCents / 100)}</p>{s.confirmedCents !== null && <p className="text-xs text-slate-700" data-testid="header-confirmed-note">Not an approved price.</p>}</div>
         <div className="min-w-0 flex-[0_1_8rem]"><p className="text-xs font-semibold tracking-wider text-slate-600">NEEDS YOU</p><p className="text-lg font-bold" data-testid="header-outstanding">{outstanding === 0 ? "Nothing open" : `${outstanding} item${outstanding === 1 ? "" : "s"}`}</p></div>
       </div>
       {(phases || details) && (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-slate-100 pt-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-slate-200 pt-2">
           {phases}
-          {details && <details className="group w-full" data-testid="header-details"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-blue-800 underline">Details and history</summary><div className="mt-2 flex flex-col gap-3 text-sm">{details}</div></details>}
+          {details && <details className="group w-full" data-testid="header-details"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary underline">Details and history</summary><div className="mt-2 flex flex-col gap-3 text-sm">{details}</div></details>}
         </div>
       )}
     </header>

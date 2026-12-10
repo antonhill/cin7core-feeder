@@ -164,7 +164,7 @@ describe("the itemised cost review is on the workspace", () => {
   it("lists every costed product with cost, FX, freight, landed, total, selling, margin and verification; missing values are named, and no uplift is invented", async () => {
     mount({}, { view: { rows, costs: { required: 2, verified: 0 }, totals: { margin: null }, currencies: [] } as never });
     const box = await screen.findByTestId("cost-review");
-    expect(within(box).getByTestId("cost-review-counts").textContent).toBe("0 verified · 1 needs verification · 0 provisional · 1 missing cost");
+    expect(within(box).getByTestId("cost-review-counts").textContent).toBe("Verified0Needs verification1Provisional0Missing cost1");
     expect(within(box).getByTestId("status-legend").textContent).toMatch(/Verified[\s\S]*Needs verification[\s\S]*Missing cost[\s\S]*Provisional/); // explained ONCE
     expect(box.textContent!.match(/independently verified/g)?.length ?? 0).toBeLessThanOrEqual(2); // not repeated in every row
     const slat = within(box).getByTestId("cost-review-NQ1161");

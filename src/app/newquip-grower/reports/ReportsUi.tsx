@@ -19,9 +19,9 @@ export const REPORT_LINKS = [
 export function ReportTabs({ active, canSeeCost }: { active: string; canSeeCost: boolean }) {
   return (
     <nav aria-label="Reports" className="-mx-1 flex flex-wrap gap-1 border-b border-slate-200 pb-3">
-      <Link href="/newquip-grower/reports" className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm ${active === "home" ? "bg-primary-subtle font-semibold text-indigo-900" : "font-medium text-slate-700 hover:bg-slate-100"}`}>All reports</Link>
+      <Link href="/newquip-grower/reports" className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm ${active === "home" ? "bg-primary-subtle font-semibold text-primary" : "font-medium text-slate-700 hover:bg-slate-100"}`}>All reports</Link>
       {REPORT_LINKS.filter((r) => !r.cost || canSeeCost).map((r) => (
-        <Link key={r.kind} href={r.href} aria-current={active === r.kind ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm ${active === r.kind ? "bg-primary-subtle font-semibold text-indigo-900" : "font-medium text-slate-700 hover:bg-slate-100"}`}>{r.label}</Link>
+        <Link key={r.kind} href={r.href} aria-current={active === r.kind ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm ${active === r.kind ? "bg-primary-subtle font-semibold text-primary" : "font-medium text-slate-700 hover:bg-slate-100"}`}>{r.label}</Link>
       ))}
     </nav>
   );
@@ -29,13 +29,13 @@ export function ReportTabs({ active, canSeeCost }: { active: string; canSeeCost:
 
 export function Kpi({ label, value, note, href, tone }: { label: string; value: string | number; note?: string; href?: string; tone?: "warn" }) {
   const body = (
-    <div className={`h-full rounded-lg border bg-white p-4 shadow-sm ${tone === "warn" ? "border-amber-300" : "border-slate-200"} ${href ? "hover:border-indigo-300" : ""}`}>
+    <div className={`h-full rounded-lg border bg-white p-4 shadow-sm ${tone === "warn" ? "border-amber-300" : "border-slate-200"} ${href ? "hover:border-primary" : ""}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{value}</p>
       {note && <p className="mt-1 text-xs text-slate-600">{note}</p>}
     </div>
   );
-  return href ? <Link href={href} className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{body}</Link> : body;
+  return href ? <Link href={href} className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{body}</Link> : body;
 }
 
 /** A horizontal bar list: the one chart style used (it states the number next to the bar, so the chart never needs a legend or tooltip). */
@@ -46,10 +46,10 @@ export function Bars({ rows, label }: { rows: Array<{ label: string; count: numb
       {rows.map((r) => (
         <li key={r.label} className="text-sm">
           <div className="flex items-baseline justify-between gap-3">
-            {r.href ? <Link href={r.href} className="text-indigo-800 hover:underline">{r.label}</Link> : <span className="text-slate-800">{r.label}</span>}
-            <span className="tabular-nums text-slate-700">{r.count}{r.note ? ` · ${r.note}` : ""}</span>
+            {r.href ? <Link href={r.href} className="text-primary hover:underline">{r.label}</Link> : <span className="text-slate-800">{r.label}</span>}
+            <span className="text-right tabular-nums text-slate-700">{r.count}{r.note ? <span className="ml-3 text-xs text-slate-600">{r.note}</span> : null}</span>
           </div>
-          <div className="mt-1 h-2 rounded bg-slate-100" aria-hidden><div className="h-2 rounded bg-indigo-500" style={{ width: `${Math.max(2, Math.round((r.count / max) * 100))}%` }} /></div>
+          <div className="mt-1 h-2 rounded bg-slate-100" aria-hidden><div className="h-2 rounded bg-primary" style={{ width: `${Math.max(2, Math.round((r.count / max) * 100))}%` }} /></div>
         </li>
       ))}
     </ul>
@@ -64,7 +64,7 @@ const CAT_TONE: Partial<Record<Category, BadgeTone>> = { COMPLETE: "success", AW
 export const StageBadge = ({ c, children }: { c: Category; children: React.ReactNode }) => <Status tone={CAT_TONE[c] ?? "neutral"}>{children}</Status>;
 
 export function QuoteLink({ r }: { r: Pick<PipelineRow, "href" | "quoteRef" | "revision"> }) {
-  return <><Link href={r.href} className="inline-flex min-h-11 items-center font-medium text-indigo-700 hover:underline">{r.quoteRef}</Link> <span className="text-xs text-slate-600">rev {r.revision}</span></>;
+  return <><Link href={r.href} className="inline-flex min-h-11 items-center font-medium text-primary hover:underline">{r.quoteRef}</Link> <span className="text-xs text-slate-600">rev {r.revision}</span></>;
 }
 
 export function FilterForm({ action, values, children, exportHref }: { action: string; values: Record<string, string | undefined>; children?: React.ReactNode; exportHref: string }) {
@@ -77,7 +77,7 @@ export function FilterForm({ action, values, children, exportHref }: { action: s
     <form method="get" action={action} className="mt-4 flex flex-wrap items-end gap-3" aria-label="Report filters">
       {f("from", "Created from", "date")}{f("to", "Created to", "date")}{f("q", "Search", "search", { placeholder: "Quote, customer or site" })}
       {children}
-      <button type="submit" className="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500">Apply</button>
+      <button type="submit" className="min-h-11 rounded-md bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover">Apply</button>
       <Link href={action} className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-slate-700 hover:bg-slate-100">Clear</Link>
       <a href={exportHref} className="ml-auto inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50" data-testid="export-xlsx">Export to Excel</a>
     </form>
@@ -98,7 +98,7 @@ export function Pager({ base, query, page, pages, total }: { base: string; query
   const href = (p: number) => { const q = new URLSearchParams(query); q.set("page", String(p)); return `${base}?${q.toString()}`; };
   return (
     <div className="mt-3 flex items-center justify-between gap-3 text-sm text-slate-700">
-      <span>{total} result{total === 1 ? "" : "s"} · page {page} of {pages}</span>
+      <span>{total} result{total === 1 ? "" : "s"}, page {page} of {pages}</span>
       <span className="flex gap-2">
         {page > 1 && <Link href={href(page - 1)} className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 hover:bg-slate-50">Previous</Link>}
         {page < pages && <Link href={href(page + 1)} className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 hover:bg-slate-50">Next</Link>}

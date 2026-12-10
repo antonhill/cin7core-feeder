@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailList } from "@/components/ui/DetailList";
 import type { ReactNode } from "react";
 import { rand } from "./phase-ux-format";
 
@@ -32,7 +33,7 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
       <div className="flex flex-wrap gap-3" data-testid="decision-facts">
         <Fact label="Selling total" testId="decision-totals">
           <p className="text-lg font-bold tabular-nums">{totals.exVat == null ? "—" : rand(totals.exVat)} <span className="text-xs font-medium text-slate-700">ex VAT</span></p>
-          <p className="tabular-nums text-slate-800">VAT {totals.vat == null ? "—" : rand(totals.vat)} · inc VAT {totals.incVat == null ? "—" : rand(totals.incVat)}</p>
+          <DetailList labelWidth="5rem" className="tabular-nums" rows={[{ label: "VAT", value: totals.vat == null ? "—" : rand(totals.vat) }, { label: "Inc VAT", value: totals.incVat == null ? "—" : rand(totals.incVat) }]} />
         </Fact>
         <Fact label="Supplier-cost verification" testId="decision-verification">
           {verification == null ? <span className="text-slate-700">Not applicable to this quotation</span>
@@ -40,14 +41,14 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
         </Fact>
         {margin && <Fact label="Commercial margin" testId="decision-margin"><p className="text-lg font-bold tabular-nums">{margin.value}</p><p className="text-slate-800">{margin.note}</p></Fact>}
         <Fact label="Estimator sign-off" testId="decision-signoff">
-          {signoff.state === "current" ? <><p className="font-semibold text-emerald-900">Signed off</p><p className="text-slate-800">{signoff.by ?? "Estimator"}{signoff.at ? ` · ${signoff.at}` : ""}</p></>
+          {signoff.state === "current" ? <><p className="font-semibold text-slate-800">Signed off</p><p className="text-slate-800">{signoff.by ?? "Estimator"}{signoff.at ? ` · ${signoff.at}` : ""}</p></>
             : signoff.state === "stale" ? <p className="font-semibold text-amber-900">Out of date: the quotation changed after sign-off.</p>
             : <p className="font-semibold text-amber-900">Not signed off yet.</p>}
         </Fact>
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white px-5 py-4" aria-labelledby="decision-open" data-testid="decision-open">
-        <h3 id="decision-open" className="text-base font-bold text-slate-900">Outstanding {exceptions.length === 0 ? <span className="text-emerald-800">· nothing open</span> : <span className="text-amber-900">· {exceptions.length}</span>}</h3>
+        <h3 id="decision-open" className="text-base font-bold text-slate-900">Outstanding {exceptions.length === 0 ? <span className="text-slate-800">· nothing open</span> : <span className="text-amber-900">· {exceptions.length}</span>}</h3>
         {exceptions.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-900">{exceptions.map((e) => <li key={e}>{e}</li>)}</ul>}
         {evidence.length > 0 && <p className="mt-2 text-sm text-slate-700" data-testid="decision-evidence">Pricing evidence: {evidence.length - evidenceOpen} of {evidence.length} recorded.</p>}
       </section>

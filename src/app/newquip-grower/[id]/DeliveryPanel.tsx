@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailList } from "@/components/ui/DetailList";
 import { PendingNotice } from "@/components/ui/action-feedback";
 import { OP } from "@/components/ui/operation-labels";
 import Link from "next/link";
@@ -113,7 +114,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
       {docs.previewAvailable && (
         <Alert tone="info">
           <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
-          <a className="mt-1 inline-block text-indigo-700 underline" data-testid="test-preview-link" href={`/api/newquip-quote-preview/${quoteId}`} target="_blank" rel="noreferrer">Open TEST-ONLY preview PDF</a>
+          <a className="mt-1 inline-block text-primary underline" data-testid="test-preview-link" href={`/api/newquip-quote-preview/${quoteId}`} target="_blank" rel="noreferrer">Open TEST-ONLY preview PDF</a>
           {docs.testEmailAvailable && (
             <div className="mt-2">
               <Button type="button" variant="secondary" data-testid="send-test-pdf-to-rep" loading={busy === "Sending the test PDF"} disabled={busy !== null}
@@ -133,8 +134,8 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
         <ul className="mt-2 divide-y rounded-md border border-slate-200 text-sm">
           {docs.documents.map((x) => (
             <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
-              <span>Revision {x.revision} · version {x.version} · issued {formatSast(x.issuedAt)} by {x.issuedBy} · {(x.byteSize / 1024).toFixed(0)} KB</span>
-              <a className="text-indigo-700 underline" href={`/api/newquip-quote-documents/${x.id}`} target="_blank" rel="noreferrer">Open PDF</a>
+              <DetailList className="min-w-0 flex-1" labelWidth="7rem" rows={[{ label: "Revision", value: `${x.revision} (version ${x.version})` }, { label: "Issued", value: formatSast(x.issuedAt) }, { label: "Issued by", value: x.issuedBy }, { label: "Size", value: `${(x.byteSize / 1024).toFixed(0)} KB` }]} />
+              <a className="text-primary underline" href={`/api/newquip-quote-documents/${x.id}`} target="_blank" rel="noreferrer">Open PDF</a>
               <AuditDetails testId={`audit-details-${x.id}`} label={`Audit details for revision ${x.revision}, version ${x.version}`} className="w-full text-xs text-slate-600"><p>Issued PDF fingerprint: sha256 {x.contentHash.slice(0, 12)}…</p></AuditDetails>
             </li>
           ))}
@@ -198,13 +199,20 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
           {d.sends.map((s) => (
             <li key={s.id} className="space-y-1 p-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span><Status tone={s.status === "ACCEPTED" ? "success" : s.status === "FAILED" ? "danger" : "warning"}>{statusText(s.status)}</Status> {SEND_LABEL[s.status]} · {formatSast(s.at)} · by {s.sentBy}</span>
+                <span className="flex flex-wrap items-center gap-x-3"><Status tone={s.status === "ACCEPTED" ? "success" : s.status === "FAILED" ? "danger" : "warning"}>{statusText(s.status)}</Status><span>{SEND_LABEL[s.status]}</span><span>{formatSast(s.at)}</span><span>by {s.sentBy}</span></span>
                 <span className="flex gap-2">
                   {s.status === "FAILED" && d.canSend && <Button type="button" variant="secondary" loading={busy === OP.retryCustomerEmail} disabled={busy !== null} onClick={() => void run(() => retryQuoteSendAction(quoteId, s.id), "Retry recorded.", OP.retryCustomerEmail, "We could not confirm whether the retry was sent. Check the send history below before retrying again.")}>Retry</Button>}
                   {s.status === "ACCEPTED" && d.canSend && <Button type="button" variant="secondary" onClick={() => { setResendOf(s.id); setKey(newKey()); setReviewed(false); }}>Send again…</Button>}
                 </span>
               </div>
-              <div className="text-xs text-slate-600">To {s.to.join(", ")}{s.cc.length ? ` · CC ${s.cc.join(", ")}` : ""}{s.suppressed.length ? ` · not sent to: ${s.suppressed.join(", ")}` : ""}{s.alternatives.length ? ` · approved non-contact recipients: ${s.alternatives.join(", ")} (reason: ${s.alternativeReason})` : ""}{s.error ? ` · ${s.error}` : ""}{s.resendReason ? ` · re-send reason: ${s.resendReason}` : ""}</div>
+              <DetailList className="text-xs" labelWidth="9rem" rows={[
+                { label: "To", value: s.to.join(", ") },
+                { label: "CC", value: s.cc.length ? s.cc.join(", ") : null },
+                { label: "Not sent to", value: s.suppressed.length ? s.suppressed.join(", ") : null },
+                { label: "Approved non-contact recipients", value: s.alternatives.length ? `${s.alternatives.join(", ")} (reason: ${s.alternativeReason})` : null },
+                { label: "Error", value: s.error || null },
+                { label: "Re-send reason", value: s.resendReason || null },
+              ]} />
             </li>
           ))}
         </ul>

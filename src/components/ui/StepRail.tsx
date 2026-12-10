@@ -8,12 +8,11 @@ import { STEP_STATUS_LABEL, completeCount, groupCounts, stepBlockedId, stepHeadi
 // Cards in a row are EQUAL height (the row grows to the tallest card; no text is ever clamped): icon top-left at a fixed size, the title at the same top offset, the note
 // under it and the status pinned to the bottom of the card. With `groups` each group is a labelled block with its own count and status line.
 
-const TEXT_TONE: Record<StepStatus, string> = { complete: "text-emerald-800", attention: "text-amber-900", incomplete: "text-slate-700", review: "text-slate-800", unavailable: "text-slate-600" };
+const TEXT_TONE: Record<StepStatus, string> = { complete: "text-slate-800", attention: "text-amber-900", incomplete: "text-slate-700", review: "text-slate-800", unavailable: "text-slate-600" };
 const BADGE_TONE: Record<StepStatus, string> = {
-  complete: "border-emerald-700 bg-emerald-700 text-white", attention: "border-amber-600 bg-amber-50 text-amber-900", incomplete: "border-slate-400 bg-white text-slate-700", review: "border-indigo-500 bg-indigo-50 text-indigo-900", unavailable: "border-slate-300 bg-slate-50 text-slate-600",
+  complete: "border-primary bg-primary text-white", attention: "border-amber-600 bg-amber-50 text-amber-900", incomplete: "border-slate-400 bg-white text-slate-700", review: "border-primary bg-primary-subtle text-primary", unavailable: "border-slate-300 bg-slate-50 text-slate-600",
 };
-const GROUP_TONE: Record<RailGroupTone, string> = { complete: "bg-emerald-50 text-emerald-800", attention: "bg-amber-50 text-amber-900", incomplete: "bg-slate-100 text-slate-700", neutral: "bg-slate-100 text-slate-700" };
-const GROUP_MARK: Record<RailGroupTone, string> = { complete: "✓", attention: "!", incomplete: "•", neutral: "•" };
+const GROUP_TONE: Record<RailGroupTone, string> = { complete: "text-slate-800", attention: "bg-amber-50 text-amber-900", incomplete: "text-slate-700", neutral: "text-slate-700" };
 
 function Card({ railId, step, number, current, onPick, tall, dense = false, oneLine = false }: { /** One-line notes (ellipsis; the full text is the tooltip and stays in the DOM). */ oneLine?: boolean; railId: string; step: RailStep; number: number; current: boolean; onPick: () => void; tall: boolean; /** Compact card: tighter padding, the status sits beside the title, no pinned bottom row. Same fields, same a11y. */ dense?: boolean }) {
   // Cards may shrink (min-w-0) so nothing clips: the rail is a wrapping grid of equal columns from 701px (equal height within a row); `tall` = a card inside a group, a flex item from 901px.
@@ -24,8 +23,8 @@ function Card({ railId, step, number, current, onPick, tall, dense = false, oneL
   return (
     <li className={`flex ${tall ? "min-w-0 min-[901px]:flex-1" : "min-w-0"}`}>
       <button type="button" onClick={locked ? undefined : onPick} aria-current={current ? "step" : undefined} data-step={step.id} aria-disabled={locked || undefined} data-locked={locked || undefined} aria-describedby={locked && reasons.length > 0 ? blockedId : undefined}
-        className={`flex min-h-11 w-full items-start rounded-lg border text-left transition-colors ${dense ? "gap-2 p-2" : "gap-3 p-3"} ${tall ? "min-[701px]:min-h-28" : ""} ${current ? "border-indigo-600 bg-indigo-50 ring-2 ring-indigo-600" : locked ? "cursor-not-allowed border-slate-200 bg-slate-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
-        <span aria-hidden className={`flex size-7 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${locked ? BADGE_TONE.unavailable : BADGE_TONE[step.status]}`}>{step.status === "complete" && !locked ? "✓" : number}</span>
+        className={`flex min-h-11 w-full items-start rounded-lg border text-left transition-colors ${dense ? "gap-2 p-2" : "gap-3 p-3"} ${tall ? "min-[701px]:min-h-28" : ""} ${current ? "border-primary bg-primary-subtle ring-2 ring-primary" : locked ? "cursor-not-allowed border-slate-200 bg-slate-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+        <span aria-hidden className={`flex size-7 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${locked ? BADGE_TONE.unavailable : BADGE_TONE[step.status]}`}>{number}</span>
         <span className="flex min-h-full min-w-0 flex-1 flex-col self-stretch">
           <span className={`${dense ? "" : "pt-1"} text-sm font-semibold leading-5 ${locked ? "text-slate-700" : "text-slate-900"}`}>{step.label}</span>
           {step.note && !locked && <span className={`mt-0.5 text-xs text-slate-700 ${oneLine ? "truncate" : ""}`} title={oneLine ? step.note : undefined}>{step.note}</span>}
@@ -84,7 +83,7 @@ export function StepRail({ id, steps, currentId, onSelect, ariaLabel, actions, g
                   <span id={`${id}-${g.id}-label`} className="text-xs font-bold uppercase tracking-wide text-slate-800">{g.label}</span>
                   {g.owner && <span className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-700" data-testid={`step-group-owner-${g.id}`}>{g.owner}</span>}
                   <span className="text-xs font-semibold text-slate-700" data-testid={`step-group-count-${g.id}`}>{c.done} of {c.total} complete</span>
-                  {g.statusText && <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold ${GROUP_TONE[tone]}`} data-tone={tone} data-testid={`step-group-status-${g.id}`}><span aria-hidden>{GROUP_MARK[tone]}</span>{g.statusText}</span>}
+                  {g.statusText && <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold ${GROUP_TONE[tone]}`} data-tone={tone} data-testid={`step-group-status-${g.id}`}>{g.statusText}</span>}
                 </div>
                 <ol aria-labelledby={`${id}-${g.id}-label`} className={groupListCls}>
                   {own.map((s) => <Card key={s.id} railId={id} step={s} number={numberOf(s)} current={s.id === currentId} onPick={pick(s.id)} tall />)}
@@ -123,7 +122,7 @@ export function StepPanel({ railId, stepId, number, title, current, showAll, loc
   }, [current]);
   return (
     <section hidden={sectionHidden} inert={sectionHidden} aria-labelledby={stepHeadingId(railId, stepId)} data-step-panel={stepId} data-step-locked={isLocked || undefined} className={isLocked ? "col-span-full" : className}>
-      <h2 id={stepHeadingId(railId, stepId)} ref={heading} tabIndex={-1} className={`${headingClassName} text-lg font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-indigo-600`}>Step {number} · {title}</h2>
+      <h2 id={stepHeadingId(railId, stepId)} ref={heading} tabIndex={-1} className={`${headingClassName} text-lg font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-primary`}>Step {number} · {title}</h2>
       {isLocked && <p className="mt-1 text-sm text-slate-800" data-testid={`panel-blocked-${stepId}`}><strong>Locked.</strong> {locked.join(" ")}</p>}
       {isLocked ? <div hidden inert>{children}</div> : children}
     </section>

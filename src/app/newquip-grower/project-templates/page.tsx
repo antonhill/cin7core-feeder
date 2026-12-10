@@ -9,6 +9,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Status } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { DetailList } from "@/components/ui/DetailList";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { bpsToPercentText, moveRow, stagesFromInput, type TemplateStageInput } from "@/newquip/quote/project-template";
 import {
@@ -76,8 +77,8 @@ export default function ProjectTemplatesPage() {
           <ul className="mt-2 space-y-1">
             {(data?.templates ?? []).map((t) => (
               <li key={t.id}>
-                <button type="button" onClick={() => open(t)} className={`w-full rounded-md border px-3 py-2 text-left text-sm ${selected === t.id ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
-                  <span className="font-medium">{t.name}</span> <span className="text-xs text-slate-600">v{t.latest?.version ?? "-"}</span>
+                <button type="button" onClick={() => open(t)} className={`w-full rounded-md border px-3 py-2 text-left text-sm ${selected === t.id ? "border-primary bg-primary-subtle" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+                  <span className="font-medium">{t.name}</span> <span className="text-xs text-slate-600">version {t.latest?.version ?? "-"}</span>
                   <span className="ml-1 inline-flex gap-1">{t.isDefault && <Status tone="info">Default</Status>}{t.status === "RETIRED" && <Status tone="neutral">Retired</Status>}</span>
                 </button>
               </li>
@@ -112,7 +113,7 @@ export default function ProjectTemplatesPage() {
                 ))}
                 {canManage && <Button size="sm" variant="secondary" onClick={() => setRows([...rows, { name: "", percent: "" }])}>Add stage</Button>}
               </div>
-              <div className={`text-sm tabular-nums ${totalText === 10000 ? "text-emerald-700" : "text-red-700"}`}>Total: {(totalText / 100).toFixed(2)}%</div>
+              <div className={`text-sm tabular-nums ${totalText === 10000 ? "text-slate-800" : "font-semibold text-red-800"}`}>Total: {(totalText / 100).toFixed(2)}%{totalText === 10000 ? "" : " (must be 100%)"}</div>
               {!check.ok && <Alert tone="danger">{check.errors.join(" ")}</Alert>}
               {canManage && (
                 <div className="space-y-2">
@@ -141,8 +142,18 @@ export default function ProjectTemplatesPage() {
               {versions.length > 0 && (
                 <div>
                   <div className="text-sm font-medium">Version history</div>
-                  <ul className="mt-1 space-y-1 text-sm text-slate-700">
-                    {versions.map((v) => <li key={v.id}>v{v.version} - {v.stages.map((s) => `${s.name} ${bpsToPercentText(s.bps)}%`).join(" / ")} <span className="text-xs text-slate-600">({v.createdByEmail}, {new Date(v.createdAt).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })} SAST: {v.reason})</span></li>)}
+                  <ul className="mt-2 space-y-3">
+                    {versions.map((v) => (
+                      <li key={v.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <DetailList labelWidth="7rem" rows={[
+                          { label: "Version", value: `v${v.version}` },
+                          { label: "Stages", value: <ul className="space-y-0.5 font-normal">{v.stages.map((st, k) => <li key={k} className="flex justify-between gap-3"><span>{st.name}</span><span className="tabular-nums">{bpsToPercentText(st.bps)}%</span></li>)}</ul> },
+                          { label: "Saved by", value: v.createdByEmail },
+                          { label: "Saved on", value: `${new Date(v.createdAt).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })} SAST` },
+                          { label: "Reason", value: v.reason },
+                        ]} />
+                      </li>
+                    ))}
                   </ul>
                 </div>
               )}

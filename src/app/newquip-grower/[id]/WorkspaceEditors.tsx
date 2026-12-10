@@ -26,7 +26,7 @@ export function Rail({ tasks, activeId, onSelect }: { tasks: Array<{ id: string;
   return (
     <nav aria-label="Tasks" className="flex min-w-0 flex-col gap-1.5 sm:w-[210px] sm:shrink-0">
       <p className="mb-1 text-xs font-bold tracking-widest text-slate-600">TASKS</p>
-      {tasks.map((t) => <button key={t.id} type="button" onClick={() => onSelect(t.id)} aria-current={t.id === activeId ? "true" : undefined} className={`min-h-11 rounded-lg px-3 text-left text-sm ${t.id === activeId ? "border-[1.5px] border-blue-700 bg-sky-50 font-semibold" : "border border-transparent hover:bg-slate-100"}`}>{t.n} &nbsp;{t.label}</button>)}
+      {tasks.map((t) => <button key={t.id} type="button" onClick={() => onSelect(t.id)} aria-current={t.id === activeId ? "true" : undefined} className={`min-h-11 rounded-lg px-3 text-left text-sm ${t.id === activeId ? "border-[1.5px] border-primary bg-slate-50 font-semibold" : "border border-transparent hover:bg-slate-100"}`}>{t.n} &nbsp;{t.label}</button>)}
     </nav>
   );
 }
@@ -69,10 +69,10 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
         </Section>
         {foreign && (
           <Section title="Exchange rate" hint={`${ed.currency} to rand`}>
-            <p className="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-[13px] text-sky-950" data-testid="fx-shared-note">This rate applies to every {ed.currency} product on this quotation{fx.others.length > 0 ? <>: also {fx.others.join(", ")}. {fx.hasForward ? "A forward-cover contract is in force for them." : ""}</> : <>. No other product uses {ed.currency} yet.</>}</p>
+            <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-900" data-testid="fx-shared-note">This rate applies to every {ed.currency} product on this quotation{fx.others.length > 0 ? <>: also {fx.others.join(", ")}. {fx.hasForward ? "A forward-cover contract is in force for them." : ""}</> : <>. No other product uses {ed.currency} yet.</>}</p>
             <div role="radiogroup" aria-label="Exchange rate" className="flex flex-wrap gap-3">
-              <label className={`flex min-w-[15rem] flex-1 cursor-pointer gap-2 rounded-lg border-[1.5px] p-3 text-sm ${ed.fxMode === "spot" ? "border-blue-700 bg-sky-50" : "border-slate-400"}`}><input type="radio" name={`fx-${sku}`} className="mt-0.5 size-5" checked={ed.fxMode === "spot"} disabled={disabled} onChange={() => set((d) => { d.fxMode = "spot"; })} /><span><strong>Spot rate</strong><br /><span className="text-xs text-slate-700">A spot rate older than the rule&rsquo;s limit expires and blocks pricing.</span></span></label>
-              <label className={`flex min-w-[15rem] flex-1 cursor-pointer gap-2 rounded-lg border-[1.5px] p-3 text-sm ${ed.fxMode === "forward" ? "border-blue-700 bg-sky-50" : "border-slate-400"}`}><input type="radio" name={`fx-${sku}`} className="mt-0.5 size-5" checked={ed.fxMode === "forward"} disabled={disabled} onChange={() => set((d) => { d.fxMode = "forward"; })} /><span><strong>My forward-cover contract</strong><br /><span className="text-xs text-slate-700">Needs a contract reference, validity dates and a reason. A Manager attests it.</span></span></label>
+              <label className={`flex min-w-[15rem] flex-1 cursor-pointer gap-2 rounded-lg border-[1.5px] p-3 text-sm ${ed.fxMode === "spot" ? "border-primary bg-slate-50" : "border-slate-400"}`}><input type="radio" name={`fx-${sku}`} className="mt-0.5 size-5" checked={ed.fxMode === "spot"} disabled={disabled} onChange={() => set((d) => { d.fxMode = "spot"; })} /><span><strong>Spot rate</strong><br /><span className="text-xs text-slate-700">A spot rate older than the rule&rsquo;s limit expires and blocks pricing.</span></span></label>
+              <label className={`flex min-w-[15rem] flex-1 cursor-pointer gap-2 rounded-lg border-[1.5px] p-3 text-sm ${ed.fxMode === "forward" ? "border-primary bg-slate-50" : "border-slate-400"}`}><input type="radio" name={`fx-${sku}`} className="mt-0.5 size-5" checked={ed.fxMode === "forward"} disabled={disabled} onChange={() => set((d) => { d.fxMode = "forward"; })} /><span><strong>My forward-cover contract</strong><br /><span className="text-xs text-slate-700">Needs a contract reference, validity dates and a reason. A Manager attests it.</span></span></label>
             </div>
             {ed.fxMode === "spot" ? (
               <div className="mt-4 flex flex-wrap gap-4"><div className="w-44"><Input label={`${ed.currency} spot rate`} inputMode="decimal" className="tabular-nums" value={ed.spotRateText} disabled={disabled} onChange={(e) => set((d) => { d.spotRateText = e.target.value; })} /></div><div className="min-w-[14rem] flex-1"><Input label="Rate source" value={ed.spotSource} disabled={disabled} onChange={(e) => set((d) => { d.spotSource = e.target.value; })} /></div></div>
@@ -104,7 +104,7 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
           )}
           <Hint>Cost overrides of the old Cin7 cost capture do not apply once supplier pricing is on: the supplier cost above is the cost. This selling-price override is the existing authorised exception.</Hint>
         </Section>
-        <div className="rounded-lg bg-sky-50 px-4 py-3 text-[13px] text-sky-950">A Manager verifies this cost independently. You cannot verify your own entry. The Rep never sees cost, rate or margin.</div>
+        <div className="rounded-lg bg-slate-50 px-4 py-3 text-[13px] text-slate-900">A Manager verifies this cost independently. You cannot verify your own entry. The Rep never sees cost, rate or margin.</div>
         {errors.length > 0 && <Alert tone="warning"><ul className="list-disc pl-5" data-testid="save-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" className="min-h-11" loading={busy} disabled={!canEdit || problems.length > 0 || busy || !dirty} onClick={doSave} aria-describedby={`${testId}-why`}>{saveLabel}</Button>
@@ -161,7 +161,7 @@ export function ManualPriceForm({ itemKey, label, quantity, existing, canEdit, p
   return (
     <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start" data-testid="manual-form">
       <div className="flex min-w-0 flex-[1_1_28rem] flex-col gap-4">
-        <div className="flex gap-3 rounded-xl border-2 border-amber-600 bg-amber-50 px-4 py-3 text-sm text-amber-950" data-testid="provisional-banner"><span className="mt-0.5 h-fit shrink-0 rounded bg-amber-800 px-2 py-0.5 text-xs font-bold text-white">PROVISIONAL</span><span><strong>Manual quotation price.</strong> This line is not priced from a supplier cost or the approved price source. It is labelled manual and provisional wherever it appears, including Manager approval, until NewQuip settles the product.</span></div>
+        <div className="flex gap-3 rounded-xl border-2 border-amber-600 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="provisional-banner"><span className="mt-0.5 h-fit shrink-0 rounded bg-amber-800 px-2 py-0.5 text-xs font-bold text-white">PROVISIONAL</span><span><strong>Manual quotation price.</strong> This line is not priced from a supplier cost or the approved price source. It is labelled manual and provisional wherever it appears, including Manager approval, until NewQuip settles the product.</span></div>
         {parts}
         <Section title="Your quotation price" hint={`${label} · per unit, ex VAT`}>
           <div className="w-56"><Input label="Price each (R)" inputMode="decimal" className="tabular-nums" value={price} disabled={!canEdit || busy} onChange={(e) => { setSaved(null); setPrice(e.target.value); }} helperText="Required. Must be more than zero." /></div>
@@ -169,7 +169,7 @@ export function ManualPriceForm({ itemKey, label, quantity, existing, canEdit, p
           <div className="mt-4"><label htmlFor="mp-evidence" className="mb-1.5 block text-[13px] font-semibold">Pricing evidence</label><textarea id="mp-evidence" rows={2} className={areaCls} value={evidence} disabled={!canEdit || busy} onChange={(e) => { setSaved(null); setEvidence(e.target.value); }} /><Hint>Required. Quote reference, date, validity and who gave it. Shown to the Manager with your reason, and kept with the price (it also satisfies the approval&apos;s pricing-evidence record). At least 10 characters.</Hint></div>
           {complete && unit !== null && <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm tabular-nums">{quantity.toLocaleString("en-ZA").replace(/\s/g, ",")} × {money(unit)} = <strong>{money(unit * quantity)}</strong> ex VAT <span className="text-slate-700">· no cost, so no margin is calculated for this line</span></p>}
         </Section>
-        <div className="rounded-lg bg-sky-50 px-4 py-3 text-[13px] text-sky-950">There is no supplier cost to verify on a manual price. The Manager reads your reason and evidence at approval and sees the line marked manual and provisional. The Rep sees only the price.</div>
+        <div className="rounded-lg bg-slate-50 px-4 py-3 text-[13px] text-slate-900">There is no supplier cost to verify on a manual price. The Manager reads your reason and evidence at approval and sees the line marked manual and provisional. The Rep sees only the price.</div>
         {errors.length > 0 && <Alert tone="warning"><ul className="list-disc pl-5" data-testid="save-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" className="min-h-11" loading={busy} disabled={!canEdit || !complete || busy || !dirty} onClick={doSave} aria-describedby="mp-why">Save manual price</Button>
@@ -196,7 +196,7 @@ export function ProductChoice({ templateRevision, itemKey, label, chosen, canEdi
     <Section title={`Step 1. Choose the ${label.toLowerCase()} product`} hint={candidates.length ? "there is no sizing rule, so this is your call" : "search the Cin7 catalogue"} testId="product-choice">
       {candidates.length > 0 ? (
         <div role="radiogroup" aria-label={`${label} product`} className="flex flex-col gap-2">
-          {candidates.map((s) => <label key={s} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border-[1.5px] px-3.5 py-2.5 text-sm ${chosen === s ? "border-blue-700 bg-sky-50" : "border-slate-400"}`}><input type="radio" name={`product-${itemKey}`} className="size-5" checked={chosen === s} disabled={!canEdit || busy} onChange={() => onChoose(s)} /><span><strong>{s}</strong>{PRODUCT_NAMES[s] ? ` · ${PRODUCT_NAMES[s]}` : ""}</span></label>)}
+          {candidates.map((s) => <label key={s} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border-[1.5px] px-3.5 py-2.5 text-sm ${chosen === s ? "border-primary bg-slate-50" : "border-slate-400"}`}><input type="radio" name={`product-${itemKey}`} className="size-5" checked={chosen === s} disabled={!canEdit || busy} onChange={() => onChoose(s)} /><span><strong>{s}</strong>{PRODUCT_NAMES[s] ? ` · ${PRODUCT_NAMES[s]}` : ""}</span></label>)}
         </div>
       ) : <ProductMappingPicker label={label} value={chosen} disabled={!canEdit || busy} onChange={onChoose} />}
       <Hint>The product is checked as active in the synced Cin7 catalogue when it is saved and again at sign-off.</Hint>
@@ -214,7 +214,7 @@ export function PackageConfirm({ templateRevision, itemKey, confirmed, canEdit, 
   return (
     <Section title={`A. Confirm the ${pkg?.components.length ?? 7}-component package`} hint="the existing, supported pricing path" testId="package-confirm">
       {(pkg?.estimatorConfirmation || pkg?.alternativeIdentity) && <p className="mb-2 text-xs text-amber-900" data-testid="package-confirm-reason">{pkg.estimatorConfirmation ?? `The NewQuip Master lists ${pkg?.alternativeIdentity?.sku} (${pkg?.alternativeIdentity?.description}) as a different representation of this item. ${pkg?.alternativeIdentity?.note}`}</p>}
-      <label className={`flex cursor-pointer items-start gap-3 rounded-lg border-[1.5px] p-3 text-sm ${confirmed ? "border-blue-700 bg-sky-50" : "border-slate-400"}`}>
+      <label className={`flex cursor-pointer items-start gap-3 rounded-lg border-[1.5px] p-3 text-sm ${confirmed ? "border-primary bg-slate-50" : "border-slate-400"}`}>
         <input type="checkbox" className="mt-0.5 size-5" checked={confirmed} disabled={!canEdit || busy} onChange={(e) => onConfirm(e.target.checked)} />
         <span>I confirm this package is priced from its {pkg?.components.length ?? 7} components below ({pkg?.components.map((c) => `${c.qtyPerUnit ?? ""} ${c.description}`.trim()).join("; ")}). Each is a Cin7 product. <span className="text-slate-700">Recorded with your name and the time when saved.</span></span>
       </label>
@@ -241,13 +241,13 @@ export function BudgetBasisConfirm({ label, quantity, unitPrice, basisKind, plai
           <dt className="text-slate-700">Basis</dt><dd data-testid="budget-basis-detail">{detail}</dd>
           {unitPrice != null && <><dt className="text-slate-700">Selling price</dt><dd className="tabular-nums" data-testid="budget-basis-price">{money(unitPrice)} each, {money(unitPrice * quantity)} ex VAT</dd></>}
         </dl>
-        <label className={`flex cursor-pointer items-start gap-3 rounded-lg border-[1.5px] p-3 text-sm ${confirmed ? "border-blue-700 bg-sky-50" : "border-slate-400"}`}>
+        <label className={`flex cursor-pointer items-start gap-3 rounded-lg border-[1.5px] p-3 text-sm ${confirmed ? "border-primary bg-slate-50" : "border-slate-400"}`}>
           <input type="checkbox" className="mt-0.5 size-5" checked={confirmed} disabled={!canEdit || busy} onChange={(e) => onConfirm(e.target.checked)} />
           <span>I confirm the configuration, quantity and {fixed ? "fixed Budget selling price" : "Budget cost basis"} for {label}. It stays provisional and is not an approved NewQuip price. <span className="text-slate-700">Recorded with your name and the time when saved.</span></span>
         </label>
       </Section>
-      <div className="rounded-lg bg-sky-50 px-4 py-3 text-[13px] text-sky-950" data-testid="budget-basis-note">No supplier cost is needed or asked for here. After you confirm, record the pricing evidence that verifies this basis (the line then shows under &ldquo;Needs you&rdquo;). The Manager approves it as a Budget-priced line, not as a missing supplier cost.</div>
-      {onChooseProduct && <p className="text-sm text-slate-800">Prefer to price it from a Cin7 supplier product? <button type="button" className="font-semibold text-blue-800 underline" onClick={onChooseProduct}>Choose a Cin7 product instead</button>.</p>}
+      <div className="rounded-lg bg-slate-50 px-4 py-3 text-[13px] text-slate-900" data-testid="budget-basis-note">No supplier cost is needed or asked for here. After you confirm, record the pricing evidence that verifies this basis (the line then shows under &ldquo;Needs you&rdquo;). The Manager approves it as a Budget-priced line, not as a missing supplier cost.</div>
+      {onChooseProduct && <p className="text-sm text-slate-800">Prefer to price it from a Cin7 supplier product? <button type="button" className="font-semibold text-primary underline" onClick={onChooseProduct}>Choose a Cin7 product instead</button>.</p>}
     </div>
   );
 }

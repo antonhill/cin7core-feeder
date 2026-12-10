@@ -110,7 +110,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
       <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-medium text-slate-900">Cin7 Sales Order</p>
-          {link && <Status tone="success">{link.cin7_sale_number ? `${link.cin7_sale_number} · ` : ""}{st.linkOrigin === "ADMIN_RECOVERY" ? "Linked by administrator recovery" : "Linked and verified"}</Status>}
+          {link && <Status tone="success">{st.linkOrigin === "ADMIN_RECOVERY" ? "Linked by administrator recovery" : "Linked and verified"}</Status>}
         </div>
         {link ? (
           <dl className="mt-2 grid gap-x-8 gap-y-1 sm:grid-cols-4">
@@ -208,7 +208,7 @@ export function Cin7PostingPanel({ view, run, working, boot }: { view: ProjectVi
                           )}
                           {pp.lines.length === 0 ? <p className="text-slate-600">The Cin7 Sale has no product lines.</p> : (
                             <table className="mt-1 min-w-full text-xs">
-                              <thead><tr className="text-left text-slate-600"><th scope="col" className="pr-3">SKU</th><th scope="col" className="pr-3 text-right">Ordered</th><th scope="col" className="pr-3 text-right">Invoiced</th><th scope="col" className="pr-3 text-right">Shipped</th><th scope="col" className="pr-3 text-right">Remaining</th><th scope="col" className="pr-3 text-right">Eligible</th><th scope="col" className="pr-3">Invoice qty</th><th scope="col">Why</th></tr></thead>
+                              <thead><tr className="bg-slate-100 text-left font-semibold text-slate-800"><th scope="col" className="pr-3">SKU</th><th scope="col" className="pr-3 text-right">Ordered</th><th scope="col" className="pr-3 text-right">Invoiced</th><th scope="col" className="pr-3 text-right">Shipped</th><th scope="col" className="pr-3 text-right">Remaining</th><th scope="col" className="pr-3 text-right">Eligible</th><th scope="col" className="pr-3">Invoice qty</th><th scope="col">Why</th></tr></thead>
                               <tbody>{visibleLines(pp.lines, selOf(c.id), !!onlySelected[c.id]).map((l) => (
                                 <tr key={l.sku} className="align-top"><td className="pr-3 font-mono"><label className="flex items-center gap-1"><input type="checkbox" aria-label={`Select ${l.sku}`} disabled={l.status === "UNKNOWN" || l.status === "EXCLUDED"} checked={(picked[c.id] ?? []).includes(l.sku)} onChange={(e) => applySel(c.id, toggleLine(pp.lines, selOf(c.id), l.sku, e.target.checked))} />{l.sku}</label></td>
                                   {[l.ordered, l.invoiced, l.shipped, l.remainingToInvoice, l.eligible].map((v, i) => <td key={i} className="pr-3 text-right tabular-nums">{v === null ? "?" : v}</td>)}

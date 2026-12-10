@@ -296,8 +296,8 @@ export function Cin7SaleCreationPanel({ view, run, working, boot }: { view: Proj
           {gates.isManager && (
             <ul className="space-y-1 text-base font-medium" aria-label="What Create needs" data-testid="sale-requirements">
               {requirements.map((q) => (
-                <li key={q.id} data-met={q.met ? "true" : "false"} className={`flex flex-wrap items-center gap-x-3 ${q.met ? "text-emerald-800" : "text-slate-900"}`}>
-                  <span><span aria-hidden>{q.met ? "✓ " : "○ "}</span>{q.label}: {q.met ? "done" : "still to do"}</span>
+                <li key={q.id} data-met={q.met ? "true" : "false"} className="flex flex-wrap items-center gap-x-3 text-slate-900">
+                  <span>{q.label}: {q.met ? "done" : <strong>still to do</strong>}</span>
                   {!q.met && q.id !== "confirm" && <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => setStepId(q.id as SaleStepId)}>Go to step {SALE_STEP_IDS.indexOf(q.id as SaleStepId) + 1}</Button>}
                 </li>
               ))}

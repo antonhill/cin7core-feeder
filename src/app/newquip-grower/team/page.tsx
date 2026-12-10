@@ -56,8 +56,8 @@ export default function TeamPage() {
           </Panel>
           <Panel>
             <PanelTitle>People with NewQuip access</PanelTitle>
-            <ul className="mt-2 divide-y rounded-md border border-slate-200 text-sm" data-testid="team-list">
-              {view.people.map((p) => <li key={p.email} className="flex flex-wrap justify-between gap-2 p-2"><span>{p.email}</span><span className="text-slate-700">{p.roles.length ? p.roles.join(", ") : "No role assigned"}{p.tier !== "member" ? ` · organisation ${p.tier}` : ""}</span></li>)}
+            <ul className="mt-2 divide-y divide-slate-200 rounded-md border border-slate-200 text-sm" data-testid="team-list">
+              {view.people.map((p) => <li key={p.email} className="flex flex-wrap justify-between gap-2 p-2"><span>{p.email}</span><span className="text-right text-slate-700">{p.roles.length ? p.roles.join(", ") : "No role assigned"}{p.tier !== "member" && <span className="block text-xs text-slate-600">Organisation {p.tier}</span>}</span></li>)}
             </ul>
           </Panel>
         </div>

@@ -2,4 +2,4 @@
 @source "./";
 html { color-scheme: light; }
 body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+:focus-visible { outline: 2px solid #0B3F73; outline-offset: 2px; }

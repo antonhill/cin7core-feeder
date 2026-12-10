@@ -49,18 +49,18 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
   }
 
   return (
-    <section aria-labelledby="act-h" className="mt-4 rounded-xl border-2 border-blue-700 bg-white p-4" data-testid="activation-panel">
+    <section aria-labelledby="act-h" className="mt-4 rounded-xl border-2 border-primary bg-white p-4" data-testid="activation-panel">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-[1_1_20rem]">
           <h2 id="act-h" className="text-lg font-bold text-slate-900">{firstTask ? "Start supplier costing" : <>Estimator workspace <span className="font-normal text-slate-700">· supplier pricing is off</span></>}</h2>
           <p className="mt-1 text-sm text-slate-800">{firstTask ? "Reference prices apply. Saving the first supplier cost switches supplier costing on (recorded as a revision)." : "Switching on is recorded as a revision."}</p>
         </div>
-        {canEdit && !open && <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800" onClick={() => setOpen(true)} data-testid="activation-start">Switch on supplier pricing</button>}
+        {canEdit && !open && <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary" onClick={() => setOpen(true)} data-testid="activation-start">Switch on supplier pricing</button>}
       </div>
       {!canEdit && <p className="mt-2 text-sm text-slate-700">Only an Estimator can switch supplier pricing on.</p>}
       {open && canEdit && (
         <div className="mt-3 flex flex-col gap-3">
-          <div className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-[13px] leading-snug text-amber-950" data-testid="activation-preview">
+          <div className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-[13px] leading-snug text-amber-900" data-testid="activation-preview">
             <p className="font-bold">What changes when supplier pricing is on</p>
                         {pv.excluded.length === 0 ? <p className="mt-1">No line is priced from the reference source today, so no line leaves the total.</p> : (
               <>
@@ -73,7 +73,7 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
             <p className="flex justify-between font-semibold"><span>Estimated partial total once on</span><span className="tabular-nums" data-testid="activation-total-after">{money(pv.totalAfter)}</span></p>
             <p className="mt-1">Estimate only: a partial, indicative total, never a completed quotation value.{confirmedCents !== null ? <> The Rep confirmed {money(confirmedCents / 100)}. If the total moves, the Rep&apos;s confirmation is withdrawn.</> : null}</p>
           </div>
-          {pv.starters.length === 0 ? <Alert tone="warning"><span data-testid="activation-no-starter">No single-product line can take the first supplier cost here, so supplier costing cannot be started from this screen. {onUseLegacy ? "The older costing panel can still switch it on." : "Use the older costing panel below to switch supplier pricing on."}</span>{onUseLegacy && <span className="ml-2"><button type="button" className="min-h-11 font-semibold text-blue-800 underline" onClick={onUseLegacy} data-testid="use-legacy-costing">Open the older costing panel</button></span>}</Alert> : (
+          {pv.starters.length === 0 ? <Alert tone="warning"><span data-testid="activation-no-starter">No single-product line can take the first supplier cost here, so supplier costing cannot be started from this screen. {onUseLegacy ? "The older costing panel can still switch it on." : "Use the older costing panel below to switch supplier pricing on."}</span>{onUseLegacy && <span className="ml-2"><button type="button" className="min-h-11 font-semibold text-primary underline" onClick={onUseLegacy} data-testid="use-legacy-costing">Open the older costing panel</button></span>}</Alert> : (
             <>
               <div><label htmlFor="act-start" className="mb-1.5 block text-[13px] font-semibold">Start with the supplier cost of</label>
                 <select id="act-start" className="min-h-11 w-full max-w-md rounded-lg border-[1.5px] border-slate-500 bg-white px-3 text-[15px]" value={starter?.sku ?? ""} onChange={(e) => setSku(e.target.value)}>{pv.starters.map((s) => <option key={s.sku} value={s.sku}>{s.label} · {s.sku}</option>)}</select>

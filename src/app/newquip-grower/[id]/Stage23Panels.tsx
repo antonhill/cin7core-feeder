@@ -18,7 +18,6 @@ import { fmtCents, fmtZar } from "../fields";
 export const OPTIONAL_NAMES: Record<string, string> = {
   controller: "Thomas-CL1 controller", silo_weighing: "Silo weighing", control_panel: "Control panel", emergency_windows: "Emergency windows", pad_cooling: "Pad cooling", cone_fans: "Cone fans", manure_plug: "Manure plugs",
 };
-const MARK = (met: boolean) => <span aria-hidden className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${met ? "border-emerald-700 bg-emerald-700 text-white" : "border-amber-600 bg-amber-50 text-amber-900"}`}>{met ? "✓" : "!"}</span>;
 
 /** The owner of the next action, as a small tag. */
 export function OwnerTag({ role }: { role: WizardRole | null }) {
@@ -57,7 +56,7 @@ export function RepSubmittedSummary({ draft, submitted, revision, floorAreaM2, t
           <span><span className="text-slate-700">Site </span><span className="break-words font-medium text-slate-900">{draft.siteName.trim() || "—"}</span></span>
           <span><span className="text-slate-700">{submitted ? "Submitted total (ex VAT) " : "Quote total (ex VAT) "}</span><span className="font-medium tabular-nums text-slate-900" data-testid="rep-summary-total">{totalCents == null ? "—" : fmtCents(totalCents)}</span></span>
           <span className="max-sm:hidden"><span className="text-slate-700">Customer price confirmation </span><span className="font-medium text-slate-900" data-testid="rep-summary-confirmation">{conf ?? <span className="text-slate-700">Not recorded yet</span>}</span></span>
-          <span className="text-xs text-slate-700"><span className="max-sm:hidden">Read-only · revision {revision} · </span><span className="font-semibold text-indigo-700">Details</span></span>
+          <span className="text-xs text-slate-700"><span className="max-sm:hidden">Read-only · revision {revision} · </span><span className="font-semibold text-primary">Details</span></span>
         </summary>
         <p className="mt-1 text-sm text-slate-800 sm:hidden">Customer price confirmation: {conf ?? "not recorded yet"}</p>
         <div className="mt-2 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -86,8 +85,7 @@ export function FinalReviewChecklist({ items }: { items: FinalReviewItem[] }) {
     <ul className="mt-3 space-y-2" aria-label="Final review checklist" data-testid="final-review-checklist">
       {items.map((x) => (
         <li key={x.id} data-check={x.id} className="flex items-start gap-2 text-sm">
-          {MARK(x.met)}
-          <span className="min-w-0"><span className="font-medium text-slate-900">{x.label}</span>{" "}<span className={`text-xs font-semibold ${x.met ? "text-emerald-800" : "text-amber-900"}`} data-testid={`final-check-${x.id}`}>{x.met ? "Met" : "Not met"}</span>
+                    <span className="min-w-0"><span className="font-medium text-slate-900">{x.label}</span>{" "}<span className={`text-xs font-semibold ${x.met ? "text-slate-800" : "rounded-md bg-amber-50 px-1.5 py-0.5 text-amber-900"}`} data-testid={`final-check-${x.id}`}>{x.met ? "Met" : "Not met"}</span>
             {x.detail && <span className="block text-xs text-slate-700">{x.detail}</span>}</span>
         </li>
       ))}

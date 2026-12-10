@@ -30,7 +30,7 @@ export function PenningScopePanel({ scope }: { scope: PenningScope }) {
           ))}
         </ul>
       </div>
-      <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950" data-testid="penning-decisions">
+      <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="penning-decisions">
         <p className="font-medium">Estimator decisions needed</p>
         <ul className="mt-1 list-disc space-y-1 pl-5">{scope.decisions.map((d) => <li key={d}>{d}</li>)}</ul>
       </div>

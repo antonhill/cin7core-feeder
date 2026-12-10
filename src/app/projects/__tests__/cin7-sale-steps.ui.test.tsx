@@ -132,7 +132,7 @@ describe("Create is invoked only by the final button, only when every existing g
     const why = document.getElementById(createBtn().getAttribute("aria-describedby")!)!;
     expect(why.textContent).toBe("Create is disabled: Tick the confirmation above.");
     const reqs = Array.from(screen.getByTestId("sale-requirements").querySelectorAll("li")).map((l) => [l.textContent, l.getAttribute("data-met")]);
-    expect(reqs).toEqual([["✓ Scope resolved: done", "true"], ["✓ Cin7 references entered: done", "true"], ["○ Confirmation ticked: still to do", "false"]]);
+    expect(reqs).toEqual([["Scope resolved: done", "true"], ["Cin7 references entered: done", "true"], ["Confirmation ticked: still to do", "false"]]);
     fireEvent.click(createBtn());
     expect(c7.createCin7SaleAction).not.toHaveBeenCalled();
   });

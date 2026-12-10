@@ -47,8 +47,8 @@ export default async function OverviewReportPage({ searchParams }: { searchParam
           </div>
           <Panel><PanelTitle>Work requiring attention (longest waiting first)</PanelTitle>
             {o.attention.length === 0 ? <p className="mt-3 text-sm text-slate-700">Nothing is waiting.</p> : (
-              <div className="mt-3 overflow-x-auto"><Table scrollLabel="Work requiring attention"><THead><TR><TH>Quotation</TH><TH>Customer</TH><TH>Stage</TH><TH>Next action</TH><TH>Responsible</TH><TH>Age in stage</TH></TR></THead>
-                <TBody>{o.attention.map((r) => (<TR key={r.id}><TD><QuoteLink r={r} /></TD><TD>{r.customer || "—"}</TD><TD><StageBadge c={r.category}>{r.stage}</StageBadge></TD><TD>{r.nextAction}</TD><TD>{r.waitingOnLabel}</TD><TD className="whitespace-nowrap">{ageText(r.ageDays)}</TD></TR>))}</TBody></Table></div>)}
+              <div className="mt-3 overflow-x-auto"><Table scrollLabel="Work requiring attention"><THead><TR><TH>Quotation</TH><TH>Customer</TH><TH>Stage</TH><TH>Next action</TH><TH>Responsible</TH><TH align="right">Age in stage</TH></TR></THead>
+                <TBody>{o.attention.map((r) => (<TR key={r.id}><TD><QuoteLink r={r} /></TD><TD>{r.customer || "—"}</TD><TD><StageBadge c={r.category}>{r.stage}</StageBadge></TD><TD>{r.nextAction}</TD><TD>{r.waitingOnLabel}</TD><TD align="right" className="whitespace-nowrap tabular-nums">{ageText(r.ageDays)}</TD></TR>))}</TBody></Table></div>)}
           </Panel>
         </>)}
       </>)}

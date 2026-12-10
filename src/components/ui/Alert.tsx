@@ -18,6 +18,7 @@ export function Alert({ tone = "info", live = true, children }: { tone?: AlertTo
   return (
     <div
       role={live ? (assertive ? "alert" : "status") : undefined}
+      data-alert-tone={tone}
       className={`rounded-lg border px-3 py-2 text-sm ${TONE_CLASSES[tone]}`}
     >
       {children}

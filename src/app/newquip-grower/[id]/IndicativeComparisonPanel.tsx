@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailList } from "@/components/ui/DetailList";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { Status } from "@/components/ui/Status";
 import { formatSast } from "@/lib/approvals/time";
@@ -44,7 +45,7 @@ export function IndicativeComparisonPanel({ c }: { c: IndicativeComparison }) {
         <div className="mt-2 text-sm text-slate-800" data-testid="comparison-unavailable">
           <p>{c.note}</p>
           {c.originalTotalCents != null && (
-            <p className="mt-1 tabular-nums">Customer-confirmed amount {fmtCents(c.originalTotalCents)} · current {money(c.currentTotalCents)}{c.deltaCents != null && <> · difference <b>{signed(c.deltaCents)}</b></>}</p>
+            <DetailList className="mt-1 tabular-nums" rows={[{ label: "Customer-confirmed amount", value: fmtCents(c.originalTotalCents) }, { label: "Current", value: money(c.currentTotalCents) }, { label: "Difference", value: c.deltaCents != null ? signed(c.deltaCents) : null }]} />
           )}
         </div>
       ) : (

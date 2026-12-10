@@ -23,8 +23,10 @@ const budget = { lines: [{ itemKey: "cooling", label: "Sumpless pad cooling", sk
 describe("Itemised cost review: grouped, compact, nothing hidden", () => {
   it("45 cooling products become ONE equipment-line summary with a record count, totals, and a single freight warning", () => {
     render(<CostReview bundle={bundle([...cooling, single])} budget={budget} />);
-    expect(txt("cost-group-summary-0")).toContain("45 products · Total cost R 9 000,00 · Selling value R 10 800,00 ex VAT");
-    expect(screen.getByTestId("cost-group-summary-0").textContent).toContain("0 verified · 45 need verification");
+    expect(txt("cost-group-summary-0")).toContain("Products45");
+    expect(txt("cost-group-summary-0")).toContain("Total costR 9 000,00");
+    expect(txt("cost-group-summary-0")).toContain("Selling value ex VATR 10 800,00");
+    expect(screen.getByTestId("cost-group-summary-0").textContent).toMatch(/Verified0Need verification45/);
     expect(screen.getByTestId("cost-group-warnings-0").querySelectorAll("li").length).toBe(1);
     expect(screen.getByTestId("cost-group-warnings-0").textContent).toContain("TEST-ONLY assumption, not an approved policy.");
     expect(screen.queryByTestId("cost-group-warnings-1")).toBeNull(); // approved freight: no warning

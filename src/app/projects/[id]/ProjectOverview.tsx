@@ -176,16 +176,16 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
   }
   const o = overview;
   const open = (e: ExceptionItem) => e.link.kind === "tab"
-    ? <button type="button" className="text-xs font-medium text-indigo-700 underline-offset-2 hover:underline" onClick={() => onOpenTab((e.link as { tab: OverviewTab }).tab)}>{e.linkLabel}</button>
-    : <Link className="text-xs font-medium text-indigo-700 underline-offset-2 hover:underline" href={e.link.href}>{e.linkLabel}</Link>;
+    ? <button type="button" className="text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => onOpenTab((e.link as { tab: OverviewTab }).tab)}>{e.linkLabel}</button>
+    : <Link className="text-xs font-medium text-primary underline-offset-2 hover:underline" href={e.link.href}>{e.linkLabel}</Link>;
 
   return (
     <div className="space-y-5" data-testid="overview">
       <Section id="ov-attention" title="Needs attention">
         {o.exceptions.length === 0 ? (
-          <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" data-testid="no-exceptions">Nothing needs attention right now.</p>
+          <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800" data-testid="no-exceptions">Nothing needs attention right now.</p>
         ) : (
-          <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white" data-testid="exceptions">
+          <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white" data-testid="exceptions">
             {o.exceptions.map((e) => (
               <li key={e.id} className="flex flex-col items-start gap-1.5 px-4 py-3 sm:flex-row sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
                 <span className="mt-0.5"><Status tone={SEVERITY_TONE[e.severity]}>{SEVERITY_LABEL[e.severity]}</Status></span>
@@ -220,7 +220,7 @@ export function ProjectOverview({ projectId, refreshKey, onOpenTab, contractShow
                     <TR key={r.id}>
                       <TD><span className="font-medium text-slate-900">{r.name}</span></TD>
                       <TD align="right" className="border-l border-slate-200"><Meter bps={r.reportedBps} fill="bg-sky-500" label="Reported on site; informational only" /></TD>
-                      <TD align="right"><Meter bps={r.approvedBps} fill="bg-indigo-500" label="Approved by a manager for billing" /></TD>
+                      <TD align="right"><Meter bps={r.approvedBps} fill="bg-primary" label="Approved by a manager for billing" /></TD>
                       <TD align="right" numeric className="border-l border-slate-200">{formatCents(r.valueCents)}</TD>
                       <TD align="right" numeric>{formatCents(r.earnedCents)}</TD>
                       <TD align="right"><span className="flex flex-col items-end"><span className="tabular-nums">{formatCents(r.committedCents)}</span><Meter bps={bpsOf(r.committedCents, r.valueCents)} fill="bg-emerald-500" label="Share of the milestone billed or committed" /></span></TD>

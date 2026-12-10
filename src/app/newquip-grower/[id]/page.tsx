@@ -833,7 +833,7 @@ export default function QuoteEditorPage() {
       {/* One compact line instead of the large page header: the title stays (the page's h1), then the way back and the quotation reference. */}
       <div className="-mt-2 flex flex-wrap items-center gap-x-3 text-sm" data-testid="quote-header">
         <h1 className="sr-only">{SOLUTION_BUILDER_MODULE.label}</h1>
-        <Link href="/newquip-grower" className="inline-flex min-h-11 items-center text-indigo-700 hover:underline">← Quotes</Link>{!uxChrome && <span className="text-sm text-slate-700">· {q.quote_ref} <span className="text-slate-600">rev {q.revision}</span></span>}
+        <Link href="/newquip-grower" className="inline-flex min-h-11 items-center text-primary hover:underline">← Quotes</Link>{!uxChrome && <span className="text-sm text-slate-700">· {q.quote_ref} <span className="text-slate-600">rev {q.revision}</span></span>}
       </div>
 
       {/* The price and margin summary stays in view while the form scrolls. It always shows the same figures as the Totals below (the live preview of unsaved edits). */}
@@ -893,7 +893,7 @@ export default function QuoteEditorPage() {
         <nav aria-label="Customer and handover steps" className="mt-2" data-testid="phase4-substeps">
           <ol className="flex flex-wrap gap-1.5 text-sm">
             {([[4, "Customer quotation"], [5, "Customer acceptance"], [6, "Project handover"]] as const).map(([n, label]) => (
-              <li key={n}><button type="button" aria-current={stage === n ? "step" : undefined} onClick={() => { if (stage !== n) goStage(n as StageId); }} className={`inline-flex min-h-11 items-center rounded-md border px-3 ${stage === n ? "border-indigo-600 bg-indigo-50 font-semibold text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>{label}</button></li>
+              <li key={n}><button type="button" aria-current={stage === n ? "step" : undefined} onClick={() => { if (stage !== n) goStage(n as StageId); }} className={`inline-flex min-h-11 items-center rounded-md border px-3 ${stage === n ? "border-primary bg-primary-subtle font-semibold text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"}`}>{label}</button></li>
             ))}
           </ol>
         </nav>
@@ -1053,7 +1053,7 @@ export default function QuoteEditorPage() {
           {q.state === "REP_DRAFT" && (
             <div className="mt-3 text-xs text-slate-700" data-testid="estimator-note">
               {estimatorWorkOpen && <>Some products must be mapped and priced by an Estimator before this quotation can be submitted - you can finish your part first; we will show exactly what is waiting on them.{" "}
-                <details className="inline"><summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-indigo-700 underline">Why?</summary><span className="ml-1">Which Cin7 product each item is, and any manual price, are chosen by an Estimator, not by the Rep. Review (step 4) lists what is waiting on them and how many.</span></details>{" "}</>}
+                <details className="inline"><summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-primary underline">Why?</summary><span className="ml-1">Which Cin7 product each item is, and any manual price, are chosen by an Estimator, not by the Rep. Review (step 4) lists what is waiting on them and how many.</span></details>{" "}</>}
               The customer must also confirm the quotation total with you before you submit (you record this at the last step).
             </div>
           )}
@@ -1100,7 +1100,7 @@ export default function QuoteEditorPage() {
               <p className="text-sm text-slate-700 max-sm:hidden">Choose the system and options, then enter the quantities and charges.</p>
               {stage1Edit && view.viewer.demoPreset && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <details className="text-xs text-slate-600"><summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-indigo-700 underline">What does this fill?</summary>
+                  <details className="text-xs text-slate-600"><summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-primary underline">What does this fill?</summary>
                     <p className="max-w-xl">“Load UAT demonstration preset” fills {RECOMMENDED_CONFIG_FILLS}. These are test values, not approved engineering quantities. Nothing is saved until you press Save draft.</p></details>
                   <span className="rounded bg-amber-100 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-amber-900" data-testid="uat-demo-badge">UAT DEMONSTRATION</span>
                   <Button variant="secondary" size="sm" className="min-h-11" onClick={() => askSample("recommended")}>Load UAT demonstration preset</Button>
@@ -1139,9 +1139,9 @@ export default function QuoteEditorPage() {
                   const on = cfg.optionalEquipment[k];
                   return (
                     <li key={k}>
-                      <label className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm ${on ? "border-indigo-600 bg-indigo-50 text-slate-900" : "border-slate-300 bg-white text-slate-700"}`}>
+                      <label className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm ${on ? "border-primary bg-primary-subtle text-slate-900" : "border-slate-300 bg-white text-slate-700"}`}>
                         <span className="flex items-center gap-2"><input type="checkbox" className="size-6" checked={on} onChange={(e) => edit((d) => { d.config.optionalEquipment[k] = e.target.checked; })} /> {OPTIONAL_LABELS[k]}</span>
-                        <span className={`text-xs font-semibold ${on ? "text-indigo-800" : "text-slate-600"}`} data-testid={`optional-state-${k}`}>{on ? "✓ Included" : "Not included"}</span>
+                        <span className={`text-xs font-semibold ${on ? "text-primary" : "text-slate-600"}`} data-testid={`optional-state-${k}`}>{on ? "Included" : "Not included"}</span>
                       </label>
                     </li>
                   );
@@ -1196,7 +1196,7 @@ export default function QuoteEditorPage() {
             )}
             {wizard.submitted ? (
               <div className="mt-2 space-y-3" data-testid="rep-complete">
-                <p className="text-sm font-semibold text-emerald-900"><span aria-hidden>✓ </span>Rep preparation complete - next: {wizard.nextOwner}</p>
+                <p className="text-sm font-semibold text-slate-900">Rep preparation complete - next: {wizard.nextOwner}</p>
                 <p className="text-sm text-slate-800" data-testid="submit-state">{final ? "Submitted and approved." : "Submitted: the quote is with the Estimator for review."}</p>
                 {q.customer_confirmed_cents != null && <ConfirmationPanel quoteId={id} takeOpening={takeOpening} amountLabel={fmtCents(q.customer_confirmed_cents)} canAct={false} ready loading={false} refreshKey={`${q.revision}:${q.state}:${q.updated_at}`} recorded onConfirm={() => undefined} />}
                 <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStage(final ? 3 : 2)}>{final ? "Open Manager approval" : "Open Estimator review"}</Button>
@@ -1302,13 +1302,13 @@ export default function QuoteEditorPage() {
               </div>
               {rd.reasons.length > 0 && (
                 <details className="mt-1" open={mappingOpen.length === 0}>
-                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-indigo-700">Why it is not READY</summary>
+                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Why it is not READY</summary>
                   {rd.estimatorReasons.length > 0 && <><p className="mt-1 text-xs font-semibold text-slate-800">Estimator&apos;s items (yours)</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-red-700" data-testid="reasons-estimator">{rd.estimatorReasons.map((r) => <li key={r}>{nr(r)}</li>)}</ul></>}
                   {rd.repReasons.length > 0 && <><p className="mt-1 text-xs font-semibold text-slate-800">Rep&apos;s items (the Rep resolves these)</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-800" data-testid="reasons-rep">{rd.repReasons.map((r) => <li key={r}>{nr(r)}</li>)}</ul></>}
                 </details>
               )}
               <details className="mt-3">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-indigo-700">Readiness details</summary>
+                <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Readiness details</summary>
                 <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4">
                   {(Object.keys(CAT_LABEL) as ReadinessCategory[]).map((c) => (
                     <details key={c} className="rounded-lg border border-slate-200 p-3 open:col-span-2 md:open:col-span-2">
@@ -1330,7 +1330,7 @@ export default function QuoteEditorPage() {
               <PanelTitle>Line decisions (per room × {cfg.rooms || 0} rooms)</PanelTitle>
               <p className="mt-2 text-sm text-slate-700" data-testid="rep-owned-note">Quantities are the Rep&apos;s (read-only here). You choose the Cin7 product for each line. To change a quantity, return the quotation to the Rep.</p>
               <details className="mt-2 text-sm" data-testid="terms-help">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-indigo-700">What do these terms mean?</summary>
+                <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary">What do these terms mean?</summary>
                 <dl className="mt-1 max-w-3xl space-y-1 text-slate-800">
                   <div><dt className="inline font-semibold">Source-backed:</dt> <dd className="inline">the price list names a product for this line; it stays a recommendation until you confirm it.</dd></div>
                   <div><dt className="inline font-semibold">Workbook basis:</dt> <dd className="inline">the price comes from the NewQuip price workbook for the chosen pricing basis.</dd></div>
@@ -1458,12 +1458,12 @@ export default function QuoteEditorPage() {
                     <p id="cost-ack-explain" className="min-w-0 flex-1 text-sm text-slate-800">{ACK_EXPLAIN}</p>
                   </div>
                 )}
-                {costAcknowledged && <p id="cost-ack-done" tabIndex={-1} className="text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-indigo-600" data-testid="cost-ack-done">Marked reviewed for this session (not saved - repeat after a reload before signing off). It is not a sign-off.</p>}
-                {finalStepDone && !costAcknowledged && <p className="text-sm font-semibold text-emerald-900" data-testid="final-reviewed"><span aria-hidden>✓ </span>{final ? "Reviewed and approved." : "Reviewed: the Estimator sign-off is current."}</p>}
+                {costAcknowledged && <p id="cost-ack-done" tabIndex={-1} className="text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-primary" data-testid="cost-ack-done">Marked reviewed for this session (not saved - repeat after a reload before signing off). It is not a sign-off.</p>}
+                {finalStepDone && !costAcknowledged && <p className="text-sm font-semibold text-slate-900" data-testid="final-reviewed">{final ? "Reviewed and approved." : "Reviewed: the Estimator sign-off is current."}</p>}
                 {finalBlocked && (
                   <div className="space-y-2">
                     <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="cost-ack-blocked">{finalBlockText}</p>
-                    {isEstimator && q.state === "ESTIMATOR_REVIEW" && <p className="text-sm text-slate-800">If it has to go back instead, use <button type="button" className="inline-flex min-h-11 items-center font-semibold text-indigo-700 underline" onClick={() => goStep2Id("signoff")}>Sign-off or return</button> to return it to the Rep.</p>}
+                    {isEstimator && q.state === "ESTIMATOR_REVIEW" && <p className="text-sm text-slate-800">If it has to go back instead, use <button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary underline" onClick={() => goStep2Id("signoff")}>Sign-off or return</button> to return it to the Rep.</p>}
                   </div>
                 )}
               </div>
@@ -1492,7 +1492,7 @@ export default function QuoteEditorPage() {
               {q.state === "REP_DRAFT" && <p className="text-sm text-slate-800" data-testid="signoff-waiting">Not submitted yet: the Estimator signs off or returns it after the Rep has submitted.</p>}
               {final && <Status tone="success">Signed off and approved</Status>}
               {q.state === "ESTIMATOR_REVIEW" && (q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash ? (
-                <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3" role="status" data-testid="signoff-success">
+                <div className="rounded-lg border border-slate-300 bg-white p-3" role="status" data-testid="signoff-success">
                   <span className="flex min-w-0 flex-wrap items-center gap-2"><Status tone="success">Estimator sign-off complete</Status><span className="min-w-0 break-words text-sm text-slate-800">{q.estimator_signoff_by_email ?? "estimator"}{q.estimator_signoff_at ? `, ${formatSast(q.estimator_signoff_at)}` : ""}</span></span>
                   <p className="mt-2 text-sm text-slate-900" data-testid="signoff-next-owner">Next responsible role: <b>Manager</b>. The Manager approves or returns it in Stage 3.</p>
                   <Button type="button" className="mt-3 min-h-11" onClick={() => goStage(3)}>Open Manager approval (Stage 3)</Button>
@@ -1740,7 +1740,7 @@ export default function QuoteEditorPage() {
               <div className="mt-5 border-t border-slate-100 pt-5">
                 {!q.project_id && <HandoverChecklist items={handoverReadiness} onGoStage={goStage} />}
                 {q.project_id ? (
-                  <Link href={`/projects/${q.project_id}`} className="inline-flex h-9 items-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700">Open the Project</Link>
+                  <Link href={`/projects/${q.project_id}`} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-white hover:bg-primary-hover">Open the Project</Link>
                 ) : gate.requires && !gate.accepted ? null /* the checklist above says why (with the link to Stage 5) */
                 : (
                   <>

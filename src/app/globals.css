@@ -154,3 +154,10 @@ dialog::backdrop {
 }
 /* A read-only measure: numbers line up on their right edge and keep a steady width. */
 .nq-theme .nq-num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Inside NewQuip only the actionable tones (warning, danger) are coloured; an informational or "done" note is a plain white callout with a grey border. */
+.nq-theme [data-alert-tone="info"],
+.nq-theme [data-alert-tone="success"] {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #1f2937;
+}

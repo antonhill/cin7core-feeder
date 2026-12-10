@@ -52,10 +52,10 @@ describe("StepRail a11y and behaviour", () => {
     expect(screen.getByTestId("step-status-d").textContent).toBe("Not available");
     expect(list.textContent).toContain("Fix the thing");
   });
-  it("shows a check for a complete step and the number otherwise", () => {
+  it("shows the number on every step (a complete step is a filled circle and its status text says Complete)", () => {
     view();
     const icons = Array.from(document.querySelectorAll("li > button > span[aria-hidden]")).map((e) => e.textContent);
-    expect(icons).toEqual(["✓", "2", "3", "4"]);
+    expect(icons).toEqual(["1", "2", "3", "4"]);
   });
   it("selecting a step calls onSelect with its id (no completion required)", () => {
     const onSelect = vi.fn();
@@ -214,7 +214,7 @@ describe("StepRail groups", () => {
     view();
     expect(document.querySelectorAll('[aria-current="step"]').length).toBe(1);
     expect(document.querySelector('[aria-current="step"]')!.textContent).toContain("Check lines");
-    expect(Array.from(document.querySelectorAll("li > button > span[aria-hidden]")).map((e) => e.textContent)).toEqual(["✓", "✓", "3", "4"]);
+    expect(Array.from(document.querySelectorAll("li > button > span[aria-hidden]")).map((e) => e.textContent)).toEqual(["1", "2", "3", "4"]);
   });
   it("mobile summary shows per-group counts and the attention count", () => {
     view();

@@ -441,7 +441,7 @@ describe("Submit to Estimator (step 5) and the moved Rep panels", () => {
     const eq = panel("equipment") as HTMLElement;
     for (const t of ["Equipment selections", "Optional equipment", "Charges & assumptions", "Exclusions"]) expect(within(eq).getByText(t)).toBeTruthy();
     expect(within(eq).getByText(/^Quantities \(per room/)).toBeTruthy();
-    expect(within(eq).getByTestId("optional-state-controller").textContent).toBe("✓ Included");
+    expect(within(eq).getByTestId("optional-state-controller").textContent).toBe("Included");
     expect(within(eq).getByTestId("optional-state-silo_weighing").textContent).toBe("Not included");
     expect(within(eq).getByRole("table", { name: "Quantities per room" })).toBeTruthy();
     cleanup();

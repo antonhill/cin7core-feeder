@@ -27,10 +27,10 @@ export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, roo
           <h3 id="p1-products" className="border-b border-slate-200 px-5 py-3 text-base font-bold text-slate-900">Included products <span className="font-medium text-slate-600">· {lines.length} line{lines.length === 1 ? "" : "s"}</span></h3>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[34rem] text-sm" data-testid="phase1-lines">
-              <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-600"><th scope="col" className="px-5 py-2 font-semibold">Product</th><th scope="col" className="px-2 py-2 text-right font-semibold">Quantity</th><th scope="col" className="px-2 py-2 text-right font-semibold">Unit (ex VAT)</th><th scope="col" className="px-5 py-2 text-right font-semibold">Amount (ex VAT)</th></tr></thead>
+              <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="px-5 py-2 font-semibold">Product</th><th scope="col" className="px-2 py-2 text-right font-semibold">Quantity</th><th scope="col" className="px-2 py-2 text-right font-semibold">Unit (ex VAT)</th><th scope="col" className="px-5 py-2 text-right font-semibold">Amount (ex VAT)</th></tr></thead>
               <tbody>
                 {lines.map((l) => (
-                  <tr key={l.key} className="border-t border-slate-100 align-top">
+                  <tr key={l.key} className="border-t border-slate-200 align-top">
                     <td className="px-5 py-2"><span className="font-medium text-slate-900">{l.label}</span>{l.sku && <span className="ml-2 text-xs text-slate-600">{l.sku}</span>}{l.note && <span className="block text-xs text-slate-700">{l.note}</span>}</td>
                     <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{l.quantity == null ? "—" : l.quantity.toLocaleString("en-US")}</td>
                     <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{l.unitPrice == null ? "—" : rand(l.unitPrice)}</td>
@@ -38,7 +38,7 @@ export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, roo
                   </tr>
                 ))}
                 {charges.map((c) => (
-                  <tr key={c.label} className="border-t border-slate-100 bg-slate-50"><td className="px-5 py-2 text-slate-800" colSpan={3}>{c.label}</td><td className="whitespace-nowrap px-5 py-2 text-right tabular-nums">{rand(c.amountExVat)}</td></tr>
+                  <tr key={c.label} className="border-t border-slate-200 bg-slate-50"><td className="px-5 py-2 text-slate-800" colSpan={3}>{c.label}</td><td className="whitespace-nowrap px-5 py-2 text-right tabular-nums">{rand(c.amountExVat)}</td></tr>
                 ))}
               </tbody>
             </table>

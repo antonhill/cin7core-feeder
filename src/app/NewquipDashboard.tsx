@@ -9,17 +9,18 @@ import type { NewquipDashboardData } from "@/app/newquip-dashboard-data";
 // The NewQuip home for NewQuip users (everyone in the NewQuip organisation who is not a Spark super-admin). Counts and links only: the data it receives carries no cost,
 // margin, supplier or money value, so no role (a Rep included) can see any here. Presentation only; each destination page authorises for itself.
 
+// Decoration-free: every stat icon uses the one NewQuip navy tint; amber/emerald/sky carried no meaning here.
 const TONES = {
-  slate: "bg-slate-100 text-slate-700",
-  indigo: "bg-indigo-50 text-indigo-700",
-  amber: "bg-amber-50 text-amber-700",
-  emerald: "bg-emerald-50 text-emerald-700",
-  sky: "bg-sky-50 text-sky-700",
+  slate: "bg-primary-subtle text-primary",
+  indigo: "bg-primary-subtle text-primary",
+  amber: "bg-primary-subtle text-primary",
+  emerald: "bg-primary-subtle text-primary",
+  sky: "bg-primary-subtle text-primary",
 } as const;
 
 function Stat({ label, value, href, hint, icon, tone = "slate" }: { label: string; value: number | null; href: string; hint?: string; icon: NqIconName; tone?: keyof typeof TONES }) {
   return (
-    <Link href={href} className="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+    <Link href={href} className="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-primary hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}><NqIcon name={icon} /></span>
       <span className="min-w-0 flex-1">
         <span className="block text-xs font-semibold uppercase tracking-wide text-slate-700">{label}</span>
@@ -37,14 +38,14 @@ export function NewquipDashboard({ data, orgName, notice = null }: { data: Newqu
   return (
     <main className={`${pageContainerClass("data")} space-y-6`} data-testid="newquip-dashboard">
       <header>
-        {orgName && <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">{orgName}</p>}
+        {orgName && <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">{orgName}</p>}
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Dashboard</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-700">Quotations, approvals, projects and claims at a glance.</p>
       </header>
 
       <nav aria-label="Quick links" className="flex flex-wrap gap-2">
         {QUICK_LINKS.filter(([l]) => data.approvalsEnabled || l !== "Approvals").map(([label, href, icon], i) => (
-          <Link key={href} href={href} className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600 ${i === 0 ? "border-indigo-700 bg-indigo-700 text-white hover:bg-indigo-800" : "border-slate-300 bg-white text-slate-700 hover:border-indigo-300 hover:bg-slate-50"}`}>
+          <Link key={href} href={href} className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${i === 0 ? "border-primary bg-primary text-white hover:bg-primary-hover" : "border-slate-300 bg-white text-slate-700 hover:border-primary hover:bg-slate-50"}`}>
             <NqIcon name={icon} className={`h-4 w-4 ${i === 0 ? "" : "text-slate-500"}`} />{label}
           </Link>
         ))}
@@ -58,16 +59,16 @@ export function NewquipDashboard({ data, orgName, notice = null }: { data: Newqu
           <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {data.queue.map((i) => (
               <li key={i.label}>
-                <Link href={i.href} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+                <Link href={i.href} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                   <span className="text-slate-800">{i.label}</span>
-                  <span className="text-lg font-bold tabular-nums text-indigo-800">{formatCount(i.count)}</span>
+                  <span className="text-lg font-bold tabular-nums text-primary">{formatCount(i.count)}</span>
                 </Link>
               </li>
             ))}
           </ul>
         </Panel>
       ) : (
-        <p className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 text-sm text-slate-700"><NqIcon name="approved" className="h-4 w-4 text-emerald-700" />Nothing is waiting on you right now.</p>
+        <p className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 text-sm text-slate-700"><NqIcon name="approved" className="h-4 w-4 text-slate-600" />Nothing is waiting on you right now.</p>
       )}
 
       <section aria-labelledby="nq-dash-quotes">

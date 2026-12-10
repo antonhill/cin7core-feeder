@@ -8,6 +8,7 @@ import { SOLUTION_BUILDER_MODULE } from "@/app/module-nav";
 import { Alert } from "@/components/ui/Alert";
 type BadgeTone = "neutral" | "success" | "warning" | "danger";
 import { Button } from "@/components/ui/Button";
+import { Status } from "@/components/ui/Status";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { getCommercialSettingsAction, refreshFxFromFeedAction, saveCommercialSettingsAction, type CommercialSettingsView } from "../auto-pricing-actions";
 import { FREIGHT_CATEGORY_OPTIONS, freightCategoryLabel } from "@/newquip/pricing/freight-categories";
@@ -22,11 +23,12 @@ interface CatRow { key: string; factor: string; addOn: string; source: string }
 interface BandRow { to: string; rate: string }
 
 const isTestOnly = (t: string | undefined | null): boolean => !!t && t.includes("TEST-ONLY");
-const BAND_COLOURS = ["bg-emerald-700", "bg-sky-700", "bg-amber-700", "bg-rose-700", "bg-violet-700", "bg-slate-700"];
+// Two alternating neutral tones: the bands are told apart by their white divider and their printed rate, not by colour.
+const BAND_COLOURS = ["bg-primary", "bg-slate-700"];
 
-const PILL: Record<BadgeTone, string> = { neutral: "bg-slate-100 text-slate-700", success: "bg-emerald-50 text-emerald-800", warning: "bg-amber-50 text-amber-800", danger: "bg-rose-50 text-rose-800" };
+// Plain-label status (no dot/tick); only warning and danger are tinted.
 function StatusPill({ tone = "neutral", children }: { tone?: BadgeTone; dot?: boolean; children: React.ReactNode }) {
-  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${PILL[tone]}`}><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />{children}</span>;
+  return <Status tone={tone}>{children}</Status>;
 }
 function ActivationCard({ a }: { a: NonNullable<CommercialSettingsView["activation"]> | null }) {
   if (!a) return <section className="rounded-lg border border-slate-200 bg-slate-50 p-4" data-testid="activation-status"><h3 className="text-sm font-semibold text-slate-900">Automatic pricing status</h3><p className="mt-1 text-sm text-slate-700">The status could not be read just now.</p></section>;
@@ -166,7 +168,7 @@ export default function CommercialSettingsPage() {
   return (
     <main className={`${pageContainerClass("form", "compact")} space-y-4`}>
       <ModuleHeader variant="workspace" module={SOLUTION_BUILDER_MODULE}>Commercial settings</ModuleHeader>
-      <Link href="/newquip-grower" className="text-sm text-indigo-700 hover:underline">Back to quotes</Link>
+      <Link href="/newquip-grower" className="text-sm text-primary hover:underline">Back to quotes</Link>
       <p className="max-w-3xl text-sm text-slate-700">These are commercial inputs entered by a Manager. Nothing here is supplied or assumed by the application: until freight and an exchange rate are entered, products costed from Cin7 are not priced automatically and are flagged. Every save is a new version; earlier versions are kept.</p>
       {view?.available && view.canEdit && view.settings && (() => {
         const st = view.settings;
@@ -208,6 +210,7 @@ export default function CommercialSettingsPage() {
               <div className="space-y-2 border-t border-slate-200 pt-3" data-testid="freight-categories">
                 <h4 className="text-sm font-semibold text-slate-900">Freight by product category</h4>
                 <Help>A category policy replaces the default for products used by that category. A product in no listed category uses the default above; with no default it gets a clear exception, never a silent 1.0.</Help>
+                {cats.length > 0 && <div className="hidden gap-2 text-xs font-semibold text-slate-800 md:grid md:grid-cols-[12rem_7rem_8rem_1fr_auto]" aria-hidden><span>Category</span><span>Factor</span><span>Add-on (R)</span><span>Source</span><span className="w-20" /></div>}
                 {cats.map((c, i) => (
                   <div key={i} className="grid gap-2 md:grid-cols-[12rem_7rem_8rem_1fr_auto]" data-testid={`freight-category-${c.key || i}`}>
                     <select aria-label="Product category" className={inputCls} value={c.key} onChange={(e) => setCats((x) => x.map((y, j) => (j === i ? { ...y, key: e.target.value } : y)))}>
@@ -233,6 +236,7 @@ export default function CommercialSettingsPage() {
                 </div>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replaceManual} onChange={(e) => setReplaceManual(e.target.checked)} /> Replace my manual USD/EUR rates with the feed</label>
               </div>
+              {fx.length > 0 && <div className="hidden gap-2 text-xs font-semibold text-slate-800 md:grid md:grid-cols-[6rem_1fr_1fr_14rem_auto]" aria-hidden><span>Currency</span><span>Rate (R)</span><span>Source</span><span>As of (UTC)</span><span className="w-20" /></div>}
               {fx.map((r, i) => (
                 <div key={i} className="grid gap-2 md:grid-cols-[6rem_1fr_1fr_14rem_auto]">
                   <input aria-label="Currency" placeholder="EUR" className={inputCls} value={r.cur} onChange={(e) => setFx((x) => x.map((y, j) => (j === i ? { ...y, cur: e.target.value } : y)))} />
@@ -240,7 +244,7 @@ export default function CommercialSettingsPage() {
                   <input aria-label="Source" placeholder="Source" className={inputCls} value={r.source} onChange={(e) => setFx((x) => x.map((y, j) => (j === i ? { ...y, source: e.target.value } : y)))} />
                   <input aria-label="As of (UTC)" type="datetime-local" className={inputCls} value={r.asOf} onChange={(e) => setFx((x) => x.map((y, j) => (j === i ? { ...y, asOf: e.target.value } : y)))} />
                   <Button type="button" variant="secondary" onClick={() => setFx((x) => x.filter((_, j) => j !== i))}>Remove</Button>
-                  <p className="text-xs text-slate-600 md:col-span-5" data-testid={`fx-origin-${r.cur}`}>{r.origin === "oxr" && r.orig?.rate === r.rate ? `Open Exchange Rates feed · provider time ${r.asOf.replace("T", " ")} UTC${r.retrievedAt ? ` · retrieved ${r.retrievedAt.slice(0, 16).replace("T", " ")} UTC` : ""}` : "Manual rate (a Manager's own figure; the feed will not replace it unless asked)"}</p>
+                  <p className="border-b border-slate-200 pb-2 text-xs text-slate-600 md:col-span-5" data-testid={`fx-origin-${r.cur}`}>{r.origin === "oxr" && r.orig?.rate === r.rate ? `Open Exchange Rates feed · provider time ${r.asOf.replace("T", " ")} UTC${r.retrievedAt ? ` · retrieved ${r.retrievedAt.slice(0, 16).replace("T", " ")} UTC` : ""}` : "Manual rate (a Manager's own figure; the feed will not replace it unless asked)"}</p>
                 </div>
               ))}
               <Button type="button" variant="secondary" onClick={() => setFx((x) => [...x, { cur: "", rate: "", source: "", asOf: "" }])}>Add a currency</Button>
@@ -259,7 +263,7 @@ export default function CommercialSettingsPage() {
                       const end = i === bands.length - 1 ? Number(maxAge) : Number(b.to);
                       const start = i === 0 ? 0 : Number(bands[i - 1].to);
                       const w = Number.isFinite(end) && Number.isFinite(start) && end > start ? end - start : 1;
-                      return <div key={i} style={{ flexGrow: w, flexBasis: 0 }} className={`flex min-w-10 items-center justify-center ${BAND_COLOURS[i % BAND_COLOURS.length]}`}>{b.rate.trim() === "" ? "?" : `${b.rate}%`}</div>;
+                      return <div key={i} style={{ flexGrow: w, flexBasis: 0 }} className={`flex min-w-10 items-center justify-center border-l border-white first:border-l-0 ${BAND_COLOURS[i % BAND_COLOURS.length]}`}>{b.rate.trim() === "" ? "?" : `${b.rate}%`}</div>;
                     })}
                   </div>
                   <div className="mt-1 flex text-xs text-slate-600">
