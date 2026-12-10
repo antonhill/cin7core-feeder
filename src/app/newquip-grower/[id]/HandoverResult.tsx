@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { Section } from "@/components/ui/Section";
 import { demoSwitchAvailableAction, selectDemoIdentityAction } from "@/app/demo-mode/actions";
 import type { AmountChange } from "@/newquip/quote/handover";
 
@@ -25,25 +26,24 @@ export function HandoverResult({ quoteRef, revision, previousCents, newCents, ch
   return (
     <div className="mx-auto max-w-3xl p-4" data-testid="handover-result">
       <p className="text-sm text-slate-700">{quoteRef} · revision {revision}</p>
-      <h1 className="mt-1 text-xl font-semibold text-slate-900">Saved. The quotation has gone back to the Rep.</h1>
-      <Alert tone="warning">
+      <h1 className="mt-1 text-xl font-bold text-slate-900">Saved. The quotation has gone back to the Rep.</h1>
+      <div className="mt-3"><Alert tone="warning">
         <p className="font-medium" data-testid="handover-total">
           {previousCents != null && newCents != null
             ? <>You changed a customer-facing amount, so the total moved from {fmtCents(previousCents)} to {fmtCents(newCents)} ex VAT and the customer&apos;s confirmation was withdrawn.</>
             : <>You changed a customer-facing amount, so the customer&apos;s confirmation was withdrawn.</>}
         </p>
         <p className="mt-1">Next responsible role: <strong>Rep</strong>. The Rep reconfirms the new amount with the customer and submits again; you then resume costing and sign-off.</p>
-      </Alert>
+      </Alert></div>
       {changes.length > 0 && (
-        <div className="mt-4" data-testid="handover-changes">
-          <h2 className="text-sm font-semibold text-slate-900">What changed the amount</h2>
-          <ul className="mt-1 list-disc pl-5 text-sm text-slate-800">
+        <Section title="What changed the amount" className="mt-4" testId="handover-changes" headingLevel={3}>
+          <ul className="list-disc pl-5 text-sm text-slate-800">
             {changes.map((c) => (
               <li key={`${c.kind}-${c.key}`}>{labelOf(c.key)}: {c.kind === "charge" ? "charge" : "unit price"} {c.before == null ? "entered" : `${fmtRand(c.before)} →`} {fmtRand(c.after ?? 0)}</li>
             ))}
           </ul>
           <p className="mt-2 text-xs text-slate-700">Only selling prices and delivery / installation charges change the total. Supplier costs, cost estimates and mappings never do.</p>
-        </div>
+        </Section>
       )}
       <div className="mt-5 flex flex-wrap items-center gap-3">
         {presenter && <Button className="min-h-11" onClick={continueAsRep} loading={busy} data-testid="continue-as-rep">Continue as Rep</Button>}

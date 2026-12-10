@@ -119,10 +119,11 @@ describe("UX-006i2 Stage 3: the Manager's signed-off workspace", () => {
     expect(screen.getByTestId("rep-summary-confirmation").textContent).toMatch(/confirmed by A Customer <a@c\.co> on /);
     const result = within(ws()).getByTestId("estimator-result");
     expect(screen.getByTestId("result-signoff").textContent).toMatch(/^e@nq, .*2026/);
-    expect(screen.getByTestId("result-costing").textContent).toMatch(/^R.* · (N\/A|[\d.]+%)$/);
+    expect(screen.getByTestId("result-costing").textContent).toMatch(/^R/);
+    expect(screen.getByTestId("result-margin").textContent).toMatch(/^(N\/A|[\d.]+%)$/);
     expect(result.textContent).toContain("Customer-confirmed amount");
-    expect(within(screen.getByTestId("result-exceptions")).getAllByRole("listitem").length).toBeGreaterThan(0); // the fixture's manual quotation prices
-    expect(screen.getByTestId("result-exceptions").textContent).toMatch(/manual quotation price/);
+    expect(within(screen.getByTestId("result-exceptions")).getAllByRole("row").length).toBeGreaterThan(1); // the fixture's manual quotation prices
+    expect(screen.getByTestId("result-exceptions").textContent).toMatch(/Manual quotation price/);
     expect(screen.getByTestId("stage3-status-line").textContent).toBe("Signed off by the Estimator. Your decision: approve, or return it. Next responsible role: Manager.");
     expect(screen.getByTestId("next-owner").textContent).toBe("Manager");
     expect(ws().textContent.indexOf("Estimator result")).toBeLessThan(ws().textContent.indexOf("Before you decide"));
@@ -269,9 +270,9 @@ describe("UX-006i2 review fixes: the Manager workspace", () => {
 
   it("a cost viewer sees the three largest lines (so an implausible line is noticeable); a Rep does not; nothing blocks", async () => {
     await open({ stage: "3", roles: ["MANAGER"], commercials: true, ...SIGNED , draftOver: COSTED });
-    const lines = within(screen.getByTestId("largest-lines")).getAllByRole("listitem");
+    const lines = within(screen.getByTestId("largest-lines")).getAllByRole("row").slice(1); // the rows under the header
     expect(lines.length).toBe(3);
-    const amount = (li: HTMLElement) => Number(li.querySelector("b")!.textContent!.replace(/[^\d,]/g, "").replace(",", "."));
+    const amount = (li: HTMLElement) => Number(li.querySelector("td:last-child")!.textContent!.replace(/[^\d,]/g, "").replace(",", "."));
     expect(amount(lines[0])).toBeGreaterThanOrEqual(amount(lines[1])); expect(amount(lines[1])).toBeGreaterThanOrEqual(amount(lines[2]));
     expect(approve().disabled).toBe(false);
     cleanup();
@@ -282,11 +283,11 @@ describe("UX-006i2 review fixes: the Manager workspace", () => {
   it("a Rep reading the Estimator result sees which lines were manually priced, but NOT the unit prices or the Estimator's free-text reasons", async () => {
     await open({ stage: "3", roles: ["REP"], commercials: false, ...SIGNED });
     const ex = screen.getByTestId("result-exceptions");
-    expect(ex.textContent).toMatch(/manually priced by the Estimator/);
-    expect(ex.textContent).not.toMatch(/Master workbook|manual quotation price|R\s?\d/);
+    expect(ex.textContent).toMatch(/Manually priced by the Estimator/);
+    expect(ex.textContent).not.toMatch(/Master workbook|manual quotation price|R\s?\d/i);
     cleanup();
     await open({ stage: "3", roles: ["MANAGER"], commercials: true, ...SIGNED });
-    expect(screen.getByTestId("result-exceptions").textContent).toMatch(/manual quotation price R\s?\d/);
+    expect(screen.getByTestId("result-exceptions").textContent).toMatch(/Manual quotation price.*R\s?\d/);
   }, 90000);
 
   it("EstimatorResult flags an incomplete or unknown margin visibly (never a block), only when told it is unknown", () => {
@@ -300,7 +301,7 @@ describe("UX-006i2 review fixes: the Manager workspace", () => {
     unmount2();
     const r3 = render(createElement(EstimatorResult, { ...props, marginUnknown: true, missingCostLines: 12 }));
     expect(screen.getByTestId("margin-flag").textContent).toMatch(/12 costed lines have no cost, so project margin is not available; the percentage shown is indicative \(price-list basis\)/);
-    expect(screen.getByTestId("estimator-result").textContent).toContain("indicative margin (price-list basis)");
+    expect(screen.getByTestId("estimator-result").textContent).toContain("Indicative margin (price-list basis)");
     r3.unmount();
   });
 

@@ -57,7 +57,7 @@ import { ActivationPanel } from "./ActivationPanel";
 import { EstimatorWorkspace } from "./EstimatorWorkspace";
 import { CostVerifyBanner, LegacyCostingDisclosure } from "./CostVerifyBanner";
 import { approvalBlockers, buildPricingWorkspace, nextCostVerifyAction, phase2CostNote, phase2CostStatus, phase2CostingReason, selectRuleVersion } from "@/newquip/pricing/estimator";
-import { AuditDetails } from "./AuditDetails";
+import { AuditAndApprovalHistory } from "./AuditDetails";
 import { BaselineExceptionBlock, BaselineExceptionNote, BaselineExceptionsSummary, UnmappedTypedPriceNote } from "./BaselineExceptionBlock";
 import { CustomerPanel } from "./CustomerPanel";
 import { Stage1Review } from "./Stage1Review";
@@ -1769,7 +1769,9 @@ export default function QuoteEditorPage() {
           <p className="text-xs"><BuildStamp /></p>
         </div>
       )}
-      <AuditDetails testId="audit-details" className="mt-6 text-xs text-slate-600">
+      {(() => { const showBudget = !repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")); return (
+      <div className={`mt-6 grid items-stretch gap-4 ${showBudget ? "lg:grid-cols-2" : ""}`} data-testid="audit-budget-row">
+      <AuditAndApprovalHistory docId={id}>
         <div data-testid="provenance">
           <p className="font-medium text-slate-700">Price source &amp; provenance</p>
           <p className="mt-1">Grower House Template v1 · {view.viewer.canViewCommercials ? QUOTE_TYPE_LABEL[draft.quoteType] : QUOTE_TYPE_NEUTRAL[draft.quoteType]} · {displayLabel(budget?.priceSource.label ?? "NewQuip Master workbook")}</p>
@@ -1784,8 +1786,10 @@ export default function QuoteEditorPage() {
             <p className="mt-1">Seal (sha256) {(q.baseline_hash ?? "").slice(0, 16)}…</p>
           </div>
         )}
-      </AuditDetails>
-      {!repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")) && <div className="mt-4"><BudgetQuotationPanel quoteId={id} takeOpening={takeOpening} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} /></div>}
+      </AuditAndApprovalHistory>
+      {showBudget && <BudgetQuotationPanel quoteId={id} takeOpening={takeOpening} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} />}
+      </div>
+      ); })()}
       {view.viewer.previewTools && editable && stage <= 2 && search.get("tools") === "1" && (
           <details className="mt-8 max-w-4xl rounded-lg border border-dashed border-slate-400 px-3 py-1 text-sm" data-testid="preview-tools">
             <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-slate-800">Testing utility (Preview only)</summary>

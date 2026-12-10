@@ -25,7 +25,7 @@ export function ConnectedRail({ ariaLabel, segments, testId, extra }: { ariaLabe
                 aria-current={s.viewing ? "step" : undefined}
                 onClick={() => { if (!s.viewing) s.onSelect(); }}
                 {...Object.fromEntries(Object.entries(s.data ?? {}).map(([k, v]) => [`data-${k}`, v]))}
-                className={`relative flex min-h-12 w-full flex-col items-start justify-center px-3 py-1.5 text-left text-sm focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-primary max-sm:items-center max-sm:px-1 ${tone} ${ARROW} ${i > 0 ? "sm:pl-5" : ""}`}
+                className={`relative flex min-h-11 w-full flex-col items-start justify-center px-3 py-1.5 text-left text-sm focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-primary max-sm:items-center max-sm:px-1 ${tone} ${ARROW} ${i > 0 ? "sm:pl-5" : ""}`}
               >
                 <span className="flex min-w-0 items-baseline gap-1.5 font-semibold">
                   <span className={`text-xs ${s.viewing ? "text-white/85" : "text-slate-600"}`}>{s.number}</span>

@@ -18,7 +18,8 @@ import { AutoSummary, PricingExceptions, ReadyForVerification } from "./AutoPric
 import type { IndicativeComparison } from "@/newquip/pricing/comparison";
 import { DOOR_SIZES, isDoorSize } from "@/newquip/grower/door-sizes";
 import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, Rail, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
-import { CompleteGroup, EvidenceOpenRow, NextActionBar, OpenRow, ReadinessChecks, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
+import { Section } from "@/components/ui/Section";
+import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextActionBar, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
 
 // NewQuip Phase 2: the ESTIMATOR WORKSPACE. It replaces the stacked Line decisions / Product mappings / Cin7 cost capture / Margin detail / Cost overrides / supplier-pricing forms for a quotation
 // whose supplier pricing is ON. Everything it shows comes from the existing bridge and pricing model; every save goes through the existing server actions (supplier pricing: one revision merged
@@ -215,6 +216,8 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   })();
   const nextForBar = ws.next.kind === "sign_off" && p.reviewNeeded ? { ...ws.next, headline: "Mark the final review, then sign off", detail: "This is not a sign-off.", button: "Mark reviewed" } : ws.next;
 
+  const nextBar = <NextActionBar next={nextForBar.kind === "open_task" ? { ...nextForBar, detail: "" } : nextForBar} onAction={onNext} />;
+
   // ── the editor for the open task ──
   const editor = (() => {
     if (!open) return null;
@@ -257,7 +260,8 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
       {/* 1 · ONE compact header */}
       <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} />
 
-      <NextActionBar next={nextForBar.kind === "open_task" ? { ...nextForBar, detail: "" } : nextForBar} onAction={onNext} />
+      {/* The next action sits inside the Approval readiness card on the task list; while a task editor is open there is no card, so it stays here (never both: one next action on screen). */}
+      {open && editor && nextBar}
       {refreshing && <Alert tone="info"><span role="status" data-testid="refreshing-note">Saved. Refreshing…</span></Alert>}
       {note && <Alert tone="info"><span role="status" data-testid="pricing-note">{note}</span></Alert>}
       {loadError && <Alert tone="warning"><span data-testid="workspace-refresh-error">{loadError}</span> <button type="button" className="font-semibold underline" onClick={() => void load()}>Reload</button></Alert>}
@@ -276,25 +280,26 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
           </div>
         </div>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-start gap-5">
-          <div className="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">
-            {autoLayout && <AutoSummary auto={{ ...ws.auto, needConfirmation: needTasks.length + evidenceRows.length }} />}
-            {autoLayout && <ReadyForVerification auto={ws.auto} />}
-            <section aria-labelledby="ws-needs" className="overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="needs-you">
-              <div className="border-b border-slate-200 px-4 py-2.5 sm:px-5"><h2 id="ws-needs" className="text-base font-bold">{autoLayout ? "Needs confirmation" : "Open tasks"} <span className="text-amber-900">· {needTasks.length + evidenceRows.length} item{needTasks.length + evidenceRows.length === 1 ? "" : "s"}</span></h2></div>
-              {needTasks.length + evidenceRows.length === 0 ? <p className="px-5 py-4 text-sm text-slate-800" data-testid="no-tasks">{autoLayout ? "Nothing to confirm." : "No open tasks."}</p> : (
-                <ol>
-                  {needTasks.map((t, i) => <OpenRow key={t.id} n={t.n} id={t.id} label={t.label} meta={t.meta} why={t.why} status={taskStatusWord(t)} action={t.action} active={i === 0 && ws.next.kind !== "price_from_cin7"} onAct={() => openTask(t)} canEdit={canEdit} />)}
-                  {evidenceRows.map((c, k) => <EvidenceOpenRow key={c.id} n={needTasks.length + k + 1} line={c} canEdit={canEdit} onRecord={recordEvidence} />)}
-                </ol>
-              )}
-            </section>
-            {autoLayout && <PricingExceptions auto={ws.auto} canEdit={canEdit} busy={pricingBusy} onOpen={(id) => { const t = taskById(id); if (t) openTask(t); }} onPrice={() => { void priceFromCin7(); }} />}
-            <RepItems items={ws.repItems} />
-            <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
-            <CostReview bundle={bundle} budget={p.budget} />
-                      </div>
-          <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-w-sm lg:self-start lg:overflow-y-auto"><SummaryPanel s={s} /><ReadinessChecks s={s} /></div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Estimator result beside Approval readiness on a wide screen; the readiness card falls below the result on a narrow one. */}
+          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+            <SummaryPanel s={s} signedOff={p.signedOff} estimatedCost={p.budget.totals.estimatedCost ?? null} />
+            <ApprovalReadiness s={s} nextAction={nextBar} />
+          </div>
+          {autoLayout && <AutoSummary auto={{ ...ws.auto, needConfirmation: needTasks.length + evidenceRows.length }} />}
+          {autoLayout && <ReadyForVerification auto={ws.auto} />}
+          <Section id="ws-needs" testId="needs-you" bodyClassName="" title={<>{autoLayout ? "Needs confirmation" : "Open tasks"} <span className="font-semibold text-amber-900">· {needTasks.length + evidenceRows.length} item{needTasks.length + evidenceRows.length === 1 ? "" : "s"}</span></>}>
+            {needTasks.length + evidenceRows.length === 0 ? <p className="px-5 py-4 text-sm text-slate-800" data-testid="no-tasks">{autoLayout ? "Nothing to confirm." : "No open tasks."}</p> : (
+              <ol>
+                {needTasks.map((t, i) => <OpenRow key={t.id} n={t.n} id={t.id} label={t.label} meta={t.meta} why={t.why} status={taskStatusWord(t)} action={t.action} active={i === 0 && ws.next.kind !== "price_from_cin7"} onAct={() => openTask(t)} canEdit={canEdit} />)}
+                {evidenceRows.map((c, k) => <EvidenceOpenRow key={c.id} n={needTasks.length + k + 1} line={c} canEdit={canEdit} onRecord={recordEvidence} />)}
+              </ol>
+            )}
+          </Section>
+          {autoLayout && <PricingExceptions auto={ws.auto} canEdit={canEdit} busy={pricingBusy} onOpen={(id) => { const t = taskById(id); if (t) openTask(t); }} onPrice={() => { void priceFromCin7(); }} />}
+          <RepItems items={ws.repItems} />
+          <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
+          <CostReview bundle={bundle} budget={p.budget} />
         </div>
       )}
 

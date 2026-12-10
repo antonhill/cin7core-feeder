@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Status, statusText } from "@/components/ui/Status";
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { formatSast } from "@/lib/approvals/time";
 import { refreshApprovedBillingAddressAction } from "../customer-actions";
 import { extendQuoteValidityAction } from "../governance-actions";
@@ -87,8 +87,8 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
     finally { inFlight.current = false; setBusy(null); }
   };
 
-  if (!docs || !d) return <Panel><PanelTitle>{section === "quotation" ? "Issue and send the quotation" : "Customer response"}</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={section === "quotation" ? "Loading the quotation PDF and send history…" : OP.loadCustomerResponse} />}</Panel>;
-  if (!docs.available || !d.available) return <Panel><PanelTitle>Customer quotation</PanelTitle><Alert tone="info">Sending is not available yet.</Alert></Panel>;
+  if (!docs || !d) return <Section title={section === "quotation" ? "Issue and send the quotation" : "Customer response"} headingLevel={3} className="mt-4">{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={section === "quotation" ? "Loading the quotation PDF and send history…" : OP.loadCustomerResponse} />}</Section>;
+  if (!docs.available || !d.available) return <Section title={"Customer quotation"} headingLevel={3} className="mt-4"><Alert tone="info">Sending is not available yet.</Alert></Section>;
   const latest = docs.documents.find((x) => x.id === d.latestDocumentId) ?? docs.documents[0]; // the one the status above is about
   const split = (s: string) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
   const altNeeded = d.policy.production ? [...split(to), ...split(cc)].filter((a) => !d.contactEmails.includes(a.toLowerCase())) : [];
@@ -100,8 +100,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
     : undefined;
   const statusTone = d.status === "CUSTOMER_ACCEPTED" ? "success" : d.status === "CUSTOMER_DECLINED" || d.status === "CHANGES_REQUESTED" ? "warning" : "neutral";
   return (
-    <Panel>
-      <div className="flex items-center gap-2"><PanelTitle>{section === "quotation" ? "Issue and send the quotation" : "Customer response"}</PanelTitle><Status tone={statusTone}>{d.statusLabel}</Status></div>
+    <Section title={section === "quotation" ? "Issue and send the quotation" : "Customer response"} actions={<Status tone={statusTone}>{d.statusLabel}</Status>} headingLevel={3} className="mt-4">
       <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. A Project needs recorded acceptance.</p>
       {err && <Alert tone="danger">{err}</Alert>}
       {note && <Alert tone="success">{note}</Alert>}
@@ -109,7 +108,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
 
       {section === "quotation" && (<>
       <Sec steps={steps} id="issue" number={1} title="Issue PDF">
-      <h3 className="mt-4 text-sm font-semibold text-slate-800">Quotation PDF</h3>
+      <h3 className="mt-4 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">Quotation PDF</h3>
       {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
       {docs.previewAvailable && (
         <Alert tone="info">
@@ -154,7 +153,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
       </Sec>
 
       <Sec steps={steps} id="send" number={2} title="Send to customer">
-      <h3 className="mt-5 text-sm font-semibold text-slate-800">Send to the customer</h3>
+      <h3 className="mt-5 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">Send to the customer</h3>
       {d.validity && (
         <div className="mt-2 space-y-1 text-sm" data-testid="quote-validity">
           <p>Valid until {d.validity.until} {d.validity.expired && <Status tone="danger">Expired</Status>}</p>
@@ -221,6 +220,6 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
 
       </>)}
 
-    </Panel>
+    </Section>
   );
 }

@@ -2,6 +2,7 @@
 
 import { DetailList } from "@/components/ui/DetailList";
 import { Button } from "@/components/ui/Button";
+import { NQ_TABLE, Section } from "@/components/ui/Section";
 import { Status } from "@/components/ui/Status";
 import { money, type AutoView, type ReadyLine } from "@/newquip/quote/estimator-workspace";
 
@@ -64,12 +65,12 @@ export function ReadyForVerification({ auto }: { auto: AutoView }) {
   if (auto.ready.length === 0) return null;
   const critical = auto.ready.filter((l) => l.warnings.some((w) => w.severity === "critical")).length;
   return (
-    <section aria-labelledby="ws-ready" className="overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="auto-ready">
-      <div className="border-b border-slate-200 px-4 py-2.5 sm:px-5"><h2 id="ws-ready" className="text-base font-bold">Ready for verification <span className="text-slate-800">· {auto.ready.length} line{auto.ready.length === 1 ? "" : "s"}</span></h2><p className="text-[13px] text-slate-800">{AUTO_LABEL}. A Manager checks each cost independently; you do not re-enter these. Open “View cost details” on a line for the supplier prices, exchange rates, freight and notes behind it.</p>
+    <Section testId="auto-ready" bodyClassName="" title={<>Ready for verification <span className="font-semibold text-slate-800">· {auto.ready.length} line{auto.ready.length === 1 ? "" : "s"}</span></>}>
+      <div className="border-b border-slate-200 px-4 py-2.5 sm:px-5"><p className="text-[13px] text-slate-800">{AUTO_LABEL}. A Manager checks each cost independently; you do not re-enter these. Open “View cost details” on a line for the supplier prices, exchange rates, freight and notes behind it.</p>
         {critical > 0 && <p className="mt-1 text-[13px] font-semibold text-amber-900" data-testid="auto-ready-critical">{critical} {critical === 1 ? "line carries" : "lines carry"} a warning shown below.</p>}
       </div>
       <ul>{auto.ready.map((l) => <ReadyLineCard key={l.id} l={l} />)}</ul>
-    </section>
+    </Section>
   );
 }
 
@@ -77,25 +78,27 @@ export function ReadyForVerification({ auto }: { auto: AutoView }) {
 export function PricingExceptions({ auto, canEdit, busy, onOpen, onPrice }: { auto: AutoView; canEdit: boolean; busy: boolean; onOpen: (taskId: string) => void; onPrice: () => void }) {
   if (auto.exceptions.length === 0) return null;
   return (
-    <section aria-labelledby="ws-exceptions" className="overflow-hidden rounded-xl border border-amber-300 bg-white" data-testid="auto-exceptions">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 sm:px-5">
-        <h2 id="ws-exceptions" className="text-base font-bold">Pricing exceptions <span className="text-amber-900">· {auto.exceptions.length} product{auto.exceptions.length === 1 ? "" : "s"}</span></h2>
+    <Section testId="auto-exceptions" bodyClassName="" title={<>Pricing exceptions <span className="font-semibold text-amber-900">· {auto.exceptions.length} product{auto.exceptions.length === 1 ? "" : "s"}</span></>}
+      actions={<>
         {auto.canPrice && auto.retryable > 0 && <Button type="button" className="min-h-11" data-testid="price-from-cin7" loading={busy} disabled={busy || !canEdit} onClick={onPrice}>Price {auto.retryable} from Cin7</Button>}
         {auto.unavailableReason && <Button type="button" className="min-h-11" data-testid="price-from-cin7-disabled" disabled aria-describedby="price-from-cin7-why">Price from Cin7 unavailable</Button>}
+      </>}>
+      {auto.unavailableReason && <p id="price-from-cin7-why" role="note" className="border-b border-slate-200 bg-amber-50 px-4 py-2 text-[13px] text-slate-900" data-testid="price-from-cin7-why">Why: {auto.unavailableReason}</p>}
+      <div className={NQ_TABLE.wrap}>
+        <table className={`${NQ_TABLE.table} min-w-[40rem]`}>
+          <thead><tr className={NQ_TABLE.head}><th scope="col" className={NQ_TABLE.th}>Product</th><th scope="col" className={NQ_TABLE.th}>Reason</th><th scope="col" className={NQ_TABLE.th}>What to do</th><th scope="col" className={NQ_TABLE.th}><span className="sr-only">Action</span></th></tr></thead>
+          <tbody>
+            {auto.exceptions.map((e) => (
+              <tr key={e.sku} className={NQ_TABLE.row} data-testid={`exception-${e.sku}`}>
+                <td className={NQ_TABLE.td}><strong className="text-[15px]">{e.sku}</strong><span className="block text-[13px] text-slate-700">{e.usedBy.join(", ")}</span></td>
+                <td className={`${NQ_TABLE.td} text-[13px] text-slate-900`} data-testid={`exception-reason-${e.sku}`}>{e.reason}</td>
+                <td className={`${NQ_TABLE.td} text-[13px] text-slate-800`} data-testid={`exception-action-${e.sku}`}>{e.action}</td>
+                <td className={`${NQ_TABLE.td} text-right`}><Button type="button" variant="secondary" className="min-h-11" disabled={!canEdit} onClick={() => onOpen(e.taskId)} aria-label={`Open ${e.sku}`}>Open</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-      {auto.unavailableReason && <p id="price-from-cin7-why" role="note" className="border-b border-amber-200 bg-amber-50/60 px-4 py-2 text-[13px] text-slate-900 sm:px-5" data-testid="price-from-cin7-why">Why: {auto.unavailableReason}</p>}
-      <ul>
-        {auto.exceptions.map((e) => (
-          <li key={e.sku} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 px-4 py-2.5 last:border-0 sm:px-5" data-testid={`exception-${e.sku}`}>
-            <div className="min-w-0 flex-[1_1_16rem]">
-              <p><strong className="text-[15px]">{e.sku}</strong> <span className="text-sm text-slate-700">{e.usedBy.join(", ")}</span></p>
-              <p className="mt-0.5 text-[13px] text-slate-900" data-testid={`exception-reason-${e.sku}`}>{e.reason}</p>
-              <p className="text-[13px] text-slate-700" data-testid={`exception-action-${e.sku}`}>What to do: {e.action}</p>
-            </div>
-            <Button type="button" variant="secondary" className="min-h-11 w-full sm:w-[150px]" disabled={!canEdit} onClick={() => onOpen(e.taskId)} aria-label={`Open ${e.sku}`}>Open</Button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    </Section>
   );
 }

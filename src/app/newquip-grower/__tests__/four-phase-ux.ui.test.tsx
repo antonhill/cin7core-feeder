@@ -137,7 +137,7 @@ describe("Phase 3 is one decision screen", () => {
   it("a Manager sees totals, supplier-cost verification, margin, the sign-off state and what is outstanding, then the existing approve and return controls", async () => {
     await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=3", patch: SUBMITTED, waitFor: "manager-decision" });
     for (const id of ["decision-status", "decision-totals", "decision-verification", "decision-margin", "decision-signoff", "decision-open"]) expect(screen.getByTestId(id), id).toBeTruthy();
-    expect(screen.getByTestId("decision-totals").textContent).toMatch(/R\u00a0[\d\u00a0]+,\d\d.*ex VAT.*VAT.*R\u00a0[\d\u00a0]+,\d\d.*Inc VAT.*R\u00a0[\d\u00a0]+,\d\d/);
+    expect(screen.getByTestId("decision-totals").textContent).toMatch(/Total ex VAT.*R\u00a0[\d\u00a0]+,\d\d.*VAT.*R\u00a0[\d\u00a0]+,\d\d.*Total inc VAT.*R\u00a0[\d\u00a0]+,\d\d/);
     expect(screen.getByTestId("decision-signoff").textContent).toMatch(/Not signed off yet/);
     expect(screen.getByTestId("decision-margin").textContent).toMatch(/Not verified/); // supplier costing is off here: the price-list margin is never presented as a verified result
     expect(screen.getByTestId("decision-margin").textContent).not.toMatch(/\d+(\.\d+)?%/);

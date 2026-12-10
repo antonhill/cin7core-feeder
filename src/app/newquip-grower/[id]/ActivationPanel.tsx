@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
+import { Section } from "@/components/ui/Section";
 import type { WorkspaceBundle } from "@/lib/newquip-quotes/pricing-service";
 import type { BudgetQuote } from "@/newquip/grower/quote-bridge";
 import { activationPreview, money } from "@/newquip/quote/estimator-workspace";
@@ -49,18 +50,13 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
   }
 
   return (
-    <section aria-labelledby="act-h" className="mt-4 rounded-xl border-2 border-primary bg-white p-4" data-testid="activation-panel">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-[1_1_20rem]">
-          <h2 id="act-h" className="text-lg font-bold text-slate-900">{firstTask ? "Start supplier costing" : <>Estimator workspace <span className="font-normal text-slate-700">· supplier pricing is off</span></>}</h2>
-          <p className="mt-1 text-sm text-slate-800">{firstTask ? "Reference prices apply. Saving the first supplier cost switches supplier costing on (recorded as a revision)." : "Switching on is recorded as a revision."}</p>
-        </div>
-        {canEdit && !open && <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary" onClick={() => setOpen(true)} data-testid="activation-start">Switch on supplier pricing</button>}
-      </div>
+    <Section title={firstTask ? "Start supplier costing" : <>Estimator workspace <span className="font-medium text-slate-700">· supplier pricing is off</span></>} testId="activation-panel" className="mt-4"
+      actions={canEdit && !open ? <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" onClick={() => setOpen(true)} data-testid="activation-start">Switch on supplier pricing</button> : undefined}>
+      <p className="text-sm text-slate-800">{firstTask ? "Reference prices apply. Saving the first supplier cost switches supplier costing on (recorded as a revision)." : "Switching on is recorded as a revision."}</p>
       {!canEdit && <p className="mt-2 text-sm text-slate-700">Only an Estimator can switch supplier pricing on.</p>}
       {open && canEdit && (
         <div className="mt-3 flex flex-col gap-3">
-          <div className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-[13px] leading-snug text-amber-900" data-testid="activation-preview">
+          <div className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-sm leading-snug text-amber-900" data-testid="activation-preview">
             <p className="font-bold">What changes when supplier pricing is on</p>
                         {pv.excluded.length === 0 ? <p className="mt-1">No line is priced from the reference source today, so no line leaves the total.</p> : (
               <>
@@ -85,6 +81,6 @@ export function ActivationPanel({ quoteId, budget, confirmedCents, canEdit, relo
           )}
         </div>
       )}
-    </section>
+    </Section>
   );
 }

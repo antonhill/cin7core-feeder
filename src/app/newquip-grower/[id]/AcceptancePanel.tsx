@@ -11,7 +11,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Status } from "@/components/ui/Status";
 import type { BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { formatSast } from "@/lib/approvals/time";
 import { seedFresh, type BundleSeed } from "./bundle-seed";
 import { getQuoteDeliveryAction, recordCustomerResponseAction, reviewCustomerResponseAction, revokeResponseLinksAction, type DeliveryView, type ResponseRow } from "../delivery-actions";
@@ -35,7 +35,7 @@ const busyLabel = (b: string): string => b === "revoke" ? OP.revokeLinks : b ===
 // While an emailed acceptance awaits verification, recording by hand is secondary: collapsed, with the same form and rules inside.
 function RecordSection({ secondary, children }: { secondary: boolean; children: React.ReactNode }) {
   const title = "Record a response";
-  if (!secondary) return <><h3 className="mt-5 text-sm font-semibold text-slate-800">{title}</h3>{children}</>;
+  if (!secondary) return <><h3 className="mt-5 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">{title}</h3>{children}</>;
   return <details className="mt-5" data-testid="record-secondary"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-800">{title}</summary>{children}</details>;
 }
 
@@ -77,8 +77,8 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   };
   const upload = (form: FormData) => postFormToOwnRoute("/api/newquip-quote-responses", form);
 
-  if (!d) return <Panel><PanelTitle>Customer response</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={OP.loadCustomerResponse} />}</Panel>;
-  if (!d.available) return <Panel><PanelTitle>Customer response</PanelTitle><Alert tone="info">Customer responses are not available yet.</Alert></Panel>;
+  if (!d) return <Section title={"Customer response"} headingLevel={3} className="mt-4">{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={OP.loadCustomerResponse} />}</Section>;
+  if (!d.available) return <Section title={"Customer response"} headingLevel={3} className="mt-4"><Alert tone="info">Customer responses are not available yet.</Alert></Section>;
 
   const statusTone: BadgeTone = d.status === "CUSTOMER_ACCEPTED" ? "success" : d.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "warning" : d.status === "CUSTOMER_DECLINED" || d.status === "CHANGES_REQUESTED" || d.status === "ACCEPTANCE_REJECTED" ? "danger" : "neutral";
   const needsFile = response === "ACCEPTED" && d.portal;
@@ -120,8 +120,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
 
   const pending = d.responses.filter((r) => r.standing === "PENDING_VERIFICATION" && r.documentId === d.latestDocumentId);
   return (
-    <Panel>
-      <div className="flex flex-wrap items-center gap-2"><PanelTitle>Customer response</PanelTitle><Status tone={statusTone}>{d.statusLabel}</Status></div>
+    <Section title={"Customer response"} actions={<Status tone={statusTone}>{d.statusLabel}</Status>} headingLevel={3} className="mt-4">
       <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. An emailed acceptance counts only once verified here.</p>
       {err && <Alert tone="danger">{err}</Alert>}
       {note && <Alert tone="success">{note}</Alert>}
@@ -200,7 +199,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
       ) : <p className="mt-2 text-sm text-slate-600">{d.accepted ? "Accepted: this acceptance is final." : "A response can be recorded once the quotation has been issued. Only a Rep or Manager can record it."}</p>}
       </RecordSection>
 
-      <h3 className="mt-5 text-sm font-semibold text-slate-800">Response history</h3>
+      <h3 className="mt-5 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">Response history</h3>
       {d.responses.length === 0 ? <p className="mt-2 text-sm text-slate-600">No response has been received yet.</p> : (
         <ul className="mt-2 divide-y rounded-md border border-slate-200 text-sm" data-testid="response-history">
           {d.responses.map((r) => (
@@ -246,6 +245,6 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
         </ul>
       )}
       {(d.status === "CHANGES_REQUESTED" || d.status === "CUSTOMER_DECLINED" || d.status === "ACCEPTANCE_REJECTED") && <Alert tone="warning">Changes after approval follow the normal revision rules: an approved quotation is frozen, so prepare a revised quotation and take it through Estimator and Manager approval again.</Alert>}
-    </Panel>
+    </Section>
   );
 }

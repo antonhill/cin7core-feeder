@@ -117,7 +117,7 @@ describe("final simplification: one compact header, one status per line, a compa
     const t = await screen.findByTestId("summary-total");
     expect(t.className).toMatch(/whitespace-nowrap/);
     expect(t.className).toMatch(/tabular-nums/);
-    expect(t.parentElement!.className).toMatch(/gap-3/);
+    expect(t.closest("div")!.className).toMatch(/gap-4/); // the aligned row keeps its label apart
     expect(screen.getByTestId("header-total").className).toMatch(/tabular-nums/);
   });
 });

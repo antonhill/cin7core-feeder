@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { STEP_STATUS_LABEL } from "@/components/ui/step-rail-model";
 import { QUOTE_TYPE_NEUTRAL } from "@/newquip/grower/pricing-source";
 import type { QuoteDraft } from "@/newquip/grower/draft";
@@ -55,9 +55,8 @@ export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived
     : est.length > 0 ? `Everything you can do is complete - submit to the Estimator (step 5). ${awaiting.lines || est.length} item${(awaiting.lines || est.length) === 1 ? "" : "s"} will be resolved by the Estimator afterwards.`
     : "Everything you can do is complete - submit to the Estimator (step 5).";
   return (
-    <Panel className="col-span-full">
-      <PanelTitle>Review configuration</PanelTitle>
-      <p className="mt-1 text-sm text-slate-700 max-sm:hidden">Read-only summary of this draft. Use Edit to change a part.</p>
+    <Section title="Review configuration" className="col-span-full">
+      <p className="text-sm text-slate-700 max-sm:hidden">Read-only summary of this draft. Use Edit to change a part.</p>
       <ul className="mt-3 flex flex-wrap gap-2" aria-label="Completion of the steps" data-testid="stage1-review-chips">
         {STAGE1_STEP_IDS.filter((id) => id === "customer" || id === "site" || id === "equipment").map((id, n) => {
           const st = stepOf(id)!;
@@ -124,6 +123,6 @@ export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived
           )}
         {derived.stage2Reasons.length > 0 && est.length === 0 && <p className="mt-3 text-sm text-slate-700">Also open in the readiness check: {derived.stage2Reasons.join("; ")}</p>}
       </div>
-    </Panel>
+    </Section>
   );
 }

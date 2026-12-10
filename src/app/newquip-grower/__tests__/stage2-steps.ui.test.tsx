@@ -1023,8 +1023,9 @@ describe("UX-006 acceptance directive: the Estimator's current work is immediate
   it("ONE compact bar: the Rep summary is a one-line disclosure, the nav's next-action row is not repeated, the rail is dense with one-line notes, and Save sits in the same toolbar as Show all / Next incomplete", async () => {
     await open({ roles: ["ESTIMATOR"], commercials: true, ...SUBMITTED });
     const sum = screen.getByTestId("rep-summary");
-    expect(sum.querySelectorAll(":scope > details").length).toBe(1);
-    expect(sum.querySelector("details > summary")!.textContent).toMatch(/Submitted by the Rep.*Customer.*Site.*Submitted total.*Customer price confirmation.*Details/);
+    expect(sum.querySelectorAll("details").length).toBe(1);
+    expect(sum.textContent).toMatch(/Submitted by the Rep.*Customer.*Site.*Submitted total.*Customer confirmation/); // the headline facts are a visible label/value grid
+    expect(sum.querySelector("details > summary")!.textContent).toMatch(/Revision.*Details/); // the Details control sits beside the revision
     expect(screen.queryByTestId("next-action")).toBeNull(); // the owner line says it once
     expect(rail().querySelectorAll("li button .truncate").length).toBeGreaterThan(0); // notes are one line (full text in the tooltip)
     // i1's rail toolbar: "Show all steps" / "Next incomplete" (moreActions) and Save (actions) share ONE row inside the rail's nav, the last two before the step cards end.

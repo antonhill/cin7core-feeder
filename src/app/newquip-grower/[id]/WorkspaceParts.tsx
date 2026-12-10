@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Section, ValueRows } from "@/components/ui/Section";
 import { MIN_EVIDENCE_NOTE, MAX_EVIDENCE_NOTE } from "@/newquip/pricing/estimator/manual-evidence";
 import { money, type CompleteLine, type IndicatorState, type NextAction, type StatusWord, type Summary, type TaskIndicators, type TaskTag, type WorkspaceTask } from "@/newquip/quote/estimator-workspace";
 
@@ -130,43 +131,71 @@ const Row = ({ label, value, strong, testId }: { label: ReactNode; value: ReactN
   <div className={`flex items-baseline justify-between gap-3 text-sm ${strong ? "font-semibold" : ""}`}><span className="min-w-0">{label}</span><span className="shrink-0 whitespace-nowrap tabular-nums" data-testid={testId}>{value}</span></div>
 );
 
-/** The compact commercial summary: the figures, what was excluded and why, the gap to the Rep's amount, the margin in one line, and what blocks sign-off (at most three). The long explanation is optional help. */
-export function SummaryPanel({ s }: { s: Summary }) {
+/**
+ * The ESTIMATOR RESULT card of the workspace: the quotation total against the customer-confirmed amount, the estimated cost and margin (this workspace is cost-entitled, so they are shown), the Estimator's sign-off state,
+ * and what was excluded and why. Aligned label/value rows (the same card the Manager reads). The long explanation is optional help; what blocks sign-off lives in the Approval readiness card beside it.
+ */
+export function SummaryPanel({ s, signedOff, estimatedCost }: { s: Summary; signedOff: boolean; estimatedCost: number | null }) {
   const partial = s.totalKind === "partial";
+  const num = "whitespace-nowrap tabular-nums";
   return (
-    <aside aria-labelledby="ws-sum" className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4" data-testid="commercial-summary">
-      <h2 id="ws-sum" className="text-base font-bold">Commercial summary</h2>
-      <Row label={`Lines with a selling price (${s.pricedLineCount})`} value={money(s.pricedLinesExVat)} />
-      <Row label="Charges" value={money(s.chargesExVat)} />
-      {s.unpricedLineCount > 0 && <Row label={<span className="font-semibold text-amber-900">No price yet ({s.unpricedLineCount} line{s.unpricedLineCount === 1 ? "" : "s"})</span>} value={<span className="text-amber-900">not in total</span>} />}
-      <div className="border-t-2 border-slate-900 pt-2"><Row strong label={partial ? "Partial total, ex VAT" : s.totalKind === "calculated" ? "Calculated total, ex VAT" : "Total, ex VAT"} value={money(s.totalExVat)} testId="summary-total" /></div>
-      <Row label={<span className="text-slate-600">VAT 15%{partial ? " on this partial" : ""}</span>} value={<span className="text-slate-600">{money(s.vat)}</span>} />
-      <Row label={<span className="text-slate-600">Incl VAT{partial ? ", partial" : ""}</span>} value={<span className="text-slate-600">{money(s.totalIncVat)}</span>} />
+    <Section title="Estimator result" testId="commercial-summary" className="min-w-0">
+      <ValueRows rows={[
+        { label: `Lines with a selling price (${s.pricedLineCount})`, value: money(s.pricedLinesExVat) },
+        { label: "Charges", value: money(s.chargesExVat) },
+        ...(s.unpricedLineCount > 0 ? [{ label: <span className="font-semibold text-amber-900">No price yet ({s.unpricedLineCount} line{s.unpricedLineCount === 1 ? "" : "s"})</span>, value: "not in total", tone: "warn" as const }] : []),
+        { label: partial ? "Quote total, partial, ex VAT" : s.totalKind === "calculated" ? "Quote total, calculated, ex VAT" : "Quote total, ex VAT", value: <span className={num} data-testid="summary-total">{money(s.totalExVat)}</span>, strong: true },
+        { label: <span className="text-slate-600">VAT 15%{partial ? " on this partial" : ""}</span>, value: <span className="font-normal text-slate-600">{money(s.vat)}</span> },
+        { label: <span className="text-slate-600">Incl VAT{partial ? ", partial" : ""}</span>, value: <span className="font-normal text-slate-600">{money(s.totalIncVat)}</span> },
+        ...(s.confirmedCents !== null ? [{ label: "Customer-confirmed amount", value: <strong>{money(s.confirmedCents / 100)}</strong>, testId: "summary-confirmed" }] : []),
+        ...(s.confirmedCents !== null && s.differenceCents !== null && s.differenceCents !== 0 ? [{ label: <span className="text-amber-900">{partial ? "Partial total is" : "Total is"} {s.differenceCents > 0 ? "higher" : "lower"} by</span>, value: <strong className="text-amber-900">{money(Math.abs(s.differenceCents) / 100)}</strong> }] : []),
+        ...(estimatedCost != null && s.marginLabel !== "none" ? [{ label: "Estimated cost (costed scope)", value: <span className={num}>{money(estimatedCost)}</span>, testId: "summary-cost" }] : []),
+        { label: s.marginLabel === "verified" ? "Margin" : "Indicative margin", value: <span className={s.marginLabel === "indicative" ? "font-semibold text-amber-900" : "font-normal text-slate-600"}>{s.marginLabel === "none" ? "none yet" : s.marginLabel === "indicative" ? "indicative, unverified" : "verified"}</span>, testId: "summary-margin" },
+        { label: "Estimator sign-off", value: signedOff ? "Signed off" : "Not signed off yet", testId: "summary-signoff" },
+      ]} />
       {s.excluded.length > 0 && (
-        <div className="rounded-lg border border-amber-600 bg-amber-50 p-2.5 text-[13px] text-amber-900" data-testid="excluded-lines">
+        <div className="mt-3 rounded-lg border border-amber-600 bg-amber-50 p-2.5 text-[13px] text-amber-900" data-testid="excluded-lines">
           <p className="font-bold">Excluded from this total until costed</p>
           <p className="mt-0.5">Priced at handover; not in the total above.</p>
           <ul className="mt-1.5 flex flex-col gap-1">{s.excluded.map((e) => <li key={e.id} className="flex items-baseline justify-between gap-3" data-testid={`excluded-${e.id}`}><span className="min-w-0">{e.label} <span className="text-amber-900">· {e.why}</span></span><span className="shrink-0 whitespace-nowrap tabular-nums">was {money(e.previous)}</span></li>)}</ul>
           <p className="mt-1.5 flex items-baseline justify-between gap-3 border-t border-amber-300 pt-1 font-semibold"><span className="min-w-0">Previously priced, now excluded</span><span className="shrink-0 whitespace-nowrap tabular-nums" data-testid="excluded-total">{money(s.excludedPreviousTotal)}</span></p>
         </div>
       )}
-      {s.confirmedCents !== null && (
-        <div className="border-t border-slate-200 pt-2" data-testid="summary-confirmed">
-          <Row label="Rep confirmed" value={<strong>{money(s.confirmedCents / 100)}</strong>} />
-          {s.differenceCents !== null && s.differenceCents !== 0 && <Row label={<span className="text-amber-900">{partial ? "Partial total is" : "Total is"} {s.differenceCents > 0 ? "higher" : "lower"} by</span>} value={<strong className="text-amber-900">{money(Math.abs(s.differenceCents) / 100)}</strong>} />}
-        </div>
-      )}
-      <div className="border-t border-slate-200 pt-2 text-sm" data-testid="summary-margin"><Row label="Margin" value={<span className={s.marginLabel === "indicative" ? "font-semibold text-amber-900" : "text-slate-600"}>{s.marginLabel === "none" ? "none yet" : s.marginLabel === "indicative" ? "indicative, unverified" : "verified"}</span>} /></div>
-      {s.blockers.length > 0 && <div className="border-t border-slate-200 pt-2 text-[13px] text-slate-700" data-testid="summary-blockers"><strong className="text-slate-900">Blocking sign-off</strong><ul className="mt-1 list-disc pl-5">{s.blockers.slice(0, 3).map((b) => <li key={b}>{b}</li>)}</ul></div>}
-    </aside>
+    </Section>
   );
 }
 
-/** The four readiness counts, closed by default so they never lengthen the sidebar. */
+/** The app's own wording for the verification gate: it is shown ONCE, as the single warning, instead of again in the blocker list and the margin caveat. */
+const VERIFY_GATE = "Costs not independently verified";
+
+/**
+ * APPROVAL READINESS, beside the Estimator result on a wide screen and below it on a narrow one. It leads with what blocks sign-off (the app's own blocker texts, at most three) and the next action, states the
+ * supplier-verification warning once, and keeps the four readiness checks in a collapsible section. It derives nothing new: every text comes from the workspace summary and next action.
+ */
+export function ApprovalReadiness({ s, nextAction }: { s: Summary; nextAction: ReactNode }) {
+  const verifyOpen = s.blockers.includes(VERIFY_GATE);
+  const blockers = s.blockers.filter((b) => b !== VERIFY_GATE);
+  return (
+    <Section title="Approval readiness" testId="approval-readiness" className="min-w-0" bodyClassName="flex flex-col gap-3 p-4">
+      {s.blockers.length > 0 ? (
+        <div className="text-sm" data-testid="summary-blockers">
+          <p className="font-semibold text-slate-900">Blocking sign-off</p>
+          {blockers.length > 0 && <ul className="mt-1 list-disc pl-5 text-slate-800">{blockers.slice(0, 3).map((b) => <li key={b}>{b}</li>)}</ul>}
+          {blockers.length > 3 && <p className="mt-1 text-xs text-slate-700">and {blockers.length - 3} more</p>}
+          {verifyOpen && <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 font-semibold text-amber-900" data-testid="readiness-warning">Supplier costs still need verification.</p>}
+        </div>
+      ) : <p className="text-sm text-slate-800" data-testid="summary-ready">Ready: nothing is blocking sign-off.</p>}
+      {nextAction}
+      <ReadinessChecks s={s} />
+    </Section>
+  );
+}
+
+/** The four readiness checks, closed by default so they never lengthen the card. */
 export function ReadinessChecks({ s }: { s: Summary }): ReactNode {
   const check = (c: { done: number; of: number }) => `${c.done} of ${c.of}`;
   return (
-    <details className="rounded-xl border border-slate-200 bg-white px-4 py-1" data-testid="readiness-checks">
+    <details className="rounded-lg border border-slate-200 bg-white px-3 py-1" data-testid="readiness-checks">
       <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Readiness checks</summary>
       <div className="pb-3 text-sm">
         <div data-testid="four-checks"><Row label="Mapping complete" value={check(s.checks.mapping)} /><Row label="Selling price complete" value={check(s.checks.price)} /><Row label="Supplier cost complete" value={check(s.checks.cost)} /><Row label="Independently verified" value={check(s.checks.verified)} /></div>

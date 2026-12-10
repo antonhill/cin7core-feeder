@@ -1,7 +1,6 @@
 "use client";
 
-import { DetailList } from "@/components/ui/DetailList";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section, ValueRows } from "@/components/ui/Section";
 import { Status } from "@/components/ui/Status";
 import { formatSast } from "@/lib/approvals/time";
 import { COMPLETENESS_LABEL } from "@/newquip/pricing/pricing-feedback";
@@ -39,23 +38,24 @@ function Row({ r }: { r: ComparisonRow }) {
 export function IndicativeComparisonPanel({ c }: { c: IndicativeComparison }) {
   const changed = c.rows.filter((r) => r.changed);
   return (
-    <Panel className="mt-3">
-      <PanelTitle>Indicative price versus current price</PanelTitle>
+    <Section title="Indicative price versus current price" className="mt-3">
       {c.basis !== "snapshot" ? (
-        <div className="mt-2 text-sm text-slate-800" data-testid="comparison-unavailable">
+        <div className="text-sm text-slate-800" data-testid="comparison-unavailable">
           <p>{c.note}</p>
           {c.originalTotalCents != null && (
-            <DetailList className="mt-1 tabular-nums" rows={[{ label: "Customer-confirmed amount", value: fmtCents(c.originalTotalCents) }, { label: "Current", value: money(c.currentTotalCents) }, { label: "Difference", value: c.deltaCents != null ? signed(c.deltaCents) : null }]} />
+            <ValueRows className="mt-1" rows={[{ label: "Customer-confirmed amount", value: fmtCents(c.originalTotalCents) }, { label: "Current", value: money(c.currentTotalCents) }, { label: "Difference", value: c.deltaCents != null ? signed(c.deltaCents) : null }]} />
           )}
         </div>
       ) : (
         <>
-          <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 xl:grid-cols-4" data-testid="comparison-summary">
-            <div><dt className="text-xs text-slate-700">Indicative at handoff (ex VAT)</dt><dd className="font-semibold tabular-nums text-slate-900" data-testid="cmp-original">{money(c.originalTotalCents)}</dd><dd className="text-xs text-slate-700">{c.originalCompleteness ? COMPLETENESS_LABEL[c.originalCompleteness] : ""}{c.capturedBy ? ` · ${c.capturedBy}` : ""}{c.capturedAt ? `, ${formatSast(c.capturedAt)}` : ""}</dd></div>
-            <div><dt className="text-xs text-slate-700">Current (ex VAT)</dt><dd className="font-semibold tabular-nums text-slate-900" data-testid="cmp-current">{money(c.currentTotalCents)}</dd><dd className="text-xs text-slate-700">{COMPLETENESS_LABEL[c.currentCompleteness]}</dd></div>
-            <div><dt className="text-xs text-slate-700">Difference</dt><dd className="font-semibold tabular-nums text-slate-900" data-testid="cmp-delta">{c.deltaCents == null ? "Not available" : signed(c.deltaCents)}</dd></div>
-            <div><dt className="text-xs text-slate-700">Lines changed</dt><dd className="font-semibold tabular-nums text-slate-900" data-testid="cmp-changed-count">{changed.length}</dd></div>
-          </dl>
+          <div data-testid="comparison-summary">
+            <ValueRows rows={[
+              { label: <>Indicative at handoff (ex VAT)<span className="block text-xs text-slate-700">{c.originalCompleteness ? COMPLETENESS_LABEL[c.originalCompleteness] : ""}{c.capturedBy ? ` · ${c.capturedBy}` : ""}{c.capturedAt ? `, ${formatSast(c.capturedAt)}` : ""}</span></>, value: <span data-testid="cmp-original">{money(c.originalTotalCents)}</span> },
+              { label: <>Current (ex VAT)<span className="block text-xs text-slate-700">{COMPLETENESS_LABEL[c.currentCompleteness]}</span></>, value: <span data-testid="cmp-current">{money(c.currentTotalCents)}</span> },
+              { label: "Difference", value: <span data-testid="cmp-delta">{c.deltaCents == null ? "Not available" : signed(c.deltaCents)}</span>, strong: true },
+              { label: "Lines changed", value: <span data-testid="cmp-changed-count">{changed.length}</span> },
+            ]} />
+          </div>
           {c.basisChanges.length > 0 && <div className="mt-2" data-testid="cmp-basis-changes">{c.basisChanges.map((b) => <p key={b}><Status tone="warning">{b}</Status></p>)}</div>}
           {changed.length === 0
             ? <p className="mt-3 text-sm text-slate-800" data-testid="cmp-unchanged">Nothing has changed since the Rep handed this quotation off.</p>
@@ -70,6 +70,6 @@ export function IndicativeComparisonPanel({ c }: { c: IndicativeComparison }) {
           )}
         </>
       )}
-    </Panel>
+    </Section>
   );
 }

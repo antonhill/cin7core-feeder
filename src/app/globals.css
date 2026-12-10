@@ -161,3 +161,7 @@ dialog::backdrop {
   border-color: #cbd5e1;
   color: #1f2937;
 }
+
+/* NewQuip workspace tables: the shared Table/THead/TH (Toolbox look: uppercase grey caps) read as plain charcoal sentence-case headers on a light tint, the same on every role's screen. */
+.nq-theme thead { background-color: #f1f5f9; }
+.nq-theme thead th { text-transform: none; letter-spacing: 0; color: #1f2937; font-size: 0.75rem; font-weight: 600; }

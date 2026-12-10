@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CostReview } from "../[id]/CostReview";
 import { buildCostReview, groupCostReview } from "@/newquip/quote/cost-review";
@@ -32,6 +32,20 @@ describe("Itemised cost review: grouped, compact, nothing hidden", () => {
     expect(screen.queryByTestId("cost-group-warnings-1")).toBeNull(); // approved freight: no warning
     expect(screen.getByTestId("cost-group-details-0").querySelector("summary")!.textContent).toBe("View cost details · 45 records");
     expect((screen.getByTestId("cost-group-details-0") as HTMLDetailsElement).open).toBe(false);
+  });
+  it("the summary strip sits above the table; each row toggles its own detail row (aria-expanded / aria-controls) and the product column is pinned", () => {
+    render(<CostReview bundle={bundle([cooling[0], single])} budget={budget} />);
+    expect(txt("cost-review-summary")).toMatch(/Total ex VATR 480,00.*Indicative margin16\.7%.*Verification0 of 2/);
+    const btn = screen.getByRole("button", { name: "View cost details for COOL001" });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    const detail = document.getElementById(btn.getAttribute("aria-controls")!)!;
+    expect(detail.hidden).toBe(true);
+    fireEvent.click(btn);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(detail.hidden).toBe(false);
+    expect(detail.textContent).toContain("Original cost");
+    expect(screen.getByTestId("cost-review-COOL001").querySelector("th[scope=row]")!.className).toMatch(/sticky left-0.*bg-white.*border-r|sticky left-0.*border-r.*bg-white/);
+    expect(document.querySelector('div[role=region][aria-label^="Supplier costs"]')!.getAttribute("tabindex")).toBe("0");
   });
   it("the freight sentence is stated once per group, not once per product", () => {
     render(<CostReview bundle={bundle([...cooling, single])} budget={budget} />);

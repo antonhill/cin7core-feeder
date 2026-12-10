@@ -105,7 +105,7 @@ describe("Phase 2 (supplier pricing ON): the Estimator workspace replaces the st
     expect(screen.getByTestId("needs-you")).toBeTruthy(); // mapping, package confirmation, supplier costs, pricing exceptions as tasks
     await screen.findByTestId("cost-review"); // itemised cost review with margin and verification
     expect(screen.getByTestId("status-legend")).toBeTruthy();
-    expect(screen.getByTestId("commercial-summary").textContent).toMatch(/Blocking sign-off|Ready/); // readiness: what blocks sign-off
+    expect(screen.getByTestId("approval-readiness").textContent).toMatch(/Blocking sign-off|Ready/); // readiness: what blocks sign-off
     const so = document.getElementById("ws-signoff")!;
     expect(so).toBeTruthy(); // sign-off
     expect(within(so).getByTestId("return-section")).toBeTruthy(); // return to the Rep
