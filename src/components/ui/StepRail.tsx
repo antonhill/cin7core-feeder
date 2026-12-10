@@ -36,7 +36,60 @@ function Card({ railId, step, number, current, onPick, tall, dense = false, oneL
   );
 }
 
-export function StepRail({ id, steps, currentId, onSelect, ariaLabel, actions, groups, dense = false, oneLineNotes = false, moreActions }: {
+const CHECK = <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8" /></svg>;
+
+// NESTED variant: a lighter stepper that lives INSIDE a card (the card's own heading is rendered here: its title and "Step n of N"). A row of numbered circles (a check once complete from DATA, a filled ring for the
+// current step) joined by a thin line, the step label under each circle (the current label bold with a navy underline). Same steps, same data-step / aria-current / aria-disabled contract and the same
+// status, note and locked-reason text (visually hidden where the circle already says it). At phone widths only the current label is shown, as one line; every circle stays a 44px button.
+function NestedRail({ id, steps, currentId, onSelect, ariaLabel, actions, moreActions, title }: { id: string; steps: RailStep[]; currentId: string; onSelect: (stepId: string) => void; ariaLabel: string; actions?: React.ReactNode; moreActions?: React.ReactNode; title?: string }) {
+  const at = Math.max(0, steps.findIndex((s) => s.id === currentId));
+  const cur = steps[at];
+  const prevDone = (i: number) => i > 0 && (steps[i - 1].status === "complete" || steps[i - 1].counted === true);
+  return (
+    <nav aria-label={ariaLabel} className="min-w-0" data-testid="step-rail" data-variant="nested">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        {title && <h2 className="text-lg font-semibold text-slate-900">{title}</h2>}
+        <p className="text-sm font-semibold text-slate-700" data-testid="step-rail-position">Step {at + 1} of {steps.length}</p>
+      </div>
+      <ol id={`${id}-list`} className="mt-3 flex min-w-0 items-start">
+        {steps.map((s, i) => {
+          const current = s.id === currentId;
+          const locked = s.locked === true;
+          const reasons = locked ? (s.blockedBy ?? []) : [];
+          const blockedId = stepBlockedId(id, s.id);
+          const done = s.status === "complete" || s.counted === true;
+          const tone = current ? "border-primary bg-primary text-white ring-4 ring-primary/25" : locked ? "border-slate-300 bg-slate-100 text-slate-600" : done ? "border-primary bg-primary text-white" : s.status === "attention" ? "border-amber-600 bg-amber-50 text-amber-900" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-50";
+          return (
+            <li key={s.id} className="relative flex min-w-0 flex-1 flex-col items-center">
+              {i > 0 && <span aria-hidden className={`absolute right-1/2 top-[21px] h-0.5 w-full ${prevDone(i) ? "bg-primary" : "bg-slate-300"}`} />}
+              <button type="button" onClick={locked ? undefined : () => { onSelect(s.id); }} aria-current={current ? "step" : undefined} data-step={s.id} aria-disabled={locked || undefined} data-locked={locked || undefined} aria-describedby={locked && reasons.length > 0 ? blockedId : undefined}
+                title={s.label}
+                className={`relative z-10 flex size-11 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${locked ? "cursor-not-allowed" : ""} ${tone}`}>
+                {s.status === "complete" && !current ? CHECK : <span aria-hidden>{i + 1}</span>}<span className="sr-only">{s.label}, {locked ? "Locked" : s.statusLabel ?? (s.optional && s.status === "incomplete" ? "Optional" : STEP_STATUS_LABEL[s.status])}</span>
+              </button>
+              <span className={`mt-1.5 px-0.5 text-center text-xs leading-4 sm:text-sm sm:leading-5 ${current ? "border-b-2 border-primary font-bold text-slate-900" : "text-slate-700 max-sm:sr-only"}`} aria-hidden>{s.label}</span>
+              <span className="sr-only" aria-hidden data-testid={`step-status-${s.id}`}>{locked ? "Locked" : s.statusLabel ?? (s.optional && s.status === "incomplete" ? "Optional" : STEP_STATUS_LABEL[s.status])}</span>
+              {s.note && !locked && !current && <span className="sr-only">{s.note}</span>}
+              {locked && reasons.length > 0 && <span id={blockedId} className="sr-only" data-testid={`step-blocked-${s.id}`}>{reasons.join(" ")}</span>}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-2 text-center text-sm font-bold text-slate-900 sm:hidden" aria-hidden><span className="border-b-2 border-primary">{cur?.label}</span></p>
+      {cur?.note && !cur.locked && <p className="mt-1 text-center text-xs text-slate-700">{cur.note}</p>}
+      {(moreActions || actions) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 pt-2">
+          {moreActions && <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="step-rail-more">{moreActions}</div>}
+          {actions}
+        </div>
+      )}
+    </nav>
+  );
+}
+
+export function StepRail({ id, steps, currentId, onSelect, ariaLabel, actions, groups, dense = false, oneLineNotes = false, moreActions, variant = "default", title }: {
+  /** "nested": the lighter in-card stepper (numbered circles joined by a line) with the card heading and "Step n of N". Default: the card rail. */ variant?: "default" | "nested";
+  /** Heading of the card (nested variant only). */ title?: string;
   /** Notes on one line each (Stage 2): the rail must not push the first control below the fold. */ oneLineNotes?: boolean;
   /** Secondary toolbar items (e.g. "Show all steps"): inline beside `actions` from 701px, but tucked inside the collapsed list on a phone. */ moreActions?: React.ReactNode;
   /** Compact cards (Stage 1): used where the rail must not push the first field below the fold. */ dense?: boolean;
@@ -45,6 +98,7 @@ export function StepRail({ id, steps, currentId, onSelect, ariaLabel, actions, g
   groups?: RailGroup[];
 }) {
   const [open, setOpen] = useState(false);
+  if (variant === "nested") return <NestedRail id={id} steps={steps} currentId={currentId} onSelect={onSelect} ariaLabel={ariaLabel} actions={actions} moreActions={moreActions} title={title} />;
   const at = Math.max(0, steps.findIndex((s) => s.id === currentId));
   const cur = steps[at];
   const done = completeCount(steps);

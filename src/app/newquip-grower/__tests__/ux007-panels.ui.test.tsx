@@ -13,7 +13,7 @@ import { DeliveryPanel } from "../[id]/DeliveryPanel";
 const view = { available: true, canSend: true, requiresAcceptance: false, accepted: false, status: "APPROVED", statusLabel: "Approved", latestDocumentId: "d1", links: { state: "NONE" }, policy: { production: false, restricted: false, allowlist: [] }, contactEmails: [], defaultTo: "rep@sparkconsulting.co.za", sends: [], responses: [], responseContacts: [], deliveryContact: null, portal: false };
 const documents = { available: true, canIssue: true, blockers: [], documents: [{ id: "d1", revision: 1, version: 1, issuedAt: "2026-11-05T08:00:00Z", issuedBy: "rep", byteSize: 2048, contentHash: "abcdef0123456789" }] };
 const render_ = () => render(createElement(DeliveryPanel, { quoteId: "q1", contractCents: 100000000, onGate: vi.fn(), section: "quotation" } as never));
-const sendButton = () => screen.getByRole("button", { name: /Send quotation to customer/ });
+const sendButton = () => screen.getByRole("button", { name: /Send to customer/ });
 
 beforeEach(() => { send.mockReset(); issue.mockReset(); delivery.mockReset().mockResolvedValue({ ok: true, data: view }); docs.mockReset().mockResolvedValue({ ok: true, data: documents }); });
 afterEach(cleanup);
@@ -29,7 +29,7 @@ describe("Customer quotation panel feedback", () => {
     let done: (v: unknown) => void = () => {};
     send.mockImplementation(() => new Promise((r) => { done = r; }));
     render_();
-    await screen.findByRole("button", { name: /Send quotation to customer/ });
+    await screen.findByRole("button", { name: /Send to customer/ });
     fireEvent.click(screen.getByLabelText(/I have opened and reviewed the PDF/));
     await act(async () => { fireEvent.click(sendButton()); fireEvent.click(sendButton()); });
     expect(send).toHaveBeenCalledTimes(1);
@@ -57,7 +57,7 @@ describe("Customer quotation panel feedback", () => {
   it("a lost response to the send is NOT shown as sent: it says the email may already have gone, and re-reads the history", async () => {
     send.mockRejectedValue(new Error("network"));
     render_();
-    await screen.findByRole("button", { name: /Send quotation to customer/ });
+    await screen.findByRole("button", { name: /Send to customer/ });
     fireEvent.click(screen.getByLabelText(/I have opened and reviewed the PDF/));
     const before = delivery.mock.calls.length;
     await act(async () => { fireEvent.click(sendButton()); });
@@ -69,7 +69,7 @@ describe("Customer quotation panel feedback", () => {
   it("a refused send keeps the form (recipients stay) and the control is usable again", async () => {
     send.mockResolvedValue({ ok: false, error: "No recipient is allowed. Nothing was sent." });
     render_();
-    await screen.findByRole("button", { name: /Send quotation to customer/ });
+    await screen.findByRole("button", { name: /Send to customer/ });
     fireEvent.click(screen.getByLabelText(/I have opened and reviewed the PDF/));
     await act(async () => { fireEvent.click(sendButton()); });
     expect(await screen.findByText(/Nothing was sent/)).toBeTruthy();

@@ -134,6 +134,7 @@ export function ConfirmationPanel({ quoteId, takeOpening, amountLabel, canAct, r
         {basisNote && <div className="mb-2" data-testid="confirm-basis"><Alert tone="warning"><p className="text-sm">{basisNote}</p></Alert></div>}
         <p>{basisNote ? "Hand-off figure confirmed - verified basis, not the Budget estimate (ex VAT)" : incompleteText ? "Known items subtotal confirmed - NOT a complete quotation total (ex VAT)" : indicativeLines > 0 ? "Indicative total confirmed (ex VAT)" : "Quote total confirmed (ex VAT)"}: <b>{amountLabel ?? "not available yet"}</b></p>
         <p className="mt-1 text-xs text-slate-700" data-testid="submit-effects">Saves any edits and sends to the Estimator. This is not an approval and not the customer&apos;s formal acceptance.</p>
+        {canAct && <p className="mt-3 text-sm font-semibold text-slate-900" data-testid="confirm-instruction">Tick to confirm the customer agreed to this total. Required before you can submit.</p>}
         {picked && amountLabel && (
           <label htmlFor={ackId} className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 rounded-md border border-slate-300 bg-white p-2 text-sm text-slate-900" data-testid="confirm-ack">
             <input id={ackId} type="checkbox" className="mt-0.5 size-6 shrink-0" checked={ackFor === ackKey} disabled={!canAct || loading || !ready} onChange={(e) => setAckFor(e.target.checked ? ackKey : null)} />

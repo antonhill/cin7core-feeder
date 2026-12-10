@@ -80,12 +80,12 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { gateOf, type DeliveryGate } from "./delivery-gate";
 import { ApprovalChecklist, AcceptanceStatusBanner, HandoverChecklist } from "./Stage36Guidance";
 import { costingAcceptedIncompleteText, deriveApprovalChecklist } from "@/newquip/quote/stage3-approval";
-import { deriveStage4Steps, STAGE4_STEP_IDS, type Stage4StepId } from "@/newquip/quote/stage4-steps";
+import { deriveStage4Steps, STAGE4_STEP_IDS } from "@/newquip/quote/stage4-steps";
 import { deriveAcceptanceBanner } from "@/newquip/quote/stage5-banner";
 import { deriveHandoverReadiness } from "@/newquip/quote/stage6-handover";
 import { StageNav } from "./StageNav";
 import { PhaseStepper } from "./PhaseStepper";
-import { PhaseHeader, NextActionBar } from "./PhaseHeader";
+import { PhaseHeader, InlineNext } from "./PhaseHeader";
 import { activationPreview } from "@/newquip/quote/estimator-workspace";
 import { nextActionText, phase1State, phase3State, phaseBadge, supportingDetailLabel, totalCaption } from "./phase-ux-model";
 import { navPresentation } from "@/newquip/quote/stage-nav-model";
@@ -100,6 +100,8 @@ import { HandoverResult } from "./HandoverResult";
 import { demoSwitchAvailableAction, selectDemoIdentityAction } from "@/app/demo-mode/actions";
 import { describeAmountChanges, type AmountChange } from "@/newquip/quote/handover";
 import { AcceptancePanel } from "./AcceptancePanel";
+import { HandoverNotReady } from "./HandoverSections";
+import { handoverReadiness as firstUnmetPrerequisite } from "@/newquip/quote/handover-readiness";
 import { CommercialReadinessPanel } from "./CommercialReadinessPanel";
 import { computeStages, currentStage, parseStage, type CommercialState, type StageId } from "@/newquip/quote/stages";
 import { getQuoteDeliveryAction, type DeliveryView } from "../delivery-actions";
@@ -240,7 +242,7 @@ export default function QuoteEditorPage() {
   const [req2No, setReq2No] = useState<number | null>(() => (parseStage(search.get("stage")) === 2 && search.get("step") != null ? parseStepParam(search.get("step"), 99) : null));
   const [entry2, setEntry2] = useState<Stage2WizardId | null>(null);
   // Stage 4 (Customer Quotation) has two steps, with the same shared preference.
-  const [step4No, setStep4No] = useState<number>(() => (parseStage(search.get("stage")) === 4 ? parseStepParam(search.get("step"), STAGE4_STEP_IDS.length) : 1));
+  const [step4No] = useState<number>(() => (parseStage(search.get("stage")) === 4 ? parseStepParam(search.get("step"), STAGE4_STEP_IDS.length) : 1));
   // "Mark reviewed & continue" on Cost & margin: a CLIENT-LOCAL acknowledgement, never stored and never a sign-off. It holds a key built from the version it was given on; any change makes it stale.
   const [costAck, setCostAck] = useState<string | null>(null);
   const [ackFor, setAckFor] = useState<string | null>(null); // which acknowledgement may be announced; cleared after a few seconds and when the step changes
@@ -521,6 +523,8 @@ export default function QuoteEditorPage() {
     hasDocument: gate.hasDocument, linkState: gate.linkState, requiresAcceptance: q.requires_customer_acceptance === true, projectLinked: !!q.project_id, evidenceNeeded: gate.evidenceNeeded, loading: final && !gateReady,
   });
   const loadingStages = final && !gateReady;
+  // The real workflow facts behind the shared phase rail wording (phase-workflow.ts): identical for every login.
+  const phaseFlow = { state: q.state, revision: q.revision, signedOff: !!q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash, hasDocument: gate.hasDocument, commercial: final ? ((gate.status as CommercialState | null) ?? null) : ("NOT_APPROVED" as CommercialState), projectLinked: !!q.project_id, evidenceNeeded: gate.evidenceNeeded };
   // While the commercial status is unread, stages 4-5 (and 6 without a Project link) show a loading placeholder instead of their panels.
   const hold = (n: StageId) => loadingStages && (n === 4 || n === 5 || (n === 6 && !q.project_id));
   const staleCue = previewFailure ? "(out of date)" : recalculating ? "Recalculating…" : null;
@@ -770,14 +774,6 @@ export default function QuoteEditorPage() {
 
   // Stage 4 steps: guidance only. Statuses come from the issued-document and sent records the page already reads (never from a visit); the Issue and Send actions keep their own gates.
   const stage4 = deriveStage4Steps({ hasDocument: gate.hasDocument, commercial: gate.status, emailSent: gate.emailSent });
-  const step4Id: Stage4StepId = STAGE4_STEP_IDS[step4No - 1] ?? "issue";
-  const goStep4No = (n: number) => {
-    const next = Math.min(Math.max(n, 1), STAGE4_STEP_IDS.length);
-    setStep4No(next);
-    // `stage` goes with `step`: with no ?stage= the page lands on the current stage after a reload and would ignore the step.
-    try { const u = new URL(window.location.href); u.searchParams.set("stage", "4"); u.searchParams.set("step", String(next)); window.history.replaceState(null, "", u.toString()); } catch { /* the address bar is a convenience */ }
-  };
-  const next4Open = nextIncompleteStepId(stage4, step4Id);
   // Stage 3 / 5 / 6 guidance, derived from state already held here (the predicates are checkApproval, the stage-5 status and resolveScheduleChoice).
   const approvalChecklist = deriveApprovalChecklist({ readinessState: rd.state, readinessReasons: rd.reasons, totalExVatCents: totalCents, customerConfirmedCents: q.customer_confirmed_cents, signoffHash: q.estimator_signoff_hash, currentDraftHash: q.draft_hash, dirty, isManager: roles.has("manager"), costing: costingSrv, baselineException: view.baselineException ?? null, signoffExplainedBelow: approveSignoffMissing || approveSignoffStale });
   const acceptanceBanner = deriveAcceptanceBanner(stages[4], final ? gate.status : null);
@@ -825,7 +821,25 @@ export default function QuoteEditorPage() {
     return <HandoverResult quoteRef={q.quote_ref} revision={q.revision} previousCents={handover.previousCents} newCents={handover.newCents} changes={handover.changes} labelOf={lineLabel} fmtCents={fmtCents} fmtRand={fmtZar} onDismiss={() => setHandover(null)} />;
   }
 
-  // Page order: title, status and total, then the next action, then the tasks. The pricing notice follows the next action; on the workspace it follows the workspace.
+  // THE NEXT ACTION lives INSIDE the section of the role whose turn it is, beside its control (no separate banner). A role that is only looking gets none: the phase rail's status text says whose turn it is.
+  const nextInline = (() => {
+    const acting = uxChrome && !wsStage2 && (stage === 1 ? roles.has("rep") && q.state === "REP_DRAFT" : stage === 2 ? roles.has("estimator") && q.state === "ESTIMATOR_REVIEW" : stage === 3 ? roles.has("manager") && q.state === "ESTIMATOR_REVIEW" && s2Base.signoff === "current" : false);
+    if (!acting) return null;
+    const cur = stagesView.find((x) => x.id === here);
+    const pr = cur ? navPresentation(cur, previewable.includes(here), { roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }) : null;
+    const firstOpenStep = wizard.steps.find((x) => x.access === "edit" && x.status !== "complete");
+    const starter = startPreview?.starters[0] ?? null;
+    if (startUx && !s2Edit) return null;
+    const na = startUx
+      ? (starter ? { headline: `Enter the supplier cost for ${starter.label}`, detail: "The effect on the total is shown before you save." }
+        : { headline: "Supplier costing cannot be started from this screen", detail: "No single product can take the first cost. The explanation and the older costing panel are below." })
+      : phaseUx && stage === 1 && !wizard.returned && firstOpenStep
+        ? { headline: `Complete “${STAGE1_STEP_LABEL[firstOpenStep.id as Stage1StepId]}”`, detail: "The problems to fix are shown beside the fields on that step." }
+        : nextActionText(pr);
+    return na ? <InlineNext headline={na.headline} detail={na.detail} /> : null;
+  })();
+
+  // Page order: title, status and total, then the tasks (each role's next action sits inside its own section). The pricing notice follows the next action; on the workspace it follows the workspace.
   const pricingNotice = !repFinalStep && view.budgetPricing ? <div className="mt-3"><PricingStatusSummary view={view.budgetPricing} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div> : null;
 
   return (
@@ -872,23 +886,9 @@ export default function QuoteEditorPage() {
             { label: final ? "Rep-confirmed amount" : "Rep-confirmed", value: q.customer_confirmed_cents == null ? "none yet" : randCents(q.customer_confirmed_cents), note: q.customer_confirmed_cents != null && !final ? "Not an approved price." : undefined, testId: "phase-header-confirmed" },
             ...(budget && !budget.incomplete ? [{ label: "Total (inc VAT)", value: rand(budget.totals.totalIncTax) }] : []),
           ]; })()}
-          phases={<div data-testid="stage-nav"><PhaseStepper stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} /></div>}
+          phases={<div data-testid="stage-nav"><PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} /></div>}
           details={<ApprovalHistory docType="QUOTE" docId={id} label="Show the approval history" />} />
       )}
-      {uxChrome && !wsStage2 && (() => {
-        const cur = stagesView.find((x) => x.id === here);
-        const pr = cur ? navPresentation(cur, previewable.includes(here), { roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }) : null;
-        const firstOpenStep = wizard.steps.find((x) => x.access === "edit" && x.status !== "complete");
-        const starter = startPreview?.starters[0] ?? null;
-        const na = startUx
-          ? (!s2Edit ? { headline: "Waiting for the Estimator to start supplier costing", detail: "Reference prices apply. Only an Estimator can start supplier costing." }
-            : starter ? { headline: `Enter the supplier cost for ${starter.label}`, detail: "The effect on the total is shown before you save." }
-            : { headline: "Supplier costing cannot be started from this screen", detail: "No single product can take the first cost. The explanation and the older costing panel are below." })
-          : phaseUx && stage === 1 && roles.has("rep") && q.state === "REP_DRAFT" && !wizard.returned && firstOpenStep
-            ? { headline: `Complete “${STAGE1_STEP_LABEL[firstOpenStep.id as Stage1StepId]}”`, detail: "The problems to fix are shown beside the fields on that step." }
-            : nextActionText(pr);
-        return na ? <NextActionBar headline={na.headline} detail={na.detail} /> : null;
-      })()}
       {uxChrome && !wsStage2 && stage >= 4 && (
         <nav aria-label="Customer and handover steps" className="mt-2" data-testid="phase4-substeps">
           <ol className="flex flex-wrap gap-1.5 text-sm">
@@ -945,27 +945,12 @@ export default function QuoteEditorPage() {
               <div className="mt-2"><ApprovalHistory docType="QUOTE" docId={id} label="Show the full approval history" /></div>
             </div>
           )}
-          <StepRail dense id="s1" ariaLabel="Configuration steps" steps={railSteps1} currentId={stepId} onSelect={goStep}
-            moreActions={(
-              <>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-6" checked={showAllSteps} onChange={(e) => setShowAllSteps(e.target.checked)} /> Show all steps</label>
-                {nextOpen
-                  ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStep(nextOpen)}>Next incomplete step</Button>
-                  : (wizard.submitted || wizard.steps.filter((x) => x.access === "edit").every((x) => x.status === "complete")) ? <span className="text-sm text-slate-700" data-testid="all-steps-complete">{wizard.submitted ? "Rep preparation complete - next: Estimator." : "Every step you can act on is complete."}</span> : null}
-                {editable && <p className="text-xs text-slate-600 sm:hidden" data-testid="saving-rules-mobile">Customer and contact save as you choose them. Everything else saves when you press Save draft.</p>}
-              </>
-            )}
-            actions={(
-              <>
-                {saveRow("")}
-                {editable && <p className="text-xs text-slate-600 max-sm:hidden" data-testid="saving-rules">Customer and contact save as you choose them. Everything else saves when you press Save draft.</p>}
-              </>
-            )} />
         </div>
       )}
 
       {startUx && budget && (
         <div className="mt-4 space-y-4" data-testid="supplier-costing-start">
+          {nextInline}
           <nav aria-label="Estimator checklist sections" data-testid="estimator-section-index">
             <ul className="flex flex-wrap gap-2">
               {(["mapping", "costs", "final", "signoff"] as const).map((sid) => (
@@ -1040,7 +1025,24 @@ export default function QuoteEditorPage() {
 
       {/* ───────────── 1 · CONFIGURATION (the Rep's five-step wizard) ───────────── */}
       {stage === 1 && !readOnlyP1 && (
-        <div hidden={gated1} inert={gated1}>
+        <div hidden={gated1} inert={gated1} className="mt-4 rounded-xl border border-slate-300 bg-white p-4 max-sm:p-3" data-testid="configure-submit-card">
+          <StepRail variant="nested" title="Configure & Submit" id="s1" ariaLabel="Configuration steps" steps={railSteps1} currentId={stepId} onSelect={goStep}
+            moreActions={(
+              <>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-6" checked={showAllSteps} onChange={(e) => setShowAllSteps(e.target.checked)} /> Show all steps</label>
+                {nextOpen
+                  ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStep(nextOpen)}>Next incomplete step</Button>
+                  : (wizard.submitted || wizard.steps.filter((x) => x.access === "edit").every((x) => x.status === "complete")) ? <span className="text-sm text-slate-700" data-testid="all-steps-complete">{wizard.submitted ? "Rep preparation complete - next: Estimator." : "Every step you can act on is complete."}</span> : null}
+                {editable && <p className="text-xs text-slate-600 sm:hidden" data-testid="saving-rules-mobile">Customer and contact save as you choose them. Everything else saves when you press Save draft.</p>}
+              </>
+            )}
+            actions={(
+              <>
+                {saveRow("")}
+                {editable && <p className="text-xs text-slate-600 max-sm:hidden" data-testid="saving-rules">Customer and contact save as you choose them. Everything else saves when you press Save draft.</p>}
+              </>
+            )} />
+          {nextInline && stepId !== "submit" && nextInline}
         <fieldset disabled={!stage1Edit} className="mt-2 min-w-0 border-0 p-0 [&_section.rounded-lg]:p-4! max-sm:[&_section.rounded-lg]:p-3! [&_input:not([type=checkbox]):not([type=radio])]:min-h-11 [&_select]:min-h-11 [&_textarea]:min-h-11" data-testid="stage1-layout">
           {/* Hidden steps stay mounted (hidden + inert), so the requests made on mount are the same whichever step is shown. A LOCKED step stays mounted too; show-all lists it as heading + reason. */}
           <StepPanel railId="s1" stepId="customer" number={1} title={STAGE1_STEP_LABEL.customer} current={stepId === "customer"} showAll={showAllSteps} locked={lockedFor("customer")} className={stepPanelCls}>
@@ -1249,7 +1251,7 @@ export default function QuoteEditorPage() {
           <EstimatorWorkspace quoteId={id} state={q.state} revision={q.revision} confirmedCents={q.customer_confirmed_cents} signedOff={signedNow} draft={draft} budget={budget} pageDirty={dirty} canEdit={s2Edit && !awaitingRepReconfirm}
             title={`${draft.siteName || "Quotation"} · ${draft.customerName || "Customer"}`} subtitle={`${cfg.rooms || 0} rooms · ${draft.quoteType === "project" ? "Project pricing" : "Day-to-day pricing"} · Revision ${q.revision} · Supplier pricing on`}
             siteName={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customerName={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis={`${draft.quoteType === "project" ? "Project" : "Day-to-day"} pricing`}
-            phases={<PhaseStepper stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />}
+            phases={<PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} />}
             details={(
               <>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="stage2-owner"><span className="font-semibold text-slate-900">Stage 2 is the Estimator&apos;s review.</span><span className="text-slate-800" data-testid="stage2-status-detail">{wizard2.statusLine}</span><OwnerTag role={wizard2.nextOwner} /><Status tone={READY_TONE[rd.state]}>Readiness: {rd.state}</Status>{commercial && !commercial.complete && <span data-testid="commercial-chip"><Status tone="warning">{commercial.headline}</Status></span>}</div>
@@ -1557,6 +1559,7 @@ export default function QuoteEditorPage() {
       {/* ───────────── 3 · MANAGER APPROVAL (a read-only signed-off workspace and the Manager's decision; nothing editable) ───────────── */}
       {stage === 3 && (
         <div className="mt-6 space-y-6" data-testid="stage3-workspace">
+          {nextInline && stage === 3 && <div className="-mt-3">{nextInline}</div>}
           {phaseUx ? (
             <ManagerDecision decider="a Manager" statusLine={phase3State(phaseFactsNow)} totals={p1Totals} verification={p2Status ? { required: p2Status.required, verified: p2Status.verified } : null}
               margin={canCommercials && !poc && budget ? (p2Status ? { value: fmtPctShown, note: p2Status.verified >= p2Status.required && p2Status.complete ? "Supplier costs independently verified" : "Indicative: supplier costs not yet independently verified" } : { value: "Not verified", note: "Supplier costing is not on for this quotation, so there is no verified margin. The price-list margin is indicative only and is not shown as a result." }) : null}
@@ -1630,7 +1633,7 @@ export default function QuoteEditorPage() {
         </div>
       )}
 
-      {phaseUx && stage >= 4 && !hold(stage) && !gateError && (
+      {phaseUx && stage >= 5 && !hold(stage) && !gateError && (
         <HandoverOverview tiles={[
           { id: "approved", title: "Approved quotation", status: final ? "Approved" : "Not approved yet", detail: final && q.accepted_baseline ? `${q.quote_ref} rev ${q.revision} · ${randCents(q.accepted_baseline.contractCents)} ex VAT` : "Approval is the Manager's decision (Phase 3).", tone: final ? "ok" : "wait" },
           { id: "document", title: "Customer document", status: !final ? "Not available yet" : stage4.find((x) => x.id === "send")?.status === "complete" ? "Sent to the customer" : gate.hasDocument ? "PDF issued, not sent" : "Not issued", detail: !final ? "Issued after approval." : gate.hasDocument ? "Issued from the approved quotation." : "A Rep issues and sends it.", tone: !final ? "wait" : stage4.find((x) => x.id === "send")?.status === "complete" ? "ok" : "open" },
@@ -1648,32 +1651,15 @@ export default function QuoteEditorPage() {
       )}
       {stage === 4 && !hold(4) && (
         <div className="mt-6 space-y-6">
-          {!final && <Alert tone="info">Issue opens after Manager approval. Current customer summary:</Alert>}
-          {final && q.accepted_baseline && (
-            <StepRail id="s4" ariaLabel="Customer quotation steps" steps={stage4} currentId={step4Id} onSelect={(sid) => goStep4No(STAGE4_STEP_IDS.indexOf(sid as Stage4StepId) + 1)}
-              actions={(
-                <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-slate-800"><input type="checkbox" className="size-6" checked={showAllSteps} onChange={(e) => setShowAllSteps(e.target.checked)} /> Show all steps</label>
-                  {next4Open
-                    ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStep4No(STAGE4_STEP_IDS.indexOf(next4Open as Stage4StepId) + 1)}>Next incomplete step</Button>
-                    : (stage4.every((x) => x.status === "complete")
-                      ? <span className="text-sm text-slate-700" data-testid="all-steps-complete">Every step is complete.</span>
-                      : <span className="text-sm text-slate-700" data-testid="steps-not-complete">{stage4.filter((x) => x.status !== "complete").map((x) => `${x.label}: not complete`).join(" · ")}. {gate.hasDocument ? "" : "No customer PDF has been issued yet."}</span>)}
-                </div>
-              )} />
-          )}
-          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} section="quotation" steps={{ current: step4Id, showAll: showAllSteps }} />}
-          {final && q.accepted_baseline && !showAllSteps && (
-            <div className="flex items-center justify-between gap-3" data-testid="step-buttons">
-              {step4No > 1 ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStep4No(step4No - 1)}>Back</Button> : <span />}
-              {step4No < STAGE4_STEP_IDS.length ? <Button type="button" className="min-h-11" onClick={() => goStep4No(step4No + 1)}>Next</Button> : <span />}
-            </div>
-          )}
+          <h2 className="text-xl font-bold text-slate-900" data-testid="phase4-heading">Customer &amp; Handover</h2>
+          {(!final || !q.accepted_baseline) && <HandoverNotReady readiness={firstUnmetPrerequisite({ state: q.state, signedOff: s2Base.signoff === "current", final })} onGoPhase={(ph) => goStage(ph as StageId)} onOpenAcceptance={() => goStage(5)} />}
+          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} onOpenAcceptance={() => goStage(5)} />}
         <Panel>
           {!summary ? (
             <Alert tone="warning">The customer summary appears once the quote is complete (READY). Resolve the items on the Estimator review tab.</Alert>
           ) : (
             <div className="mx-auto max-w-3xl">
+              <h3 className="mb-3 text-sm font-bold text-slate-900" data-testid="customer-summary-heading">Customer summary (preview)</h3>
               <p className="text-xs uppercase tracking-wide text-slate-600">Newquip Agri Supplies · Quotation {q.quote_ref}{q.revision > 1 ? ` (revision ${q.revision})` : ""}</p>
               <h2 className="mt-1 text-xl font-bold text-slate-900">Grower house — {draft.siteName}</h2>
               <p className="text-sm text-slate-600">Prepared for {draft.customerName} · {cfg.rooms} room{cfg.rooms === 1 ? "" : "s"}</p>
@@ -1703,6 +1689,7 @@ export default function QuoteEditorPage() {
       {/* ───────────── 5 · CUSTOMER ACCEPTANCE ───────────── */}
       {stage === 5 && !hold(5) && (
         <div className="mt-6 space-y-6">
+          <h2 className="text-xl font-bold text-slate-900" data-testid="phase4-heading">Customer &amp; Handover</h2>
           {!final && <Alert tone="info">Acceptance opens once the quotation is issued.</Alert>}
           {final && !gate.requires && !acceptanceBanner && <Alert tone="info">This quotation was approved before customer acceptance was introduced, so it is grandfathered: a Project does not depend on a recorded acceptance. A response can still be recorded if the customer gives one.</Alert>}
           {final && acceptanceBanner && <AcceptanceStatusBanner banner={acceptanceBanner} />}

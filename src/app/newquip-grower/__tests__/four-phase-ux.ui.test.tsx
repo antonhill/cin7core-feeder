@@ -79,7 +79,7 @@ describe("every phase carries the same header and phase line", () => {
     ["Phase 1 (Rep)", "stage=1", ["REP"], SUBMITTED, "step-rail"],
     ["Phase 1 (Estimator, read-only)", "stage=1", ["ESTIMATOR"], SUBMITTED, "phase1-readonly"],
     ["Phase 3 (Manager)", "stage=3", ["MANAGER"], SUBMITTED, "manager-decision"],
-    ["Phase 4", "stage=4", ["MANAGER"], FINAL, "handover-overview"],
+    ["Phase 4", "stage=4", ["MANAGER"], FINAL, "phase4-heading"],
   ] as Array<[string, string, Role[], (r: Record<string, any>) => void, string]>) {
     it(`${label}: one compact header, one four-phase line with the current phase marked, no old stage strips`, async () => {
       await openQuote({ roles, commercials: roles[0] !== "REP", search, patch, waitFor: wait });
@@ -118,8 +118,8 @@ describe("Phase 1 for the Estimator and Manager is a read-only summary", () => {
   it("a returned quotation says it is waiting for the Rep, not for the reader", async () => {
     await openQuote({ roles: ["ESTIMATOR"], commercials: true, search: "stage=1", patch: RETURNED, waitFor: "phase1-readonly" });
     expect(screen.getByTestId("phase1-status").textContent).toMatch(/Returned to the Rep \(revision 2\)/);
-    expect(screen.getAllByTestId("next-action")).toHaveLength(1); // the action is in the ONE Next action bar, not repeated in the card
-    expect(screen.getByTestId("next-action-headline").textContent!.length).toBeGreaterThan(5);
+    expect(screen.queryByTestId("next-action")).toBeNull(); // not the Estimator's turn: no banner; the phase rail says whose turn it is
+    expect(screen.getByTestId("phase-stepper").textContent).toContain("Returned to Rep");
   }, 60000);
 });
 
@@ -155,8 +155,8 @@ describe("Phase 3 is one decision screen", () => {
 });
 
 describe("Phase 4 shows its status at a glance and keeps its three steps reachable", () => {
-  it("an approved quotation: approved, document, acceptance, handover and Cin7 tiles; Cin7 is reported as not sent", async () => {
-    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=4", patch: FINAL, waitFor: "handover-overview" });
+  it("an approved quotation: approved, document, acceptance, handover and Cin7 tiles (shown from the acceptance step; Customer & Handover itself shows the final quotation sections); Cin7 is reported as not sent", async () => {
+    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=5", patch: FINAL, waitFor: "handover-overview" });
     for (const id of ["approved", "document", "acceptance", "handover"]) expect(screen.getByTestId(`overview-${id}`), id).toBeTruthy();
     expect(screen.getAllByTestId(/^overview-/)).toHaveLength(4); // four tiles: one row on a desktop, never an orphan
     expect(screen.getByTestId("overview-approved").textContent).toContain("Approved");
@@ -167,8 +167,18 @@ describe("Phase 4 shows its status at a glance and keeps its three steps reachab
     await waitFor(() => expect(screen.getByTestId("stage6-next")).toBeTruthy());
   }, 60000);
 
+  it("Customer & Handover (stage 4) before approval: the first unmet prerequisite, a disabled Generate and disabled delivery buttons, acceptance not started", async () => {
+    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=4", patch: SUBMITTED, waitFor: "handover-readiness" });
+    expect(screen.queryByTestId("handover-overview")).toBeNull();
+    expect(screen.getByTestId("handover-readiness").textContent).toMatch(/Waiting for (the Rep to submit the quotation|Estimator review and sign-off|Manager approval)/);
+    expect((screen.getByTestId("generate-final-quotation") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("send-to-customer") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("download-final-quotation") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Not started: send the final quotation first");
+  }, 60000);
+
   it("an unapproved quotation does not pretend: every downstream tile waits", async () => {
-    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=4", patch: SUBMITTED, waitFor: "handover-overview" });
+    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=5", patch: SUBMITTED, waitFor: "handover-overview" });
     expect(screen.getByTestId("overview-approved").textContent).toContain("Not approved yet");
     expect(screen.getByTestId("overview-document").textContent).toContain("Not available yet");
     expect(screen.getByTestId("overview-handover").textContent).toContain("Not ready");
@@ -188,16 +198,17 @@ describe("final presentation pass", () => {
     await waitFor(() => { for (const id of others) expect(panel(id).hasAttribute("hidden"), id).toBe(false); });
   }, 60000);
 
-  it("exactly one Next action per phase screen, and the badge describes THAT phase (Phase 4 never says 'returned to the Rep')", async () => {
-    await openQuote({ roles: ["ESTIMATOR"], commercials: true, search: "stage=4", patch: RETURNED, waitFor: "handover-overview" });
-    expect(screen.getAllByTestId("next-action")).toHaveLength(1);
+  it("no Next action banner on a phase the viewer does not act in, and the badge describes THAT phase (Phase 4 never says 'returned to the Rep')", async () => {
+    await openQuote({ roles: ["ESTIMATOR"], commercials: true, search: "stage=4", patch: RETURNED, waitFor: "handover-readiness" });
+    expect(screen.queryByTestId("next-action")).toBeNull(); // no separate banner on Phase 4: the phase rail carries the status
     expect(screen.getByTestId("phase-header-status").textContent).toBe("NOT APPROVED YET");
   }, 60000);
 
   it("the Manager's decision badge says what the decision waits for", async () => {
     await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=3", patch: SUBMITTED, waitFor: "manager-decision" });
     expect(screen.getByTestId("phase-header-status").textContent).toBe("AWAITING ESTIMATOR SIGN-OFF");
-    expect(screen.getAllByTestId("next-action")).toHaveLength(1);
+    expect(screen.queryByTestId("next-action")).toBeNull(); // not the Manager's turn yet
+    expect(screen.getByTestId("phase-stepper").textContent).toContain("Waiting for Estimator sign-off");
     expect(screen.getByTestId("decision-status").textContent).not.toMatch(/Next/); // a state, not a second instruction
   }, 60000);
 
@@ -209,7 +220,7 @@ describe("final presentation pass", () => {
 
   it("the Rep's Phase 2 note carries no second next action", async () => {
     await openQuote({ roles: ["REP"], commercials: false, search: "stage=2", patch: SUBMITTED, waitFor: "phase2-readonly" });
-    expect(screen.getAllByTestId("next-action")).toHaveLength(1);
+    expect(screen.queryByTestId("next-action")).toBeNull();
     expect(screen.getByTestId("phase2-readonly").textContent).not.toMatch(/Next responsible role/);
   }, 60000);
 });

@@ -48,13 +48,13 @@ export function PhaseHeader({ name, reference, customer, rooms, basis, status, t
   );
 }
 
-// THE ONE NEXT ACTION for the phase screens, in the same dark bar the Estimator workspace uses. It says what happens next in this quotation's current state; nothing else on the screen repeats it.
-export function NextActionBar({ headline, detail }: { headline: string; detail: string | null }) {
+// THE NEXT ACTION, shown INSIDE the section of the role whose turn it is, right beside the control that does it (never as a separate banner, never for a role that is only looking: the phase rail's status
+// text says whose turn it is). Presentation only: the text is whatever the page already derived.
+export function InlineNext({ headline, detail }: { headline: string; detail: string | null }) {
   return (
-    <section className="mt-3 rounded-xl bg-primary px-5 py-3 text-white" aria-label="Next action" data-testid="next-action">
-      <p className="text-xs font-semibold tracking-wider opacity-85">NEXT ACTION</p>
-      <p className="text-lg font-bold" data-testid="next-action-headline">{headline}</p>
-      {detail && <p className="text-sm opacity-90">{detail}</p>}
-    </section>
+    <div className="mt-3 rounded-lg border-l-4 border-primary bg-primary-subtle px-3 py-2" role="status" data-testid="next-action">
+      <p className="text-sm font-semibold text-slate-900" data-testid="next-action-headline">{headline}</p>
+      {detail && <p className="text-sm text-slate-800">{detail}</p>}
+    </div>
   );
 }

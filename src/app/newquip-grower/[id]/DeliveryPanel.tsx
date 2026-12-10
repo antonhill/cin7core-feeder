@@ -19,7 +19,8 @@ import { gateOf, type DeliveryGate } from "./delivery-gate";
 import { resolveScheduleChoice, type ScheduleChoice } from "@/newquip/quote/billing-schedule";
 import { DisabledReason } from "@/components/ApprovalDisabledReason";
 import { ScheduleChooser } from "./ScheduleChooser";
-import { StepPanel } from "@/components/ui/StepRail";
+import { BTN, CustomerAcceptanceSection, CustomerDeliveryDisabled } from "./HandoverSections";
+import { acceptanceStatusText, deliveryControls, deliveryStatus, GENERATE_LABEL } from "@/newquip/quote/handover-controls";
 import { AuditDetails } from "./AuditDetails";
 
 // The customer-facing half of an APPROVED quotation: issue the PDF, review it, send it (Rep), then record the customer's response. Manager approval authorises issue;
@@ -29,17 +30,10 @@ const inputCls = "h-9 rounded-md border border-slate-300 bg-white px-2 text-sm";
 const SEND_LABEL: Record<string, string> = { ACCEPTED: "Accepted by the email provider (not proof of inbox delivery)", FAILED: "Failed", SUPPRESSED: "Not sent: recipient not permitted from this environment", QUEUED: "Queued / outcome unconfirmed" };
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-/** UX-006c: when given, the two halves of the quotation section are the steps of the Stage 4 rail. Both stay MOUNTED; the other is only `hidden`+`inert` (no action or gate changes). */
-export interface DeliverySteps { current: "issue" | "send"; showAll: boolean }
-function Sec({ steps, id, number, title, children }: { steps?: DeliverySteps; id: "issue" | "send"; number: number; title: string; children: React.ReactNode }) {
-  if (!steps) return <>{children}</>;
-  return <StepPanel railId="s4" stepId={id} number={number} title={title} current={steps.current === id} showAll={steps.showAll} headingClassName="mt-5">{children}</StepPanel>;
-}
-
 export type { DeliveryGate } from "./delivery-gate";
 
-/** `section`: Stage 4 (Customer Quotation) shows the PDF and the send; Stage 5 (Customer Acceptance) shows the customer's response. The same data and server actions serve both. */
-export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, seed, onSeedUsed }: { /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section: "quotation"; steps?: DeliverySteps }) {
+/** Stage 4 (Customer Quotation): the Final quotation, Customer delivery and Customer acceptance sections. Both halves stay mounted. The same data and server actions as before serve them. */
+export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance }: { /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
   const [init] = useState(() => (seed && seedFresh(seed) && seed.documents?.ok && seed.documents.data && seed.delivery?.ok && seed.delivery.data ? { docs: seed.documents.data, d: seed.delivery.data } : null));
   const seededOnce = useRef(false);
   const [docs, setDocs] = useState<QuoteDocumentsView | null>(init?.docs ?? null);
@@ -87,139 +81,153 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, section, steps, 
     finally { inFlight.current = false; setBusy(null); }
   };
 
-  if (!docs || !d) return <Section title={section === "quotation" ? "Issue and send the quotation" : "Customer response"} headingLevel={3} className="mt-4">{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={section === "quotation" ? "Loading the quotation PDF and send history…" : OP.loadCustomerResponse} />}</Section>;
+  if (!docs || !d) return <Section title="Final quotation" headingLevel={3} className="mt-4">{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label="Loading the quotation PDF and send history…" />}</Section>;
   if (!docs.available || !d.available) return <Section title={"Customer quotation"} headingLevel={3} className="mt-4"><Alert tone="info">Sending is not available yet.</Alert></Section>;
   const latest = docs.documents.find((x) => x.id === d.latestDocumentId) ?? docs.documents[0]; // the one the status above is about
   const split = (s: string) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
   const altNeeded = d.policy.production ? [...split(to), ...split(cc)].filter((a) => !d.contactEmails.includes(a.toLowerCase())) : [];
-  const sendWhy = busy ? "Another action is in progress. Please wait."
-    : !reviewed ? "Tick the box confirming you opened the PDF and the recipients are right."
-    : split(to).length === 0 ? "Enter at least one recipient in To."
-    : altNeeded.length > 0 && altReason.trim().length < 5 ? "Give a reason (at least 5 characters) for using an address that is not a Cin7 contact."
-    : !!resendOf && resendReason.trim().length < 3 ? "Give a reason (at least 3 characters) for sending again."
-    : undefined;
-  const statusTone = d.status === "CUSTOMER_ACCEPTED" ? "success" : d.status === "CUSTOMER_DECLINED" || d.status === "CHANGES_REQUESTED" ? "warning" : "neutral";
+  const emailSent = !!latest && gateOf(d).emailSent === true;
+  const ctl = deliveryControls({
+    hasDocument: !!latest, canIssue: docs.canIssue && !d.accepted, blockers: docs.blockers, scheduleValid: resolveScheduleChoice(choice).ok, canSend: d.canSend, viewerIsRep, expired: d.validity?.expired, accepted: d.accepted,
+    emailSent, busy: busy !== null, reviewed, hasRecipient: split(to).length > 0, altReasonOk: altNeeded.length === 0 || altReason.trim().length >= 5, resending: !!resendOf, resendReasonOk: resendReason.trim().length >= 3,
+  });
+  const dStatus = deliveryStatus({ hasDocument: !!latest, emailSent, readyToSend: ctl.readyToSend, expired: d.validity?.expired, accepted: d.accepted });
+  const acceptanceText = acceptanceStatusText({ hasDocument: !!latest, emailSent, status: d.status, statusLabel: d.statusLabel });
+  // The latest send attempt of the latest document: a FAILED or SUPPRESSED one stays visible here until a later send succeeds. It never changes the status (the server derives "sent" only from an ACCEPTED send).
+  const lastSend = latest ? [...d.sends].filter((s) => s.documentId === latest.id).sort((x, y) => (x.at < y.at ? 1 : -1))[0] : undefined;
+  const lastSendFailed = !emailSent && !!lastSend && (lastSend.status === "FAILED" || lastSend.status === "SUPPRESSED");
+  const sendLabel = resendOf ? "Send again" : "Send to customer";
+  const doSend = () => void run(async () => {
+    if (!latest) return { ok: false, error: "There is no final quotation to send." };
+    const r = await sendQuoteToCustomerAction(quoteId, { documentId: latest.id, to: split(to), cc: split(cc), message, idempotencyKey: key, alternativeReason: altNeeded.length ? altReason : undefined, resendOfId: resendOf ?? undefined, resendReason: resendOf ? resendReason : undefined });
+    if (r.ok && r.data) {
+      setKey(newKey()); setResendOf(null); setResendReason(""); setReviewed(false);
+      // The send is always RECORDED, but a recorded FAILED / SUPPRESSED send is not "sent": say so plainly instead of a success note.
+      if (r.data.status === "FAILED") { await reload(); return { ok: false, error: "The email was NOT sent: the email provider or its settings refused it. It is recorded as FAILED in the history below; fix the cause and use Retry." }; }
+      if (r.data.status === "SUPPRESSED") { await reload(); return { ok: false, error: "Not sent: no recipient is on the allowed list for this environment. It is recorded as SUPPRESSED in the history below." }; }
+    }
+    return r.ok && r.data ? { ok: true } : r;
+  }, "Sent: the email provider accepted it (this is not proof of inbox delivery). See the history below.", OP.sendCustomerEmail, "We could not confirm whether the email was sent. Check the send history below before sending again: it may already have gone.");
   return (
-    <Section title={section === "quotation" ? "Issue and send the quotation" : "Customer response"} actions={<Status tone={statusTone}>{d.statusLabel}</Status>} headingLevel={3} className="mt-4">
-      <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. A Project needs recorded acceptance.</p>
-      {err && <Alert tone="danger">{err}</Alert>}
+    <div className="mt-4 space-y-6" data-testid="delivery-panel">
+      {err && <Alert tone="danger"><span data-testid="delivery-error">{err}</span></Alert>}
+      {!err && lastSendFailed && lastSend && <Alert tone="danger"><span data-testid="send-failed-alert">{lastSend.status === "SUPPRESSED" ? "The last send was not sent: no recipient is on the allowed list for this environment." : `The last send failed${lastSend.error ? `: ${lastSend.error}` : "."}`} The quotation has NOT been sent to the customer. Use Retry in the history below.</span></Alert>}
       {note && <Alert tone="success">{note}</Alert>}
       {busy && <PendingNotice label={busy} />}
 
-      {section === "quotation" && (<>
-      <Sec steps={steps} id="issue" number={1} title="Issue PDF">
-      <h3 className="mt-4 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">Quotation PDF</h3>
-      {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
-      {docs.previewAvailable && (
-        <Alert tone="info">
-          <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
-          <a className="mt-1 inline-block text-primary underline" data-testid="test-preview-link" href={`/api/newquip-quote-preview/${quoteId}`} target="_blank" rel="noreferrer">Open TEST-ONLY preview PDF</a>
-          {docs.testEmailAvailable && (
-            <div className="mt-2">
-              <Button type="button" variant="secondary" data-testid="send-test-pdf-to-rep" loading={busy === "Sending the test PDF"} disabled={busy !== null}
-                onClick={() => void run(() => sendTestPdfToRepAction(quoteId), "TEST-ONLY PDF emailed to the assigned Rep. It was not issued or sent to a customer.", "Sending the test PDF")}>
-                Send test PDF to Rep
-              </Button>
-              <Button type="button" variant="secondary" className="ml-2" data-testid="send-test-quotation-to-customer" loading={busy === "Sending the TEST quotation to the test customer"} disabled={busy !== null}
-                onClick={() => void run(() => sendTestQuotationToCustomerAction(quoteId), "TEST quotation sent to the test customer mailbox with Accept / Decline links. It is a UAT test document, not a commercial quotation.", "Sending the TEST quotation to the test customer")}>
-                Send TEST quotation to customer
-              </Button>
-              <span className="ml-2 text-xs text-slate-600">UAT only. Emails the watermarked PDF to the quotation&apos;s Rep; nothing is issued or sent to a customer.</span>
-            </div>
-          )}
-        </Alert>
-      )}
-      {docs.documents.length > 0 && (
-        <ul className="mt-2 divide-y rounded-md border border-slate-200 text-sm">
-          {docs.documents.map((x) => (
-            <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
-              <DetailList className="min-w-0 flex-1" labelWidth="7rem" rows={[{ label: "Revision", value: `${x.revision} (version ${x.version})` }, { label: "Issued", value: formatSast(x.issuedAt) }, { label: "Issued by", value: x.issuedBy }, { label: "Size", value: `${(x.byteSize / 1024).toFixed(0)} KB` }]} />
-              <a className="text-primary underline" href={`/api/newquip-quote-documents/${x.id}`} target="_blank" rel="noreferrer">Open PDF</a>
-              <AuditDetails testId={`audit-details-${x.id}`} label={`Audit details for revision ${x.revision}, version ${x.version}`} className="w-full text-xs text-slate-600"><p>Issued PDF fingerprint: sha256 {x.contentHash.slice(0, 12)}…</p></AuditDetails>
-            </li>
-          ))}
-        </ul>
-      )}
-      {docs.canIssue && !d.accepted && (
-        <div className="mt-3 space-y-2">
-          {!d.requiresAcceptance ? null : <p className="text-xs text-slate-600">The billing schedule you choose here is printed on the quotation and is the one the Project will use once the customer accepts.</p>}
-          {!latest && <ScheduleChooser contractCents={contractCents} onChange={setChoice} />}
-          <Button type="button" variant="secondary" loading={busy === OP.generatePdf} disabled={busy !== null || (!latest && !resolveScheduleChoice(choice).ok)} onClick={() => void run(() => issueQuoteDocumentAction(quoteId, choice), latest ? "Checked: the PDF is current (a new version is created only if an input changed)." : "Quotation PDF generated.", OP.generatePdf)}>
-            {latest ? "Re-check / issue a new version if inputs changed" : "Generate customer quotation PDF"}
-          </Button>
-        </div>
-      )}
-
-      </Sec>
-
-      <Sec steps={steps} id="send" number={2} title="Send to customer">
-      <h3 className="mt-5 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">Send to the customer</h3>
-      {d.validity && (
-        <div className="mt-2 space-y-1 text-sm" data-testid="quote-validity">
-          <p>Valid until {d.validity.until} {d.validity.expired && <Status tone="danger">Expired</Status>}</p>
-          {d.validity.extensions.map((x) => <p key={x.at} className="text-xs text-slate-600">Extended to {x.until} by {x.by}, {formatSast(x.at)}: {x.reason}</p>)}
-          {d.validity.canExtend && (
-            <div className="flex flex-wrap items-end gap-2">
-              <input type="date" aria-label="New valid-until date" className={inputCls} value={extension.until} onChange={(e) => setExtension({ ...extension, until: e.target.value })} />
-              <input aria-label="Reason for the extension" placeholder="Reason" className={`${inputCls} w-72`} value={extension.reason} onChange={(e) => setExtension({ ...extension, reason: e.target.value })} />
-              <Button type="button" variant="secondary" disabled={busy !== null || !extension.until || extension.reason.trim().length < 5} onClick={() => void run(() => extendQuoteValidityAction(quoteId, extension), "Validity extended.", "Extending validity…")}>Extend validity</Button>
-            </div>
-          )}
-        </div>
-      )}
-      {d.policy.restricted && <Alert tone="info">Preview environment: only {d.policy.allowlist.join(", ")} will be emailed. Any other address is recorded as not sent, never redirected. Subjects are marked [PREVIEW].</Alert>}
-      {!d.policy.emailConfigured && <Alert tone="warning">Email is not configured in this environment.</Alert>}
-      {d.policy.productionEmailOff && <Alert tone="warning">Production email is switched off: nothing can be sent to customers from here yet.</Alert>}
-      {d.canSend && latest ? (
-        <div className="mt-2 space-y-2">
-          <div className="flex flex-wrap gap-2">
-            <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-slate-700">To (confirm the customer&apos;s address)</span><input className={`${inputCls} w-80`} value={to} onChange={(e) => setTo(e.target.value)} /></label>
-            <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-slate-700">CC (optional)</span><input className={`${inputCls} w-80`} value={cc} onChange={(e) => setCc(e.target.value)} /></label>
-          </div>
-          <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-slate-700">Message</span><textarea className="min-h-20 rounded-md border border-slate-300 p-2 text-sm" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional. Do not mention costs or margins." /></label>
-          {resendOf && <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-slate-700">Reason for sending again</span><input className={`${inputCls} w-full`} value={resendReason} onChange={(e) => setResendReason(e.target.value)} /></label>}
-          {altNeeded.length > 0 && <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-amber-800">{altNeeded.join(", ")} {altNeeded.length === 1 ? "is" : "are"} not a Cin7 contact of this customer. Reason for approving {altNeeded.length === 1 ? "this address" : "these addresses"} (audited)</span><input className={`${inputCls} w-full`} value={altReason} onChange={(e) => setAltReason(e.target.value)} /></label>}
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} /> I have opened and reviewed the PDF, and these are the right recipients.</label>
-          <Button type="button" loading={busy === OP.sendCustomerEmail} aria-describedby={sendWhy ? "send-customer-why" : undefined} disabled={busy !== null || !reviewed || split(to).length === 0 || (altNeeded.length > 0 && altReason.trim().length < 5) || (!!resendOf && resendReason.trim().length < 3)} onClick={() => void run(async () => {
-            const r = await sendQuoteToCustomerAction(quoteId, { documentId: latest.id, to: split(to), cc: split(cc), message, idempotencyKey: key, alternativeReason: altNeeded.length ? altReason : undefined, resendOfId: resendOf ?? undefined, resendReason: resendOf ? resendReason : undefined });
-            if (r.ok && r.data) {
-              setKey(newKey()); setResendOf(null); setResendReason(""); setReviewed(false);
-              // The send is always RECORDED, but a recorded FAILED / SUPPRESSED send is not "sent": say so plainly instead of a success note.
-              if (r.data.status === "FAILED") { await reload(); return { ok: false, error: "The email was NOT sent: the email provider or its settings refused it. It is recorded as FAILED in the history below; fix the cause and use Retry." }; }
-              if (r.data.status === "SUPPRESSED") { await reload(); return { ok: false, error: "Not sent: no recipient is on the allowed list for this environment. It is recorded as SUPPRESSED in the history below." }; }
-            }
-            return r.ok && r.data ? { ok: true } : r;
-          }, "Sent: the email provider accepted it (this is not proof of inbox delivery). See the history below.", OP.sendCustomerEmail, "We could not confirm whether the email was sent. Check the send history below before sending again: it may already have gone.")}>{resendOf ? "Send again" : "Send quotation to customer"}</Button>
-          <DisabledReason id="send-customer-why">{sendWhy}</DisabledReason>
-        </div>
-      ) : <p className="mt-2 text-sm text-slate-600">{d.status === "CUSTOMER_ACCEPTED" ? "The customer has accepted; nothing further to send." : d.validity?.expired ? "Expired: it cannot be sent until a Manager extends it." : "Issue the quotation PDF first. Only a Rep can send it."}</p>}
-      {d.sends.length > 0 && (
-        <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm" data-testid="send-history">
-          {d.sends.map((s) => (
-            <li key={s.id} className="space-y-1 p-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex flex-wrap items-center gap-x-3"><Status tone={s.status === "ACCEPTED" ? "success" : s.status === "FAILED" ? "danger" : "warning"}>{statusText(s.status)}</Status><span>{SEND_LABEL[s.status]}</span><span>{formatSast(s.at)}</span><span>by {s.sentBy}</span></span>
-                <span className="flex gap-2">
-                  {s.status === "FAILED" && d.canSend && <Button type="button" variant="secondary" loading={busy === OP.retryCustomerEmail} disabled={busy !== null} onClick={() => void run(() => retryQuoteSendAction(quoteId, s.id), "Retry recorded.", OP.retryCustomerEmail, "We could not confirm whether the retry was sent. Check the send history below before retrying again.")}>Retry</Button>}
-                  {s.status === "ACCEPTED" && d.canSend && <Button type="button" variant="secondary" onClick={() => { setResendOf(s.id); setKey(newKey()); setReviewed(false); }}>Send again…</Button>}
-                </span>
+      {/* ───── Final quotation ───── */}
+      <Section title={latest ? "Final quotation ready" : "Final quotation required"} headingLevel={3} testId="final-quotation-card" actions={latest ? <Status tone="success">Quotation PDF available</Status> : undefined}>
+        <p className="text-sm text-slate-700">{latest ? "Quotation PDF available. Manager approval is not customer acceptance: a Project needs recorded acceptance." : "Generate the final quotation to enable sending it to the customer."}</p>
+        {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4" data-testid="generate-blockers">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
+        {docs.previewAvailable && (
+          <Alert tone="info">
+            <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
+            <a className="mt-1 inline-block text-primary underline" data-testid="test-preview-link" href={`/api/newquip-quote-preview/${quoteId}`} target="_blank" rel="noreferrer">Open TEST-ONLY preview PDF</a>
+            {docs.testEmailAvailable && (
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <Button type="button" variant="secondary" className={BTN} data-testid="send-test-pdf-to-rep" loading={busy === "Sending the test PDF"} disabled={busy !== null}
+                  onClick={() => void run(() => sendTestPdfToRepAction(quoteId), "TEST-ONLY PDF emailed to the assigned Rep. It was not issued or sent to a customer.", "Sending the test PDF")}>
+                  Send test PDF to Rep
+                </Button>
+                <Button type="button" variant="secondary" className={BTN} data-testid="send-test-quotation-to-customer" loading={busy === "Sending the TEST quotation to the test customer"} disabled={busy !== null}
+                  onClick={() => void run(() => sendTestQuotationToCustomerAction(quoteId), "TEST quotation sent to the test customer mailbox with Accept / Decline links. It is a UAT test document, not a commercial quotation.", "Sending the TEST quotation to the test customer")}>
+                  Send TEST quotation to customer
+                </Button>
+                <span className="text-xs text-slate-600">UAT only. Emails the watermarked PDF to the quotation&apos;s Rep; nothing is issued or sent to a customer.</span>
               </div>
-              <DetailList className="text-xs" labelWidth="9rem" rows={[
-                { label: "To", value: s.to.join(", ") },
-                { label: "CC", value: s.cc.length ? s.cc.join(", ") : null },
-                { label: "Not sent to", value: s.suppressed.length ? s.suppressed.join(", ") : null },
-                { label: "Approved non-contact recipients", value: s.alternatives.length ? `${s.alternatives.join(", ")} (reason: ${s.alternativeReason})` : null },
-                { label: "Error", value: s.error || null },
-                { label: "Re-send reason", value: s.resendReason || null },
-              ]} />
-            </li>
-          ))}
-        </ul>
+            )}
+          </Alert>
+        )}
+        {docs.documents.length > 0 && (
+          <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm">
+            {docs.documents.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
+                <DetailList className="min-w-0 flex-1" labelWidth="7rem" rows={[{ label: "Revision", value: `${x.revision} (version ${x.version})` }, { label: "Issued", value: formatSast(x.issuedAt) }, { label: "Issued by", value: x.issuedBy }, { label: "Size", value: `${(x.byteSize / 1024).toFixed(0)} KB` }]} />
+                <a className="text-primary underline" href={`/api/newquip-quote-documents/${x.id}`} target="_blank" rel="noreferrer">Open PDF</a>
+                <AuditDetails testId={`audit-details-${x.id}`} label={`Audit details for revision ${x.revision}, version ${x.version}`} className="w-full text-xs text-slate-600"><p>Issued PDF fingerprint: sha256 {x.contentHash.slice(0, 12)}…</p></AuditDetails>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!d.accepted && (!latest || docs.canIssue) && (
+          <div className="mt-3 space-y-2">
+            {docs.canIssue && d.requiresAcceptance && <p className="text-xs text-slate-600">The billing schedule you choose here is printed on the quotation and is the one the Project will use once the customer accepts.</p>}
+            {docs.canIssue && !latest && <ScheduleChooser contractCents={contractCents} onChange={setChoice} />}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Button type="button" variant={latest ? "secondary" : "primary"} className={BTN} data-testid={latest ? "recheck-final-quotation" : "generate-final-quotation"} loading={busy === OP.generatePdf} aria-describedby={ctl.generate.reason ? "generate-why" : undefined} disabled={busy !== null || !ctl.generate.enabled}
+                onClick={() => void run(() => issueQuoteDocumentAction(quoteId, choice), latest ? "Checked: the PDF is current (a new version is created only if an input changed)." : "Final quotation generated.", OP.generatePdf)}>
+                {latest ? "Re-check / issue a new version if inputs changed" : GENERATE_LABEL}
+              </Button>
+              <DisabledReason id="generate-why">{ctl.generate.reason}</DisabledReason>
+            </div>
+          </div>
+        )}
+      </Section>
+
+      {/* ───── Customer delivery ───── */}
+      {!latest ? <CustomerDeliveryDisabled /> : (
+      <Section title="Customer delivery" headingLevel={3} testId="customer-delivery" actions={<span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
+        {d.validity && (
+          <div className="space-y-1 text-sm" data-testid="quote-validity">
+            <p>Valid until {d.validity.until} {d.validity.expired && <Status tone="danger">Expired</Status>}</p>
+            {d.validity.extensions.map((x) => <p key={x.at} className="text-xs text-slate-600">Extended to {x.until} by {x.by}, {formatSast(x.at)}: {x.reason}</p>)}
+            {d.validity.canExtend && (
+              <div className="flex flex-wrap items-end gap-2">
+                <input type="date" aria-label="New valid-until date" className={inputCls} value={extension.until} onChange={(e) => setExtension({ ...extension, until: e.target.value })} />
+                <input aria-label="Reason for the extension" placeholder="Reason" className={`${inputCls} w-72 max-w-full`} value={extension.reason} onChange={(e) => setExtension({ ...extension, reason: e.target.value })} />
+                <Button type="button" variant="secondary" className="min-h-11" disabled={busy !== null || !extension.until || extension.reason.trim().length < 5} onClick={() => void run(() => extendQuoteValidityAction(quoteId, extension), "Validity extended.", "Extending validity…")}>Extend validity</Button>
+              </div>
+            )}
+          </div>
+        )}
+        {d.policy.restricted && <Alert tone="info">Preview environment: only {d.policy.allowlist.join(", ")} will be emailed. Any other address is recorded as not sent, never redirected. Subjects are marked [PREVIEW].</Alert>}
+        {!d.policy.emailConfigured && <Alert tone="warning">Email is not configured in this environment.</Alert>}
+        {d.policy.productionEmailOff && <Alert tone="warning">Production email is switched off: nothing can be sent to customers from here yet.</Alert>}
+        {d.canSend && (
+          <div className="mt-2 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <label className="flex min-w-0 flex-col gap-1 text-sm"><span className="font-medium text-slate-700">To (confirm the customer&apos;s address)</span><input className={`${inputCls} w-80 max-w-full`} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="flex min-w-0 flex-col gap-1 text-sm"><span className="font-medium text-slate-700">CC (optional)</span><input className={`${inputCls} w-80 max-w-full`} value={cc} onChange={(e) => setCc(e.target.value)} /></label>
+            </div>
+            <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-slate-700">Message</span><textarea className="min-h-20 rounded-md border border-slate-300 p-2 text-sm" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional. Do not mention costs or margins." /></label>
+            {resendOf && <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-slate-700">Reason for sending again</span><input className={`${inputCls} w-full`} value={resendReason} onChange={(e) => setResendReason(e.target.value)} /></label>}
+            {altNeeded.length > 0 && <label className="flex flex-col gap-1 text-sm"><span className="font-medium text-amber-800">{altNeeded.join(", ")} {altNeeded.length === 1 ? "is" : "are"} not a Cin7 contact of this customer. Reason for approving {altNeeded.length === 1 ? "this address" : "these addresses"} (audited)</span><input className={`${inputCls} w-full`} value={altReason} onChange={(e) => setAltReason(e.target.value)} /></label>}
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} /> I have opened and reviewed the PDF, and these are the right recipients.</label>
+          </div>
+        )}
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Button type="button" variant="primary" className={BTN} data-testid="send-to-customer" loading={busy === OP.sendCustomerEmail} aria-describedby={ctl.send.reason ? "send-customer-why" : undefined} disabled={busy !== null || !ctl.send.enabled} onClick={doSend}>{sendLabel}</Button>
+          <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>
+        </div>
+        <div className="mt-2"><DisabledReason id="send-customer-why">{ctl.send.reason}</DisabledReason></div>
+        {d.sends.length > 0 && (
+          <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm" data-testid="send-history">
+            {d.sends.map((s) => (
+              <li key={s.id} className="space-y-1 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex flex-wrap items-center gap-x-3"><Status tone={s.status === "ACCEPTED" ? "success" : s.status === "FAILED" ? "danger" : "warning"}>{statusText(s.status)}</Status><span>{SEND_LABEL[s.status]}</span><span>{formatSast(s.at)}</span><span>by {s.sentBy}</span></span>
+                  <span className="flex gap-2">
+                    {s.status === "FAILED" && d.canSend && <Button type="button" variant="secondary" className="min-h-11" loading={busy === OP.retryCustomerEmail} disabled={busy !== null} onClick={() => void run(() => retryQuoteSendAction(quoteId, s.id), "Retry recorded.", OP.retryCustomerEmail, "We could not confirm whether the retry was sent. Check the send history below before retrying again.")}>Retry</Button>}
+                    {s.status === "ACCEPTED" && d.canSend && <Button type="button" variant="secondary" className="min-h-11" onClick={() => { setResendOf(s.id); setKey(newKey()); setReviewed(false); }}>Send again…</Button>}
+                  </span>
+                </div>
+                <DetailList className="text-xs" labelWidth="9rem" rows={[
+                  { label: "To", value: s.to.join(", ") },
+                  { label: "CC", value: s.cc.length ? s.cc.join(", ") : null },
+                  { label: "Not sent to", value: s.suppressed.length ? s.suppressed.join(", ") : null },
+                  { label: "Approved non-contact recipients", value: s.alternatives.length ? `${s.alternatives.join(", ")} (reason: ${s.alternativeReason})` : null },
+                  { label: "Error", value: s.error || null },
+                  { label: "Re-send reason", value: s.resendReason || null },
+                ]} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
       )}
-      </Sec>
 
-      </>)}
-
-    </Section>
+      {/* ───── Customer acceptance ───── */}
+      <CustomerAcceptanceSection text={acceptanceText} onOpen={onOpenAcceptance} />
+    </div>
   );
 }

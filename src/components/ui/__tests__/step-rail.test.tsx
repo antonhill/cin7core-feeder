@@ -342,3 +342,25 @@ describe("locked steps (wizard contract)", () => {
     expect(screen.getByLabelText("inner").closest("[inert]")).not.toBeNull();
   });
 });
+
+describe("StepRail nested variant (the in-card stepper)", () => {
+  it("shows the card title and 'Step n of N', 44px circle buttons with the current step marked, a check once complete, and the same data-step / aria-current / locked contract", () => {
+    const onSelect = vi.fn();
+    render(<StepRail variant="nested" title="Configure & Submit" id="n" ariaLabel="Steps" steps={[...steps.slice(0, 3), { id: "d", label: "Delta", status: "unavailable", locked: true, blockedBy: ["Rep: finish Charlie."] }]} currentId="c" onSelect={onSelect} />);
+    expect(screen.getByRole("heading", { name: "Configure & Submit" })).toBeTruthy();
+    expect(screen.getByTestId("step-rail-position").textContent).toBe("Step 3 of 4");
+    expect(screen.queryByTestId("step-rail-toggle")).toBeNull();
+    const cur = document.querySelector('[data-step="c"]') as HTMLElement;
+    expect(cur.getAttribute("aria-current")).toBe("step");
+    expect(cur.className).toContain("size-11");
+    expect(document.querySelector('[data-step="a"] svg')).not.toBeNull(); // complete = check icon
+    fireEvent.click(document.querySelector('[data-step="b"]')!);
+    expect(onSelect).toHaveBeenCalledWith("b");
+    const locked = document.querySelector('[data-step="d"]') as HTMLElement;
+    expect(locked.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(locked);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("step-blocked-d").textContent).toBe("Rep: finish Charlie.");
+    expect(screen.getByTestId("step-status-a").textContent).toBe("Complete");
+  });
+});

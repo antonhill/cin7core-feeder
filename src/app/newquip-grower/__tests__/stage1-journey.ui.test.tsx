@@ -585,7 +585,8 @@ describe("P1-1: the landing stage and entry step are role-aware (no ?stage=)", (
   it("a Rep whose own steps are done but who waits on Estimator mappings lands on Stage 1 and is told nothing is left for them", async () => {
     await open({ view: snapshotView(true), draftOver: noMapDraft(), stage: "" });
     expect(viewing()).toBe("1");
-    expect(screen.getByTestId("next-action").textContent).toMatch(/Complete “Review, Budget Quote & Submit”/); // ONE next task, not a list
+    expect(screen.queryByTestId("next-action")).toBeNull(); // no separate banner: on the submit step the instruction sits beside the confirmation and Submit control
+    expect((await screen.findByTestId("confirm-instruction")).textContent).toBe("Tick to confirm the customer agreed to this total. Required before you can submit.");
     expect(screen.getByTestId("phase-header-status").textContent).toMatch(/ready to submit/i);
   }, 30000);
 
@@ -1027,10 +1028,11 @@ describe("touch targets on the primary journey are class-contracted at 44px", ()
     expect(rd("[id]/CustomerPanel.tsx")).toContain('inline-flex min-h-11 cursor-pointer items-center font-medium text-slate-700">Details');
     expect(rd("fields.tsx")).toContain("h-9"); // the shared inputs are NOT changed for the Project / claims / billing screens
   });
-  it("the step rail is dense on Stage 1 (compact cards), and the stage indicator is one box", async () => {
+  it("the step rail is the nested stepper inside the Configure & Submit card on Stage 1 (44px circles), and the stage indicator is one box", async () => {
     await open({ view: snapshotView(true), step: "2" });
     const card = document.querySelector('[data-step="site"]')!;
-    expect(card.className).toContain("p-2");
+    expect(card.className).toContain("size-11");
+    expect(screen.getByTestId("configure-submit-card").contains(screen.getByTestId("step-rail"))).toBe(true);
     const nav = screen.getByTestId("stage-nav");
     for (const b of nav.querySelectorAll("button")) expect(b.className, "phase button").toContain("min-h-11"); // 44px targets on the phase line
   }, 30000);
@@ -1181,21 +1183,21 @@ describe("D-11: returned banner for the three cases", () => {
 
 // ── Owner directive: first field above the fold on a phone (<640px compaction; class contracts, measured in a real browser) ──
 describe("phone compaction keeps the navigation contract", () => {
-  it("the rail header is 'Step n of N · name' with the list collapsed; Show all steps and Next incomplete sit inside the collapsed region on a phone; Save stays visible; the saving rule has a phone twin", async () => {
+  it("the nested stepper shows 'Step n of N' in the Configure & Submit card with the current step marked; Show all steps and Next incomplete stay visible beside Save; the saving rule has a phone twin", async () => {
     await open({ view: snapshotView(true), step: "2" });
-    expect(screen.getByTestId("step-rail-toggle").textContent).toBe("Step 2 of 5 · Site & measurements▼");
+    const card = screen.getByTestId("configure-submit-card");
+    expect(within(card).getByRole("heading", { name: "Configure & Submit" })).toBeTruthy();
+    expect(screen.getByTestId("step-rail-position").textContent).toBe("Step 2 of 5");
+    expect(screen.queryByTestId("step-rail-toggle")).toBeNull(); // no collapsed list: every step is a 44px circle button
     const more = screen.getByTestId("step-rail-more");
-    expect(more.className).toContain("max-[700px]:hidden");
+    expect(more.className).not.toContain("max-[700px]:hidden");
     expect(within(more).getByLabelText("Show all steps")).toBeTruthy();
     expect(more.textContent).toContain("Next incomplete step");
     expect(screen.getByTestId("step-rail").querySelector("ol")!.getAttribute("id")).toBe("s1-list"); // still an ordered list
     expect(document.querySelector('[data-step="site"]')!.getAttribute("aria-current")).toBe("step");
-    expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy(); // not inside the collapsed region
-    expect(more.contains(screen.getByRole("button", { name: "Save draft" }))).toBe(false);
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
     expect(screen.getByTestId("saving-rules").className).toContain("max-sm:hidden");
     expect(screen.getByTestId("saving-rules-mobile").className).toContain("sm:hidden");
-    fireEvent.click(screen.getByTestId("step-rail-toggle"));
-    expect(screen.getByTestId("step-rail-more").className).not.toContain("max-[700px]:hidden");
   }, 30000);
 
   it("phone-only utility classes: no desktop class changed (the h1 stays in the DOM for screen readers; the stage words and the extra intros hide only below 640px)", async () => {
