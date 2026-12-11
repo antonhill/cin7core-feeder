@@ -14,7 +14,7 @@ const LABEL: Record<NonNullable<HeaderFigure["tone"]>, string> = { plain: "text-
 export interface QuoteHeaderIds { root: string; ref: string; name: string; customer: string; status: string; details: string }
 export function QuoteHeader({ reference, name, customer, status, tone = "neutral", ids, children }: { reference: string; name: string; customer: string; status: string; tone?: HeaderTone; ids: QuoteHeaderIds; children?: ReactNode }) {
   return (
-    <header className="relative mt-2 border-b border-slate-300 pb-3" data-testid={ids.root}>
+    <header className="relative mt-2 border-b border-slate-300 pb-3 max-sm:pt-14" data-testid={ids.root}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 sm:pr-48">
         <div className="min-w-0">
           <h2 className="break-words text-2xl font-bold text-slate-900"><span data-testid={ids.ref}>{reference}</span> · <span data-testid={ids.name}>{name}</span></h2>
@@ -22,8 +22,8 @@ export function QuoteHeader({ reference, name, customer, status, tone = "neutral
         </div>
         <p className="text-sm font-semibold text-slate-900 sm:mr-2" data-testid={ids.status}><Status tone={tone === "warn" ? "warning" : "neutral"}>{status}</Status></p>
       </div>
-      <details className="max-sm:mt-2" data-testid={ids.details}>
-        <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border-[1.5px] border-slate-700 bg-white px-4 text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:absolute sm:right-0 sm:top-0">Details and history</summary>
+      <details data-testid={ids.details}>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border-[1.5px] border-slate-700 bg-white px-4 text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">Details and history</summary>
         <div className="mt-3 flex flex-col gap-3 border-t border-slate-200 pt-3 text-sm">{children}</div>
       </details>
     </header>

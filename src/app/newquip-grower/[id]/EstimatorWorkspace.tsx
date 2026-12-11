@@ -288,7 +288,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   ) : <div className="min-w-0" data-testid="work-area">{queueNode}</div>;
 
   return (
-    <div className="-mt-2 flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
+    <div className="flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
       {/* 1 · ONE slim header: quotation, customer, stage, Details and history */}
       <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} workflow={p.workflow} />
 
