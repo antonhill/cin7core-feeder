@@ -63,6 +63,12 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   }, [reload, init, onSeedUsed]);
   // A blocker may be resolved by someone else (a Manager approving, an Estimator correcting a cost): re-read when this screen is looked at again, so the status is not stale.
   useEffect(() => { const again = () => { if (document.visibilityState === "visible" && !inFlight.current) void reload(); }; document.addEventListener("visibilitychange", again); window.addEventListener("focus", again); return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener("focus", again); }; }, [reload]);
+  // The page's status tiles must agree with the blockers listed here, also when this panel was seeded (no reload ran).
+  useEffect(() => {
+    if (!docs || !d || !docs.available || !d.available) return;
+    const g = gateOf(d); const open = (docs.handover?.blockers ?? []).some((x) => !x.id.startsWith("customer:"));
+    onGate({ ...g, blocked: open && !g.emailSent && !g.accepted });
+  }, [docs, d, onGate]);
   const lastRefresh = useRef(refreshKey);
   useEffect(() => { if (refreshKey !== lastRefresh.current) { lastRefresh.current = refreshKey; void reload(); } }, [refreshKey, reload]);
 
