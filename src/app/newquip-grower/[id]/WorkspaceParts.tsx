@@ -219,8 +219,8 @@ export function RepItems({ items }: { items: Array<{ id: string; label: string; 
  * ONE compact header for the whole screen: which quotation, who for, where it is, the amount (labelled partial/calculated/confirmed, never a contract value while open), the Rep's amount, and how many items need
  * the Estimator. Everything else that used to stack above it (calculation status, submission and confirmation history, the readiness sentence, phase descriptions) is behind the one Details disclosure.
  */
-export function WorkspaceHeader({ name, reference, customer, rooms, basis, stageLabel, summary, outstanding, phases, details }: {
-  name: string; reference: string; customer: string; rooms: number; basis: string; stageLabel: string; summary: Summary; outstanding: number; phases?: ReactNode; details?: ReactNode;
+export function WorkspaceHeader({ name, reference, customer, rooms, basis, stageLabel, summary, outstanding, phases, details, workflow }: {
+  name: string; reference: string; customer: string; rooms: number; basis: string; stageLabel: string; summary: Summary; outstanding: number; phases?: ReactNode; details?: ReactNode; workflow?: ReactNode;
 }) {
   const s = summary;
   return (
@@ -234,10 +234,15 @@ export function WorkspaceHeader({ name, reference, customer, rooms, basis, stage
         <div className="min-w-0 flex-[0_1_14rem]"><p className="text-sm text-slate-700">Rep-confirmed (indicative)</p><p className="text-lg font-bold tabular-nums" data-testid="header-confirmed">{s.confirmedCents === null ? "none yet" : money(s.confirmedCents / 100)}</p>{s.confirmedCents !== null && <p className="text-xs text-slate-700" data-testid="header-confirmed-note">Not an approved price.</p>}</div>
         <div className="min-w-0 flex-[0_1_8rem]"><p className="text-sm text-slate-700">Needs you</p><p className="text-lg font-bold" data-testid="header-outstanding">{outstanding === 0 ? "Nothing open" : `${outstanding} item${outstanding === 1 ? "" : "s"}`}</p></div>
       </div>
+      {workflow}
       {(phases || details) && (
-        <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
-          {phases}
-          {details && <details className="group w-full" data-testid="header-details"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary underline">Details and history</summary><div className="mt-2 flex flex-col gap-3 text-sm">{details}</div></details>}
+        <div className="mt-3 border-t border-slate-200 pt-3">
+          <details className="group w-full" data-testid="header-details"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Details and history</summary>
+            <div className="mt-2 flex flex-col gap-3 text-sm">
+              {phases && <section aria-label="Quotation lifecycle" data-testid="lifecycle"><h3 className="mb-2 text-sm font-bold text-slate-900">Quotation lifecycle</h3>{phases}</section>}
+              {details}
+            </div>
+          </details>
         </div>
       )}
     </header>

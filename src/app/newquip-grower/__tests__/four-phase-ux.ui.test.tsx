@@ -76,7 +76,8 @@ const LEAK = /Landed|Freight|markup|Supplier cost|Fixture supplier|Estimated cos
 
 describe("every phase carries the same header and phase line", () => {
   for (const [label, search, roles, patch, wait] of [
-    ["Phase 1 (Rep)", "stage=1", ["REP"], SUBMITTED, "step-rail"],
+    ["Phase 1 (Rep)", "stage=1", ["REP"], () => undefined, "step-rail"],
+    ["Phase 1 (Rep, after submission)", "stage=1", ["REP"], SUBMITTED, "phase1-readonly"],
     ["Phase 1 (Estimator, read-only)", "stage=1", ["ESTIMATOR"], SUBMITTED, "phase1-readonly"],
     ["Phase 3 (Manager)", "stage=3", ["MANAGER"], SUBMITTED, "manager-decision"],
     ["Phase 4", "stage=4", ["MANAGER"], FINAL, "phase4-heading"],
@@ -92,6 +93,19 @@ describe("every phase carries the same header and phase line", () => {
       expect(screen.getByTestId("phase-header-status").textContent).toBeTruthy();
     }, 60000);
   }
+});
+
+describe("the Rep after submission", () => {
+  it("reads With the Estimator, the submitted revision and total in a read-only summary and no cost data", async () => {
+    await openQuote({ roles: ["REP"], commercials: false, search: "stage=1", patch: SUBMITTED, waitFor: "phase1-readonly" });
+    expect(screen.getByTestId("role-where").textContent).toMatch(/With the Estimator/);
+    expect(screen.getByTestId("role-youcan").textContent).toMatch(/^Nothing for you to do/);
+    expect(screen.getByTestId("phase1-readonly").textContent).toMatch(/With the Estimator/);
+    expect(screen.getByTestId("phase1-readonly").textContent).toMatch(/Submitted revision \d+ at R/);
+    expect(screen.queryByTestId("step-rail")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Submit to Estimator/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(LEAK);
+  }, 60000);
 });
 
 describe("Phase 1 for the Estimator and Manager is a read-only summary", () => {
@@ -137,7 +151,7 @@ describe("Phase 3 is one decision screen", () => {
   it("a Manager sees totals, supplier-cost verification, margin, the sign-off state and what is outstanding, then the existing approve and return controls", async () => {
     await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=3", patch: SUBMITTED, waitFor: "manager-decision" });
     for (const id of ["decision-status", "decision-totals", "decision-verification", "decision-margin", "decision-signoff", "decision-open"]) expect(screen.getByTestId(id), id).toBeTruthy();
-    expect(screen.getByTestId("decision-totals").textContent).toMatch(/Total ex VAT.*R\u00a0[\d\u00a0]+,\d\d.*VAT.*R\u00a0[\d\u00a0]+,\d\d.*Total inc VAT.*R\u00a0[\d\u00a0]+,\d\d/);
+    expect(screen.getByTestId("decision-totals").textContent).toMatch(/Quote total \(ex VAT\).*R\u00a0[\d\u00a0]+,\d\d.*VAT.*R\u00a0[\d\u00a0]+,\d\d.*Total inc VAT.*R\u00a0[\d\u00a0]+,\d\d/);
     expect(screen.getByTestId("decision-signoff").textContent).toMatch(/Not signed off yet/);
     expect(screen.getByTestId("decision-margin").textContent).toMatch(/Not verified/); // supplier costing is off here: the price-list margin is never presented as a verified result
     expect(screen.getByTestId("decision-margin").textContent).not.toMatch(/\d+(\.\d+)?%/);
@@ -155,21 +169,19 @@ describe("Phase 3 is one decision screen", () => {
 });
 
 describe("Phase 4 shows its status at a glance and keeps its three steps reachable", () => {
-  it("an approved quotation: approved, document, acceptance, handover and Cin7 tiles (shown from the acceptance step; Customer & Handover itself shows the final quotation sections); Cin7 is reported as not sent", async () => {
-    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=5", patch: FINAL, waitFor: "handover-overview" });
-    for (const id of ["approved", "document", "acceptance", "handover"]) expect(screen.getByTestId(`overview-${id}`), id).toBeTruthy();
-    expect(screen.getAllByTestId(/^overview-/)).toHaveLength(4); // four tiles: one row on a desktop, never an orphan
-    expect(screen.getByTestId("overview-approved").textContent).toContain("Approved");
-    expect(screen.getByTestId("overview-handover").textContent).toMatch(/Nothing is sent to Cin7 from here/);
+  it("an approved quotation: the three steps are status rows, each opening only once it has something to show", async () => {
+    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=5", patch: FINAL, waitFor: "phase4-substeps" });
     const steps = screen.getByTestId("phase4-substeps");
-    expect(within(steps).getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer quotation", "Customer acceptance", "Project handover"]);
-    fireEvent.click(within(steps).getByRole("button", { name: "Project handover" }));
-    await waitFor(() => expect(screen.getByTestId("stage6-next")).toBeTruthy());
+    for (const id of ["quotation", "acceptance", "handover"]) expect(within(steps).getByTestId(`p4-${id}`), id).toBeTruthy();
+    expect(screen.queryByTestId("handover-overview")).toBeNull();
+    // Customer quotation is available once approved; an unsent quotation keeps the next two as plain rows that say what unlocks them.
+    expect(within(steps).getByRole("button", { name: "Customer quotation" })).toBeTruthy();
   }, 60000);
 
   it("Customer & Handover (stage 4) before approval: the first unmet prerequisite, a disabled Generate and disabled delivery buttons, acceptance not started", async () => {
     await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=4", patch: SUBMITTED, waitFor: "handover-readiness" });
     expect(screen.queryByTestId("handover-overview")).toBeNull();
+    expect(within(screen.getByTestId("phase4-substeps")).queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByTestId("handover-readiness").textContent).toMatch(/Waiting for (the Rep to submit the quotation|Estimator review and sign-off|Manager approval)/);
     expect((screen.getByTestId("generate-final-quotation") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("send-to-customer") as HTMLButtonElement).disabled).toBe(true);
@@ -177,11 +189,13 @@ describe("Phase 4 shows its status at a glance and keeps its three steps reachab
     expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Not started: send the final quotation first");
   }, 60000);
 
-  it("an unapproved quotation does not pretend: every downstream tile waits", async () => {
-    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=5", patch: SUBMITTED, waitFor: "handover-overview" });
-    expect(screen.getByTestId("overview-approved").textContent).toContain("Not approved yet");
-    expect(screen.getByTestId("overview-document").textContent).toContain("Not available yet");
-    expect(screen.getByTestId("overview-handover").textContent).toContain("Not ready");
+  it("an unapproved quotation: all three are plain status rows (no tab-like buttons) and each says what unlocks it", async () => {
+    await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=5", patch: SUBMITTED, waitFor: "phase4-substeps" });
+    const steps = screen.getByTestId("phase4-substeps");
+    expect(within(steps).queryAllByRole("button")).toHaveLength(0);
+    for (const id of ["quotation", "acceptance", "handover"]) { expect(within(steps).getByTestId(`p4-${id}`).getAttribute("data-available")).toBe("false"); expect(within(steps).getByTestId(`p4-${id}-unlock`).textContent).toMatch(/Unlocks/); }
+    expect(within(steps).getByTestId("p4-quotation-status").textContent).toBe("Waiting for approval");
+    expect(within(steps).getByTestId("p4-acceptance-status").textContent).toBe("Not started");
   }, 60000);
 });
 

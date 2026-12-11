@@ -10,8 +10,8 @@ export type HeaderTone = "neutral" | "warn" | "ok";
 
 const LABEL: Record<NonNullable<HeaderFigure["tone"]>, string> = { plain: "text-slate-700", warn: "text-amber-900", ok: "text-slate-800" };
 
-export function PhaseHeader({ name, reference, customer, rooms, basis, status, tone = "neutral", figures, phases, details, nextAction }: {
-  name: string; reference: string; customer: string; rooms: number; basis: string; status: string; tone?: HeaderTone; figures: HeaderFigure[]; phases?: ReactNode; details?: ReactNode; nextAction?: ReactNode;
+export function PhaseHeader({ name, reference, customer, rooms, basis, status, tone = "neutral", figures, phases, details, nextAction, workflow }: {
+  name: string; reference: string; customer: string; rooms: number; basis: string; status: string; tone?: HeaderTone; figures: HeaderFigure[]; phases?: ReactNode; details?: ReactNode; nextAction?: ReactNode; workflow?: ReactNode;
 }) {
   const facts: Array<[string, string]> = [["Customer", customer], ["Rooms", String(rooms)], ["Pricing basis", basis]];
   return (
@@ -37,11 +37,16 @@ export function PhaseHeader({ name, reference, customer, rooms, basis, status, t
           ))}
         </div>
       </div>
+      {workflow}
       {nextAction && <p className="mt-3 border-t border-slate-200 pt-2 text-sm text-slate-700" data-testid="next-action">{nextAction}</p>}
       {(phases || details) && (
-        <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
-          {phases}
-          {details && <details className="open:w-full" data-testid="phase-header-details"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary underline">Details and history</summary><div className="mt-2 flex flex-col gap-3 text-sm">{details}</div></details>}
+        <div className="mt-3 border-t border-slate-200 pt-3">
+          <details className="open:w-full" data-testid="phase-header-details"><summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Details and history</summary>
+            <div className="mt-2 flex flex-col gap-3 text-sm">
+              {phases && <section aria-label="Quotation lifecycle" data-testid="lifecycle"><h3 className="mb-2 text-sm font-bold text-slate-900">Quotation lifecycle</h3>{phases}</section>}
+              {details}
+            </div>
+          </details>
         </div>
       )}
     </header>

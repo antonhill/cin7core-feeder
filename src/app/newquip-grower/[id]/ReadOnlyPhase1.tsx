@@ -11,15 +11,17 @@ import { rand } from "./phase-ux-format";
 export interface Phase1Line { key: string; label: string; sku: string | null; quantity: number | null; unitPrice: number | null; amountExVat: number | null; note?: string }
 export interface Phase1Charge { label: string; amountExVat: number }
 
-export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, rooms, extras, lines, charges, totals, nextLabel, onNext, moreDetail }: {
+export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, rooms, extras, lines, charges, totals, nextLabel, onNext, moreDetail, heading, waitingNote }: {
+  /** Replaces the default read-only heading (the Rep, who owns this phase, reads "With the Estimator"). */
+  heading?: string; waitingNote?: string;
   owner: string; statusLine: string; customer: string; contact: string | null; site: string; rooms: number; extras: string[]; lines: Phase1Line[]; charges: Phase1Charge[];
   totals: { exVat: number | null; vat: number | null; incVat: number | null }; nextLabel: string | null; onNext?: () => void; moreDetail?: ReactNode;
 }) {
   return (
     <div className="mt-4 space-y-4" data-testid="phase1-readonly">
-      <Section title="Phase 1 · Configure &amp; Submit · read-only">
+      <Section title={heading ?? "Phase 1 · Configure & Submit · read-only"}>
         <p className="text-base font-semibold text-slate-900" data-testid="phase1-status">{statusLine}</p>
-        <p className="mt-1 text-sm text-slate-700">This phase belongs to {owner}. You can see what was configured, not change it.</p>
+        <p className="mt-1 text-sm text-slate-700">{waitingNote ?? `This phase belongs to ${owner}. You can see what was configured, not change it.`}</p>
         {nextLabel && onNext && <div className="mt-3"><Button type="button" className="min-h-11" onClick={onNext} data-testid="phase1-next">{nextLabel}</Button></div>}
       </Section>
 

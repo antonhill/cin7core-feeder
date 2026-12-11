@@ -51,6 +51,8 @@ export interface EstimatorWorkspaceProps {
   details?: ReactNode;
   /** One compact phase stepper line (the phase navigation), shown under the header. */
   phases?: ReactNode;
+  /** Where it is, who acts next and what the signed-in person can do now. */
+  workflow?: ReactNode;
   /** Changes whenever the saved quotation changed elsewhere (re-reads the pricing). */
   refreshKey: string;
   /** Saves the page's CURRENT draft with one change applied, through the existing draft save (server rules, sign-off withdrawal and concurrency unchanged). */
@@ -260,7 +262,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   return (
     <div className="mt-4 flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
       {/* 1 · ONE compact header */}
-      <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} />
+      <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} workflow={p.workflow} />
 
       {/* The next action sits inside the Approval readiness card on the task list; while a task editor is open there is no card, so it stays here (never both: one next action on screen). */}
       {open && editor && nextBar}

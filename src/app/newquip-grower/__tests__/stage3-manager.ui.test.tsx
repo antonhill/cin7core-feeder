@@ -126,7 +126,7 @@ describe("UX-006i2 Stage 3: the Manager's signed-off workspace", () => {
     expect(screen.getByTestId("result-exceptions").textContent).toMatch(/Manual quotation price/);
     expect(screen.getByTestId("stage3-status-line").textContent).toBe("Signed off by the Estimator. Your decision: approve, or return it. Next responsible role: Manager.");
     expect(screen.getByTestId("next-owner").textContent).toBe("Manager");
-    expect(ws().textContent.indexOf("Estimator result")).toBeLessThan(ws().textContent.indexOf("Before you decide"));
+    expect(ws().textContent.indexOf("Quotation summary")).toBeLessThan(ws().textContent.indexOf("Manager approval")); // the facts sit beside the controls; the Estimator result is the supporting detail after them
   }, 60000);
 
   it("is READ-ONLY apart from the decision: no editable Rep or Estimator field, no step rail, no Show all steps; the only inputs are the Manager's own return reason", async () => {
