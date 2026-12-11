@@ -54,7 +54,7 @@ export function roleWorkflow(i: RoleWorkflowInput): RoleWorkflow {
   if (i.projectLinked) return make("Project created", "ok", null, "Nothing is waiting.", "Billing and fulfilment continue in the Project.", "Billing and fulfilment continue in the Project.");
   const t = i.phase4Text;
   if (/ready to create project/i.test(t)) return make("Accepted: ready for the Project", "ok", "Manager", "The Manager acts next.", DO.manager_project, "Nothing for you to do: the Manager creates the Project.");
-  if (/verify customer acceptance|needs evidence|customer response/i.test(t)) return make(t, "warn", "Rep", "The Rep acts next.", "Record or verify the customer's response.", "Nothing for you to do: the Rep records the customer's response.");
   if (/awaiting customer response/i.test(t)) return make("Awaiting customer response", "neutral", "Rep", "The customer acts next.", DO.rep_response, "Nothing for you to do: the quotation is with the customer.");
+  if (/verify customer acceptance|needs evidence|customer response/i.test(t)) return make(t, "warn", "Rep", "The Rep acts next.", "Record or verify the customer's response.", "Nothing for you to do: the Rep records the customer's response.");
   return make(t || "Approved", "ok", "Rep", "The Rep acts next.", /ready to send/i.test(t) ? "Check the final quotation and send it to the customer." : DO.rep_send, "Nothing for you to do: the Rep sends the final quotation.");
 }

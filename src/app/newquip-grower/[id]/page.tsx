@@ -987,12 +987,12 @@ export default function QuoteEditorPage() {
         return <div className="mt-3"><Phase4Steps items={items} /></div>;
       })()}
 
-      {!wsStage2 && !startUx && pricingNotice}
+      {!wsStage2 && !startUx && !(phaseUx && stage === 3) && pricingNotice}
 
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
       {canCommercials && q.state === "ESTIMATOR_REVIEW" && <EstimatorReturnNotice info={view.returnInfo} fmt={fmtCents} onOpenReview={stage === 2 ? undefined : () => goStage(2)} />}
-      {stage > 1 && !startUx && !wsStage2 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+      {stage > 1 && !startUx && !wsStage2 && !(phaseUx && stage === 3) && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
       {gated1 && <p role="status" aria-live="polite" className="mt-4 text-sm text-slate-700" data-testid="stage1-shell">Preparing your quotation steps…</p>}
       {readOnlyP1 && (
         <ReadOnlyPhase1 owner="the Rep" heading={repSubmitted ? (final ? "Approved" : s2Base.signoff === "current" ? "With the Manager" : "With the Estimator") : undefined} waitingNote={repSubmitted ? "Submitted revision " + q.revision + (totalCents != null ? ` at ${fmtCents(totalCents)} ex VAT` : "") + ". We'll show your next action here if the quote comes back to you." : undefined} statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
@@ -1618,12 +1618,14 @@ export default function QuoteEditorPage() {
           <Panel>
             <PanelTitle>Manager approval</PanelTitle>
             <p className="mt-1 text-xs text-slate-600">Only a Manager can decide.</p>
-            {q.state === "ESTIMATOR_REVIEW" && !poc && <ApprovalChecklist items={approvalChecklist} onGoStage={goStage} />}
+            {q.state === "ESTIMATOR_REVIEW" && !poc && !phaseUx && <ApprovalChecklist items={approvalChecklist} onGoStage={goStage} />}
 
+            <div className={phaseUx ? "sr-only" : undefined}>
             {approveNotReady && !poc && <div id={`${uid}-approve-notready`}><Alert tone="danger"><span data-testid="approve-not-ready">{rd.state !== "READY" ? <>Cannot approve: {rd.reasons[0] ?? "Open items remain."}{rd.reasons.length > 1 ? ` (+${rd.reasons.length - 1} more)` : ""}</> : null}{approveCostingOpen ? <>{rd.state !== "READY" ? " " : ""}Cannot approve: costing incomplete. {costingReason ?? "Supplier costs are unresolved."}</> : null}{commercial && !commercial.complete ? ` ${commercial.headline}.` : ""} Return it to the Estimator.</span></Alert></div>}
             {approveSignoffMissing && <div id={`${uid}-approve-signoff`}><Alert tone="info">Cannot approve: awaiting Estimator sign-off.</Alert></div>}
             {approveSignoffStale && <div id={`${uid}-approve-stale`}><Alert tone="warning">Cannot approve: the Estimator sign-off is out of date.</Alert></div>}
             {q.state === "ESTIMATOR_REVIEW" && dirty && <div id={`${uid}-approve-dirty`}><Alert tone="warning" >Cannot approve: save or discard your unsaved edits.</Alert></div>}
+            </div>
             <div className="mt-5 space-y-3 border-t border-slate-100 pt-5">
               {q.state === "ESTIMATOR_REVIEW" && (
                 <>
@@ -1659,6 +1661,7 @@ export default function QuoteEditorPage() {
             <ActionFeedback state={firstActive("approve", "return-mgr", "return-est")} />
           </Panel>
           <SupportingDetail wrap={phaseUx} label={supportingDetailLabel(canCommercials)}>
+          {phaseUx && (roles.has("estimator") || roles.has("manager")) && <CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} />}
           {repSummary}
           {canCommercials && !poc && view.manualPriceEvidence && <ManualEvidencePanel rows={view.manualPriceEvidence} />}
           <EstimatorResult signedOffBy={q.estimator_signoff_by_email} signedOffAt={q.estimator_signoff_at} signoffCurrent={s2Base.signoff === "current"} totalCents={totalCents} confirmedCents={q.customer_confirmed_cents}
