@@ -117,6 +117,7 @@ describe("the Rep opening a quotation that is with the Estimator", () => {
     expect(t).toMatch(/the Estimator signs it off or returns it to you/);
     expect(t).toMatch(/only if it is returned/);
     expect(screen.queryByTestId("phase2-readonly")).toBeNull();
+    expect(screen.queryByTestId("stage1-shell")).toBeNull(); // no stray "Preparing your quotation steps"
     expect(document.body.textContent).not.toMatch(/internal and are not shown to you/);
   }, 60000);
 });

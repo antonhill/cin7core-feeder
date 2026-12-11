@@ -640,7 +640,7 @@ export default function QuoteEditorPage() {
   const nextStep1 = STAGE1_STEP_IDS[stepNo] ?? null; // the step after this one (null on the last)
   const nextStep1Locked = nextStep1 ? stepAccess(nextStep1) : null;
   const stepPanelCls = "col-span-full grid min-w-0 items-start gap-3 [&>*]:min-w-0";
-  const gated1 = stage === 1 && !factsSettled && !(!poc && draft.quoteType === "project" && !roles.has("rep")); // the small loading shell shows meanwhile; the panels stay mounted (hidden) so the customer facts can load
+  const gated1 = stage === 1 && !readOnlyP1 && !factsSettled && !(!poc && draft.quoteType === "project" && !roles.has("rep")); // the small loading shell shows meanwhile; the panels stay mounted (hidden) so the customer facts can load
 
   // ── Stage 2: the Estimator's wizard. Statuses come from data already loaded here (the readiness result, the budget, the draft's own validation and the quotation's own records); stage23-wizard.ts decides
   // the owner, access, locks and entry step. The Rep's submitted information is a read-only summary above the steps. ──
