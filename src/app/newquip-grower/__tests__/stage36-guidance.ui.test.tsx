@@ -168,7 +168,7 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
     expect(screen.getByTestId("final-quotation-card").textContent).toContain("Final quotation required");
     expect(btn("send-to-customer").disabled).toBe(true); expect(btn("download-final-quotation").disabled).toBe(true);
     expect(screen.getByTestId("customer-delivery").textContent).toContain("Available after the final quotation is generated.");
-    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Not started: send the final quotation first");
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
     expect(screen.queryByTestId("step-rail")).toBeNull();
   }, 30000);
   it("no document, blockers: Generate is disabled with the actual blocker and a reason beside it", async () => {
@@ -195,7 +195,13 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
     expect(reasonOf("send-to-customer")).toMatch(/Tick the box/);
     fireEvent.click(screen.getByLabelText(/I have opened and reviewed the PDF/));
     expect(btn("send-to-customer").disabled).toBe(false);
-    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Not started: send the final quotation first");
+    // The send group (recipient, confirmation, Send) is within the delivery-actions group, which comes before the document details and is linked from the status strip.
+    const grp = screen.getByTestId("delivery-actions");
+    expect(grp.contains(screen.getByTestId("send-to-customer"))).toBe(true);
+    expect(grp.compareDocumentPosition(screen.getByTestId("final-quotation-card")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const jump = screen.queryByTestId("role-jump");
+    if (jump) expect(jump.getAttribute("href")).toBe("#delivery-actions");
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
   }, 30000);
   it("document + Manager (cannot send): Download enabled; Send disabled with the plain Rep-only reason", async () => {
     await open({ stage: "4", roles: ["MANAGER"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", canSend: false }), docs: docs(1) });
@@ -212,7 +218,7 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
     expect(screen.getByTestId("send-failed-alert").textContent).toMatch(/NOT been sent/);
     expect(screen.getByTestId("delivery-status").textContent).toBe("Ready to send");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Not started: send the final quotation first");
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
     expect(document.body.textContent).not.toContain("Awaiting customer response");
   }, 30000);
   it("a SUCCESSFUL send (provider accepted): 'Sent to the customer' and 'Awaiting customer response'; Send is disabled with the already-sent reason", async () => {

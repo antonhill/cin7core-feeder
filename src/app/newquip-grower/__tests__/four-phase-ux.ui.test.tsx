@@ -108,6 +108,19 @@ describe("the Rep after submission", () => {
   }, 60000);
 });
 
+describe("the Rep opening a quotation that is with the Estimator", () => {
+  it("lands on the read-only submitted summary (not the Phase 2 stub): owner, what brings it back, no internal-costs sentence", async () => {
+    await openQuote({ roles: ["REP"], commercials: false, search: "", patch: SUBMITTED, waitFor: "phase1-readonly" });
+    const t = screen.getByTestId("phase1-readonly").textContent ?? "";
+    expect(t).toMatch(/With the Estimator/);
+    expect(t).toMatch(/Submitted revision \d+ at R/);
+    expect(t).toMatch(/the Estimator signs it off or returns it to you/);
+    expect(t).toMatch(/only if it is returned/);
+    expect(screen.queryByTestId("phase2-readonly")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/internal and are not shown to you/);
+  }, 60000);
+});
+
 describe("Phase 1 for the Estimator and Manager is a read-only summary", () => {
   it("shows the included products with selling amounts and the selling totals, with no editable form, no Rep actions and no supplier or cost data", async () => {
     await openQuote({ roles: ["ESTIMATOR"], commercials: true, search: "stage=1", patch: SUBMITTED, waitFor: "phase1-readonly" });
@@ -186,7 +199,7 @@ describe("Phase 4 shows its status at a glance and keeps its three steps reachab
     expect((screen.getByTestId("generate-final-quotation") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("send-to-customer") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("download-final-quotation") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Not started: send the final quotation first");
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
   }, 60000);
 
   it("an unapproved quotation: all three are plain status rows (no tab-like buttons) and each says what unlocks it", async () => {

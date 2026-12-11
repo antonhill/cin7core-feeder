@@ -117,58 +117,8 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
       {note && <Alert tone="success">{note}</Alert>}
       {busy && <PendingNotice label={busy} />}
 
-      {/* ───── Final quotation ───── */}
-      <Section title={latest ? "Final quotation ready" : "Final quotation required"} headingLevel={3} testId="final-quotation-card" actions={latest ? <Status tone="success">Quotation PDF available</Status> : undefined}>
-        <p className="text-sm text-slate-700">{latest ? "Quotation PDF available. Manager approval is not customer acceptance: a Project needs recorded acceptance." : "Generate the final quotation to enable sending it to the customer."}</p>
-        {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4" data-testid="generate-blockers">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
-        {docs.previewAvailable && (
-          <Alert tone="info">
-            <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
-            <a className="mt-1 inline-block text-primary underline" data-testid="test-preview-link" href={`/api/newquip-quote-preview/${quoteId}`} target="_blank" rel="noreferrer">Open TEST-ONLY preview PDF</a>
-            {docs.testEmailAvailable && (
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                <Button type="button" variant="secondary" className={BTN} data-testid="send-test-pdf-to-rep" loading={busy === "Sending the test PDF"} disabled={busy !== null}
-                  onClick={() => void run(() => sendTestPdfToRepAction(quoteId), "TEST-ONLY PDF emailed to the assigned Rep. It was not issued or sent to a customer.", "Sending the test PDF")}>
-                  Send test PDF to Rep
-                </Button>
-                <Button type="button" variant="secondary" className={BTN} data-testid="send-test-quotation-to-customer" loading={busy === "Sending the TEST quotation to the test customer"} disabled={busy !== null}
-                  onClick={() => void run(() => sendTestQuotationToCustomerAction(quoteId), "TEST quotation sent to the test customer mailbox with Accept / Decline links. It is a UAT test document, not a commercial quotation.", "Sending the TEST quotation to the test customer")}>
-                  Send TEST quotation to customer
-                </Button>
-                <span className="text-xs text-slate-600">UAT only. Emails the watermarked PDF to the quotation&apos;s Rep; nothing is issued or sent to a customer.</span>
-              </div>
-            )}
-          </Alert>
-        )}
-        {docs.documents.length > 0 && (
-          <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm">
-            {docs.documents.map((x) => (
-              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
-                <DetailList className="min-w-0 flex-1" labelWidth="7rem" rows={[{ label: "Revision", value: `${x.revision} (version ${x.version})` }, { label: "Issued", value: formatSast(x.issuedAt) }, { label: "Issued by", value: x.issuedBy }, { label: "Size", value: `${(x.byteSize / 1024).toFixed(0)} KB` }]} />
-                <a className="text-primary underline" href={`/api/newquip-quote-documents/${x.id}`} target="_blank" rel="noreferrer">Open PDF</a>
-                <AuditDetails testId={`audit-details-${x.id}`} label={`Audit details for revision ${x.revision}, version ${x.version}`} className="w-full text-xs text-slate-600"><p>Issued PDF fingerprint: sha256 {x.contentHash.slice(0, 12)}…</p></AuditDetails>
-              </li>
-            ))}
-          </ul>
-        )}
-        {!d.accepted && (!latest || docs.canIssue) && (
-          <div className="mt-3 space-y-2">
-            {docs.canIssue && d.requiresAcceptance && <p className="text-xs text-slate-600">The billing schedule you choose here is printed on the quotation and is the one the Project will use once the customer accepts.</p>}
-            {docs.canIssue && !latest && <ScheduleChooser contractCents={contractCents} onChange={setChoice} />}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Button type="button" variant={latest ? "secondary" : "primary"} className={BTN} data-testid={latest ? "recheck-final-quotation" : "generate-final-quotation"} loading={busy === OP.generatePdf} aria-describedby={ctl.generate.reason ? "generate-why" : undefined} disabled={busy !== null || !ctl.generate.enabled}
-                onClick={() => void run(() => issueQuoteDocumentAction(quoteId, choice), latest ? "Checked: the PDF is current (a new version is created only if an input changed)." : "Final quotation generated.", OP.generatePdf)}>
-                {latest ? "Re-check / issue a new version if inputs changed" : GENERATE_LABEL}
-              </Button>
-              <DisabledReason id="generate-why">{ctl.generate.reason}</DisabledReason>
-            </div>
-          </div>
-        )}
-      </Section>
-
-      {/* ───── Customer delivery ───── */}
-      {!latest ? <CustomerDeliveryDisabled /> : (
-      <Section title="Customer delivery" headingLevel={3} testId="customer-delivery" actions={<span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
+      {/* ───── Customer delivery: the send group sits first so the action is at the point of decision ───── */}
+      {latest && (<div id="delivery-actions" tabIndex={-1} className="scroll-mt-4 outline-none" data-testid="delivery-actions"><Section title="Customer delivery" headingLevel={3} testId="customer-delivery"actions={<span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
         {d.validity && (
           <div className="space-y-1 text-sm" data-testid="quote-validity">
             <p>Valid until {d.validity.until} {d.validity.expired && <Status tone="danger">Expired</Status>}</p>
@@ -226,11 +176,62 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
             ))}
           </ul>
         )}
+      </Section></div>)}
+
+      {/* ───── Final quotation ───── */}
+      <Section title={latest ? "Final quotation ready" : "Final quotation required"} headingLevel={3} testId="final-quotation-card" actions={latest ? <Status tone="success">Quotation PDF available</Status> : undefined}>
+        <p className="text-sm text-slate-700">{latest ? "Quotation PDF available. Manager approval is not customer acceptance: a Project needs recorded acceptance." : "Generate the final quotation to enable sending it to the customer."}</p>
+        {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4" data-testid="generate-blockers">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
+        {docs.previewAvailable && (
+          <Alert tone="info">
+            <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
+            <a className="mt-1 inline-block text-primary underline" data-testid="test-preview-link" href={`/api/newquip-quote-preview/${quoteId}`} target="_blank" rel="noreferrer">Open TEST-ONLY preview PDF</a>
+            {docs.testEmailAvailable && (
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <Button type="button" variant="secondary" className={BTN} data-testid="send-test-pdf-to-rep" loading={busy === "Sending the test PDF"} disabled={busy !== null}
+                  onClick={() => void run(() => sendTestPdfToRepAction(quoteId), "TEST-ONLY PDF emailed to the assigned Rep. It was not issued or sent to a customer.", "Sending the test PDF")}>
+                  Send test PDF to Rep
+                </Button>
+                <Button type="button" variant="secondary" className={BTN} data-testid="send-test-quotation-to-customer" loading={busy === "Sending the TEST quotation to the test customer"} disabled={busy !== null}
+                  onClick={() => void run(() => sendTestQuotationToCustomerAction(quoteId), "TEST quotation sent to the test customer mailbox with Accept / Decline links. It is a UAT test document, not a commercial quotation.", "Sending the TEST quotation to the test customer")}>
+                  Send TEST quotation to customer
+                </Button>
+                <span className="text-xs text-slate-600">UAT only. Emails the watermarked PDF to the quotation&apos;s Rep; nothing is issued or sent to a customer.</span>
+              </div>
+            )}
+          </Alert>
+        )}
+        {docs.documents.length > 0 && (
+          <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm">
+            {docs.documents.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
+                <DetailList className="min-w-0 flex-1" labelWidth="7rem" rows={[{ label: "Revision", value: `${x.revision} (version ${x.version})` }, { label: "Issued", value: formatSast(x.issuedAt) }, { label: "Issued by", value: x.issuedBy }, { label: "Size", value: `${(x.byteSize / 1024).toFixed(0)} KB` }]} />
+                <a className="text-primary underline" href={`/api/newquip-quote-documents/${x.id}`} target="_blank" rel="noreferrer">Open PDF</a>
+                <AuditDetails testId={`audit-details-${x.id}`} label={`Audit details for revision ${x.revision}, version ${x.version}`} className="w-full text-xs text-slate-600"><p>Issued PDF fingerprint: sha256 {x.contentHash.slice(0, 12)}…</p></AuditDetails>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!d.accepted && (!latest || docs.canIssue) && (
+          <div className="mt-3 space-y-2">
+            {docs.canIssue && d.requiresAcceptance && <p className="text-xs text-slate-600">The billing schedule you choose here is printed on the quotation and is the one the Project will use once the customer accepts.</p>}
+            {docs.canIssue && !latest && <ScheduleChooser contractCents={contractCents} onChange={setChoice} />}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Button type="button" variant={latest ? "secondary" : "primary"} className={BTN} data-testid={latest ? "recheck-final-quotation" : "generate-final-quotation"} loading={busy === OP.generatePdf} aria-describedby={ctl.generate.reason ? "generate-why" : undefined} disabled={busy !== null || !ctl.generate.enabled}
+                onClick={() => void run(() => issueQuoteDocumentAction(quoteId, choice), latest ? "Checked: the PDF is current (a new version is created only if an input changed)." : "Final quotation generated.", OP.generatePdf)}>
+                {latest ? "Re-check / issue a new version if inputs changed" : GENERATE_LABEL}
+              </Button>
+              <DisabledReason id="generate-why">{ctl.generate.reason}</DisabledReason>
+            </div>
+          </div>
+        )}
       </Section>
-      )}
+
+      {/* ───── Customer delivery (a quotation without a document shows the disabled version here) ───── */}
+      {!latest && <CustomerDeliveryDisabled />}
 
       {/* ───── Customer acceptance ───── */}
-      <CustomerAcceptanceSection text={acceptanceText} onOpen={onOpenAcceptance} />
+      {onOpenAcceptance && <CustomerAcceptanceSection text={acceptanceText} onOpen={onOpenAcceptance} />}
     </div>
   );
 }

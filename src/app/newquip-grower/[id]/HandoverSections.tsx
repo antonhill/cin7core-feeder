@@ -50,7 +50,7 @@ export function HandoverNotReady({ readiness, onGoPhase, onOpenAcceptance }: { r
         </div>
       </Section>
       <CustomerDeliveryDisabled />
-      <CustomerAcceptanceSection text="Not started: send the final quotation first" onOpen={onOpenAcceptance} />
+      {onOpenAcceptance && <CustomerAcceptanceSection text="Available" onOpen={onOpenAcceptance} />}
     </div>
   );
 }
