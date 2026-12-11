@@ -52,7 +52,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   const reload = useCallback(async () => {
     const [a, b] = await Promise.all([getQuoteDocumentsAction(quoteId), getQuoteDeliveryAction(quoteId)]);
     if (a.ok && a.data) setDocs(a.data); else setErr(a.error ?? "Could not load documents.");
-    if (b.ok && b.data) { setD(b.data); onGate(gateOf(b.data)); if (!to && b.data.defaultTo) setTo(b.data.defaultTo); }
+    if (b.ok && b.data) { setD(b.data); const g = gateOf(b.data); const open = a.ok && a.data?.handover ? a.data.handover.blockers.filter((x) => !x.id.startsWith("customer:")).length > 0 : undefined; onGate(open === undefined ? g : { ...g, blocked: open && !g.emailSent && !g.accepted }); if (!to && b.data.defaultTo) setTo(b.data.defaultTo); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteId, onGate]);
   useEffect(() => {
@@ -97,7 +97,9 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
     hasDocument: !!latest, canIssue: docs.canIssue && !d.accepted, blockers: docs.blockers, scheduleValid: resolveScheduleChoice(choice).ok, canSend: d.canSend, viewerIsRep, expired: d.validity?.expired, accepted: d.accepted,
     emailSent, busy: busy !== null, reviewed, hasRecipient: split(to).length > 0, altReasonOk: altNeeded.length === 0 || altReason.trim().length >= 5, resending: !!resendOf, resendReasonOk: resendReason.trim().length >= 3,
   });
-  const dStatus = deliveryStatus({ hasDocument: !!latest, emailSent, readyToSend: ctl.readyToSend, expired: d.validity?.expired, accepted: d.accepted });
+  const dStatus0 = deliveryStatus({ hasDocument: !!latest, emailSent, readyToSend: ctl.readyToSend, expired: d.validity?.expired, accepted: d.accepted });
+  const anyOpenBlocker = !emailSent && !d.accepted && (docs.handover?.blockers ?? []).some((b) => !b.id.startsWith("customer:"));
+  const dStatus = anyOpenBlocker && dStatus0.text === "Ready to send" ? { text: "Blocked", tone: "warning" as const } : dStatus0; // never "Ready to send" beside a disabled Send
   const acceptanceText = acceptanceStatusText({ hasDocument: !!latest, emailSent, status: d.status, statusLabel: d.statusLabel });
   // The latest send attempt of the latest document: a FAILED or SUPPRESSED one stays visible here until a later send succeeds. It never changes the status (the server derives "sent" only from an ACCEPTED send).
   const lastSend = latest ? [...d.sends].filter((s) => s.documentId === latest.id).sort((x, y) => (x.at < y.at ? 1 : -1))[0] : undefined;

@@ -206,7 +206,7 @@ export default function QuoteEditorPage() {
     if (gateSig.current !== null && gateSig.current !== sig) { setPicked(null); setLanding(null); }
     gateSig.current = sig;
   }, []);
-  const applyGate = useCallback((g: DeliveryGate) => { noteGateSig(`${g.status}|${g.hasDocument}|${g.linkState}`); setGate(g); }, [noteGateSig]);
+  const applyGate = useCallback((g: DeliveryGate) => { noteGateSig(`${g.status}|${g.hasDocument}|${g.linkState}`); setGate((prev) => ({ ...g, blocked: g.blocked ?? prev.blocked })); }, [noteGateSig]);
   // Stage 1 steps: navigation and guidance only (completion is derived from data, never from a visit). The customer facts are lifted from the CustomerPanel that already loads them.
   // The wizard (wizard-contract.ts) decides which Stage 1 step is open. `reqStep` is what the viewer asked for (the address bar's ?step= at load, then their own navigation); the ENTRY step is resolved ONCE,
   // after the customer facts have settled, and latched (`entry`) so nothing moves the viewer afterwards. A requested step that is not permitted (locked) is clamped.
@@ -1322,7 +1322,7 @@ export default function QuoteEditorPage() {
         const canHand = final && (!!q.project_id || !gate.requires || gate.accepted);
         const p4 = phaseWorkflow(stagesView, phaseFlow)[3].statusText;
         const items: Phase4Item[] = [
-          { id: "quotation", label: "Customer quotation", status: !final ? "Waiting for approval" : sent ? "Sent to the customer" : p4, tone: !final ? "wait" : sent ? "ok" : "open", unlock: "Unlocks when the Manager approves the quotation.", available: final, current: stage === 4, onOpen: () => goStage(4) },
+          { id: "quotation", label: "Customer quotation", status: !final ? "Waiting for approval" : sent ? "Sent to the customer" : gate.blocked ? "Blocked: see below" : p4, tone: !final ? "wait" : sent ? "ok" : "open", unlock: "Unlocks when the Manager approves the quotation.", available: final, current: stage === 4, onOpen: () => goStage(4) },
           { id: "acceptance", label: "Customer acceptance", status: !canAccept ? "Not started" : acc.status, tone: !canAccept ? "wait" : acc.tone, unlock: final ? "Unlocks once the final quotation has been sent to the customer." : "Unlocks after the quotation is approved and sent.", available: canAccept, current: stage === 5, onOpen: () => goStage(5) },
           { id: "handover", label: "Project handover", status: q.project_id ? "Project created" : canHand ? "Ready to hand over" : "Not started", tone: q.project_id ? "ok" : canHand ? "open" : "wait", unlock: "Unlocks once the customer has accepted the quotation.", available: canHand, current: stage === 6, onOpen: () => goStage(6) },
         ];
