@@ -1334,7 +1334,7 @@ export default function QuoteEditorPage() {
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
       {canCommercials && q.state === "ESTIMATOR_REVIEW" && <EstimatorReturnNotice info={view.returnInfo} fmt={fmtCents} onOpenReview={stage === 2 ? undefined : () => goStage(2)} />}
-      {stage > 1 && !startUx && !wsStage2 && !(phaseUx && stage === 3) && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+      {stage > 1 && !startUx && !wsStage2 && !(phaseUx && stage >= 3) && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
       {gated1 && <p role="status" aria-live="polite" className="mt-4 text-sm text-slate-700" data-testid="stage1-shell">Preparing your quotation steps…</p>}
       {readOnlyP1 && (
         <ReadOnlyPhase1 owner="the Rep" heading={repSubmitted ? (final ? "Approved" : s2Base.signoff === "current" ? "With the Manager" : "With the Estimator") : undefined} waitingNote={repSubmitted ? "Submitted revision " + q.revision + (totalCents != null ? ` at ${fmtCents(totalCents)} ex VAT` : "") + `. Next step: ${s2Base.signoff === "current" ? "the Manager approves it or returns it to you" : "the Estimator signs it off or returns it to you"}. It comes back to you only if it is returned, with the reason and what to correct; your action will then appear here.` : undefined} statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
@@ -1750,7 +1750,7 @@ export default function QuoteEditorPage() {
         <div className="mt-6 space-y-6">
           <h2 className="text-xl font-bold text-slate-900" data-testid="phase4-heading">Customer &amp; Handover</h2>
           {(!final || !q.accepted_baseline) && <HandoverNotReady readiness={firstUnmetPrerequisite({ state: q.state, signedOff: s2Base.signoff === "current", final })} onGoPhase={(ph) => goStage(ph as StageId)} onOpenAcceptance={p4CanAccept ? () => goStage(5) : undefined} />}
-          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} refreshKey={readinessTick} onOpenAcceptance={p4CanAccept ? () => goStage(5) : undefined} />}
+          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} viewer={{ estimator: roles.has("estimator"), manager: roles.has("manager") }} onGoPhase={(ph) => goStage(ph as StageId)} onResolved={() => setReadinessTick((n) => n + 1)} refreshKey={readinessTick} onOpenAcceptance={p4CanAccept ? () => goStage(5) : undefined} />}
         <Panel>
           {!summary ? (
             <Alert tone="warning">The customer summary appears once the quote is complete (READY). Resolve the items on the Estimator review tab.</Alert>
@@ -1853,7 +1853,16 @@ export default function QuoteEditorPage() {
           <p className="text-xs"><BuildStamp /></p>
         </div>
       )}
-      {!estCost && auditBudgetRow}
+      {!estCost && !(phaseUx && stage >= 4) && auditBudgetRow}
+      {phaseUx && stage >= 4 && !hold(stage) && (
+        <details className="mt-6 rounded-xl border border-slate-200 bg-white" data-testid="supporting-details">
+          <summary className="min-h-11 cursor-pointer px-4 py-3 text-base font-bold text-slate-900">Supporting details</summary>
+          <div className="flex flex-col gap-4 px-4 pb-4">
+            {(roles.has("estimator") || roles.has("manager")) && <CommercialReadinessPanel full quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}:${readinessTick}`} />}
+            {auditBudgetRow}
+          </div>
+        </details>
+      )}
       {view.viewer.previewTools && editable && stage <= 2 && search.get("tools") === "1" && (
           <details className="mt-8 max-w-4xl rounded-lg border border-dashed border-slate-400 px-3 py-1 text-sm" data-testid="preview-tools">
             <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-slate-800">Testing utility (Preview only)</summary>

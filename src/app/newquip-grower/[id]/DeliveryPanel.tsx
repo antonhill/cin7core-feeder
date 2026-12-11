@@ -22,6 +22,8 @@ import { ScheduleChooser } from "./ScheduleChooser";
 import { BTN, CustomerAcceptanceSection, CustomerDeliveryDisabled } from "./HandoverSections";
 import { acceptanceStatusText, deliveryControls, deliveryStatus, GENERATE_LABEL, sendRoleGuidance } from "@/newquip/quote/handover-controls";
 import { AuditDetails } from "./AuditDetails";
+import { HandoverStatusCard } from "./HandoverStatusCard";
+import { approveCommercialReadinessAction } from "../governance-actions";
 
 // The customer-facing half of an APPROVED quotation: issue the PDF, review it, send it (Rep), then record the customer's response. Manager approval authorises issue;
 // it is NOT customer acceptance. "Accepted by the email provider" means the provider took the message - it is not proof that the customer received it. Nothing here
@@ -33,7 +35,7 @@ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? 
 export type { DeliveryGate } from "./delivery-gate";
 
 /** Stage 4 (Customer Quotation): the Final quotation, Customer delivery and Customer acceptance sections. Both halves stay mounted. The same data and server actions as before serve them. */
-export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance, refreshKey }: { /** Bumped by the page when something this panel depends on changed elsewhere (e.g. Company details approved): the blockers and Generate state are re-read at once. */ refreshKey?: number; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
+export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance, refreshKey , viewer, onGoPhase, onResolved }: { /** The signed-in roles that decide who can act on each blocker. */ viewer?: { estimator: boolean; manager: boolean }; /** Go to the phase that resolves a blocker. */ onGoPhase?: (phase: 1 | 2 | 3) => void; /** A blocker was resolved here (for example a Manager approval): the page refreshes everything that reads readiness. */ onResolved?: () => void; /** Bumped by the page when something this panel depends on changed elsewhere (e.g. Company details approved): the blockers and Generate state are re-read at once. */ refreshKey?: number; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
   const [init] = useState(() => (seed && seedFresh(seed) && seed.documents?.ok && seed.documents.data && seed.delivery?.ok && seed.delivery.data ? { docs: seed.documents.data, d: seed.delivery.data } : null));
   const seededOnce = useRef(false);
   const [docs, setDocs] = useState<QuoteDocumentsView | null>(init?.docs ?? null);
@@ -59,6 +61,8 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
     void (async () => { if (live) await reload(); })();
     return () => { live = false; };
   }, [reload, init, onSeedUsed]);
+  // A blocker may be resolved by someone else (a Manager approving, an Estimator correcting a cost): re-read when this screen is looked at again, so the status is not stale.
+  useEffect(() => { const again = () => { if (document.visibilityState === "visible" && !inFlight.current) void reload(); }; document.addEventListener("visibilitychange", again); window.addEventListener("focus", again); return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener("focus", again); }; }, [reload]);
   const lastRefresh = useRef(refreshKey);
   useEffect(() => { if (refreshKey !== lastRefresh.current) { lastRefresh.current = refreshKey; void reload(); } }, [refreshKey, reload]);
 
@@ -99,6 +103,10 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   const lastSend = latest ? [...d.sends].filter((s) => s.documentId === latest.id).sort((x, y) => (x.at < y.at ? 1 : -1))[0] : undefined;
   const lastSendFailed = !emailSent && !!lastSend && (lastSend.status === "FAILED" || lastSend.status === "SUPPRESSED");
   const sendLabel = resendOf ? "Send again" : "Send to customer";
+  const viewerRoles = { rep: !!viewerIsRep, estimator: !!viewer?.estimator, manager: !!viewer?.manager };
+  const hb = docs.handover?.blockers ?? [];
+  const generateReason = ctl.generate.reason && !ctl.generate.enabled && hb.length > 0 ? `Blocked: ${hb[0].text}${hb.length > 1 ? ` (and ${hb.length - 1} more)` : ""}. ${hb[0].owner === "Manager" ? "A Manager" : hb[0].owner === "Estimator" ? "The Estimator" : "The Rep"} acts next.` : ctl.generate.reason;
+  const approveProvisional = () => void run(async () => { const r = await approveCommercialReadinessAction(quoteId, docs.handover?.approvable ?? []); if (r.ok) onResolved?.(); return r; }, "Approved. The status below is up to date.", "Approving the provisional values");
   const doSend = () => void run(async () => {
     if (!latest) return { ok: false, error: "There is no final quotation to send." };
     const r = await sendQuoteToCustomerAction(quoteId, { documentId: latest.id, to: split(to), cc: split(cc), message, idempotencyKey: key, alternativeReason: altNeeded.length ? altReason : undefined, resendOfId: resendOf ?? undefined, resendReason: resendOf ? resendReason : undefined });
@@ -116,6 +124,9 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
       {!err && lastSendFailed && lastSend && <Alert tone="danger"><span data-testid="send-failed-alert">{lastSend.status === "SUPPRESSED" ? "The last send was not sent: no recipient is on the allowed list for this environment." : `The last send failed${lastSend.error ? `: ${lastSend.error}` : "."}`} The quotation has NOT been sent to the customer. Use Retry in the history below.</span></Alert>}
       {note && <Alert tone="success">{note}</Alert>}
       {busy && <PendingNotice label={busy} />}
+
+      {/* ───── Lead: can the final quotation be generated or sent? Each blocker once, its owner and where it is resolved ───── */}
+      <HandoverStatusCard handover={docs.handover} plainBlockers={docs.blockers} hasDocument={!!latest} emailSent={emailSent} accepted={d.accepted} expired={d.validity?.expired} canSend={d.canSend} viewer={viewerRoles} busy={busy !== null} onGoPhase={onGoPhase} onApprove={viewerRoles.manager ? approveProvisional : undefined} onRefreshAddress={() => void refreshAddress()} />
 
       {/* ───── Customer delivery: the send group sits first so the action is at the point of decision ───── */}
       {latest && (<div id="delivery-actions" tabIndex={-1} className="scroll-mt-4 outline-none" data-testid="delivery-actions"><Section title="Customer delivery" headingLevel={3} testId="customer-delivery"actions={<span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
@@ -181,7 +192,6 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
       {/* ───── Final quotation ───── */}
       <Section title={latest ? "Final quotation ready" : "Final quotation required"} headingLevel={3} testId="final-quotation-card" actions={latest ? <Status tone="success">Quotation PDF available</Status> : undefined}>
         <p className="text-sm text-slate-700">{latest ? "Quotation PDF available. Manager approval is not customer acceptance: a Project needs recorded acceptance." : "Generate the final quotation to enable sending it to the customer."}</p>
-        {docs.blockers.length > 0 && <Alert tone="warning"><ul className="list-disc pl-4" data-testid="generate-blockers">{docs.blockers.map((b) => <li key={b}>{b}</li>)}</ul>{docs.blockers.some((b) => /no billing address/i.test(b)) && <Button type="button" variant="secondary" className="my-2 min-h-11" data-testid="refresh-billing-address" disabled={!!busy} onClick={() => void refreshAddress()}>Check Cin7 for the billing address</Button>}<Link className="underline" href="/newquip-grower/company-profile">Company details</Link></Alert>}
         {docs.previewAvailable && (
           <Alert tone="info">
             <p data-testid="test-preview-note"><strong>TEST-ONLY preview.</strong> The PDF below uses the current demonstration company details and is watermarked &quot;TEST ONLY – NOT FOR CUSTOMER ISSUE&quot;. It is not an issued quotation: it is not stored, cannot be sent, cannot be accepted by a customer and cannot start a live project. Issuing a customer PDF still needs real company details.</p>
@@ -221,7 +231,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
                 onClick={() => void run(() => issueQuoteDocumentAction(quoteId, choice), latest ? "Checked: the PDF is current (a new version is created only if an input changed)." : "Final quotation generated.", OP.generatePdf)}>
                 {latest ? "Re-check / issue a new version if inputs changed" : GENERATE_LABEL}
               </Button>
-              <DisabledReason id="generate-why">{ctl.generate.reason}</DisabledReason>
+              <DisabledReason id="generate-why">{generateReason}</DisabledReason>
             </div>
           </div>
         )}

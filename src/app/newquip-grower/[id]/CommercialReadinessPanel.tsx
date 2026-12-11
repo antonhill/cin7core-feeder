@@ -20,7 +20,7 @@ function Rows({ quiet, children }: { quiet: boolean; children: React.ReactNode }
   return <details data-testid="commercial-readiness-quiet"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium text-slate-900">Nothing needs action. Show details</summary>{children}</details>;
 }
 
-export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening, onApproved }: { quoteId: string; refreshKey: string; takeOpening?: TakeOpeningRead; /** Called after an approval was saved, so the rest of the page (e.g. Generate final quotation) re-reads at once. */ onApproved?: () => void }) {
+export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening, onApproved, full = false }: { quoteId: string; /** Show every row (completed and Not applicable too) with no "nothing needs action" fold: the checklist as it sits under Supporting details. */ full?: boolean; refreshKey: string; takeOpening?: TakeOpeningRead; /** Called after an approval was saved, so the rest of the page (e.g. Generate final quotation) re-reads at once. */ onApproved?: () => void }) {
   const [view, setView] = useState<ReadinessPanelView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +48,7 @@ export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening, onA
       {view && (
         <>
           {view.demonstration && <p className="mt-1 text-xs text-slate-600">Demonstration wording</p>}
-          <Rows quiet={view.rows.every((r) => r.status === "approved" || r.status === "not_applicable")}>
+          <Rows quiet={!full && view.rows.every((r) => r.status === "approved" || r.status === "not_applicable")}>
           <ul className="divide-y divide-slate-200 text-sm" data-testid="commercial-readiness">
             {view.rows.map((r) => (
               <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
