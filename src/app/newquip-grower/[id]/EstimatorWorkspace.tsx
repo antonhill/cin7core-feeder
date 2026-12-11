@@ -72,6 +72,8 @@ export interface EstimatorWorkspaceProps {
   signoff?: ReactNode;
   /** Page-level extras (pricing notice, commercial readiness, record, audit and budget row) shown inside the ONE Supporting details. */
   supporting?: ReactNode;
+  /** Page notices (errors, pending automatic pricing, long-running status) shown directly BELOW the shared header. */
+  belowHeader?: ReactNode;
 }
 
 type Open = { id: string; kind: TaskKind } | null;
@@ -286,7 +288,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   ) : <div className="min-w-0" data-testid="work-area">{queueNode}</div>;
 
   return (
-    <div className="mt-2 flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
+    <div className="flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
       {/* 1 · ONE slim header: quotation, customer, stage, Details and history */}
       <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} workflow={p.workflow} />
 
@@ -299,6 +301,8 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
           <Button size="sm" variant="destructive" onClick={() => { const to = pendingNav; setPendingNav(null); setDirty(false); setOpen(to === "list" ? null : to); setNote(null); }}>Discard and continue</Button></div></Alert>
       )}
 
+
+      {p.belowHeader}
 
       {/* 2 · ONE next-task heading */}
       {heading}

@@ -966,6 +966,15 @@ export default function QuoteEditorPage() {
       </div>
       ); })();
   // Cost & Verify for the Estimator: one structure (header, next task, work, Review and sign off, ONE collapsed Supporting details). The audit / budget row moves inside it.
+  // Notices that used to sit above the header now sit BELOW it, so the quotation header is in the same place in every state.
+  const topNotices = (
+    <>
+      {error && <div className="mt-4"><Alert tone="danger">{error}</Alert></div>}
+      {autoPending.length > 0 && q.state === "REP_DRAFT" && <div className="mt-4" data-testid="auto-pricing-pending"><Alert tone="info">{autoPending.join(". ")}.</Alert></div>}
+      <LongRunningStatus label={phaseUx && acts.isPending("send") ? null : acts.currentLabel} />
+      {final && <div className="mt-4"><Alert tone="info">Manager-approved final. Baseline frozen: later changes need a Project Variation.</Alert></div>}
+    </>
+  );
   const estCost = startUx || wsStage2;
   const stage2Block = stage === 2 && !repPhase2 ? (
         <>
@@ -991,7 +1000,7 @@ export default function QuoteEditorPage() {
               </>
             )}
             refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} saveDraft={wsSaveDraft} reload={reloadQuote} comparison={view.indicativeComparison ?? null}
-            signoff={wsStage2 ? signoffBlock : null} supporting={wsStage2 ? (
+            signoff={wsStage2 ? signoffBlock : null} belowHeader={topNotices} supporting={wsStage2 ? (
               <>
                 {pricingNotice}
                 {(roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
@@ -1269,12 +1278,9 @@ export default function QuoteEditorPage() {
 
       {q.state !== "MANAGER_APPROVED_FINAL" && stage <= 2 && !uxChrome && !previewFailure && <PricingFeedbackNote feedback={pricingFeedback(budget, { canViewCommercials: !!view.viewer.canViewCommercials })} />}
 
-      {error && <div className="mt-4"><Alert tone="danger">{error}</Alert></div>}
-      {autoPending.length > 0 && q.state === "REP_DRAFT" && <div className="mt-4" data-testid="auto-pricing-pending"><Alert tone="info">{autoPending.join(". ")}.</Alert></div>}
       <ActionFeedback state={acts.stateOf("page")} floating />
-      <LongRunningStatus label={phaseUx && acts.isPending("send") ? null : acts.currentLabel} />
-      {final && <div className="mt-4"><Alert tone="info">Manager-approved final. Baseline frozen: later changes need a Project Variation.</Alert></div>}
 
+      {!uxChrome && topNotices}
       {!uxChrome && <StageNav compact={stage <= 2} hideNext={stage === 2} stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />}
       {uxChrome && !wsStage2 && (
         <PhaseHeader name={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customer={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis="Project pricing"
@@ -1290,6 +1296,7 @@ export default function QuoteEditorPage() {
           phases={<div data-testid="stage-nav"><PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} /></div>}
           details={<ApprovalHistory docType="QUOTE" docId={id} label="Show the approval history" />} />
       )}
+      {uxChrome && !wsStage2 && topNotices}
       {uxChrome && !wsStage2 && stage >= 4 && (() => {
         const sent = p4Sent;
         const acc = acceptanceTile({ final, requires: gate.requires, accepted: gate.accepted, status: gate.status, evidenceNeeded: gate.evidenceNeeded });
