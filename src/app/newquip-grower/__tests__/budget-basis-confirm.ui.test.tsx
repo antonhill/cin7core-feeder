@@ -14,7 +14,7 @@ const mount = (over: Record<string, unknown> = {}) => {
 describe("BudgetBasisConfirm", () => {
   it("asks for NO supplier and NO cost: no search, no cost-kind choice, one confirmation", () => {
     mount();
-    expect(screen.queryByText(/Search all active Cin7 suppliers/i)).toBeNull();
+    expect(screen.queryByText(/^Supplier$/i)).toBeNull();
     expect(screen.queryByText(/What kind of cost is this/i)).toBeNull();
     expect(screen.getByTestId("budget-basis-config").textContent).toContain("NQ3444-B");
     expect(screen.getByTestId("budget-basis-price").textContent).toMatch(/each/);

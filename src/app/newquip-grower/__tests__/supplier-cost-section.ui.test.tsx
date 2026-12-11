@@ -38,9 +38,9 @@ describe("the supplier is chosen from Cin7, never typed", () => {
   it("there is no free-text supplier box or typed currency: just a search over Cin7 and the product's own suppliers", async () => {
     mount();
     await screen.findByTestId("cin7-supplier-records");
-    expect(screen.queryByLabelText("Supplier")).toBeNull();
+    expect(screen.getByLabelText("Supplier").getAttribute("placeholder")).toMatch(/Search for a Cin7 supplier/); // a search over Cin7, not a free-text supplier name
     expect(screen.queryByLabelText("Currency")).toBeNull();
-    expect(screen.getByLabelText(/Search all active Cin7 suppliers/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Supplier$/)).toBeTruthy();
   });
 
   it("the product's OWN Cin7 suppliers are offered first, with Cin7's price, currency and last-supplied date", async () => {
@@ -56,10 +56,10 @@ describe("the supplier is chosen from Cin7, never typed", () => {
   it("searching other active Cin7 suppliers: two letters, debounced, results show each supplier's Cin7 currency", async () => {
     mount();
     await screen.findByTestId("cin7-supplier-records");
-    typeIn(/Search all active Cin7 suppliers/, "z");
+    typeIn(/^Supplier$/, "z");
     await new Promise((r) => setTimeout(r, 450));
     expect(supplier.searchCin7SuppliersAction).not.toHaveBeenCalled(); // under two characters
-    typeIn(/Search all active Cin7 suppliers/, "zeta");
+    typeIn(/^Supplier$/, "zeta");
     const hits = await screen.findByTestId("supplier-hits");
     expect(within(hits).getAllByRole("button").map((b) => b.textContent)).toEqual(["Zeta FoodsUSD", "Zeta Nocurno currency in Cin7"]);
     expect(supplier.searchCin7SuppliersAction).toHaveBeenCalledTimes(1);
@@ -70,10 +70,10 @@ describe("the supplier is chosen from Cin7, never typed", () => {
     mount();
     await screen.findByTestId("cin7-supplier-records");
     vi.mocked(supplier.searchCin7SuppliersAction).mockResolvedValueOnce({ ok: true, data: { hits: [], total: 0, truncated: false } });
-    typeIn(/Search all active Cin7 suppliers/, "nothing");
+    typeIn(/^Supplier$/, "nothing");
     await waitFor(() => expect(screen.getByTestId("supplier-search-status").textContent).toBe("No active Cin7 supplier matches."));
     vi.mocked(supplier.searchCin7SuppliersAction).mockResolvedValueOnce({ ok: false, error: "Cin7 supplier data is not available right now. Nothing was changed." });
-    typeIn(/Search all active Cin7 suppliers/, "nothing2");
+    typeIn(/^Supplier$/, "nothing2");
     await waitFor(() => expect(screen.getByTestId("supplier-search-status").textContent).toMatch(/not available right now/));
   });
 });
@@ -91,13 +91,13 @@ describe("the currency is derived from the supplier's Cin7 record", () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
     fireEvent.click(screen.getByTestId("supplier-change"));
-    typeIn(/Search all active Cin7 suppliers/, "zeta");
+    typeIn(/^Supplier$/, "zeta");
     fireEvent.click(await screen.findByTestId("supplier-hit-S8"));
     const ex = screen.getByTestId("currency-exception");
     expect(ex.textContent).toMatch(/Exception: Cin7 holds no currency for Zeta Nocur/);
     expect((screen.getByTestId("currency-override-select") as HTMLSelectElement).value).toBe(""); // no silent ZAR
-    fireEvent.click(screen.getByTestId("kind-manual_estimate"));
-    typeIn("Unit cost (up to 7 decimals)", "50"); typeIn("Where this cost comes from", "Estimated from NQ1161"); typeIn("Freight factor", "1");
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "manual_estimate" } });
+    typeIn("Unit cost", "50"); typeIn("Cost evidence", "Estimated from NQ1161"); typeIn("Freight factor", "1");
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/say why you are setting it by hand/);
     fireEvent.change(within(screen.getByTestId("currency-exception")).getByLabelText("Why is the currency set by hand?"), { target: { value: "Cin7 record is empty; invoices are in USD" } });
@@ -118,35 +118,35 @@ describe("what Cin7 already holds is shown first, and the kinds of cost are neve
   it("'Cin7 historical cost' takes Cin7's exact price and date, locks the figure, and the cost date is Cin7's (or 'not recorded')", async () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
-    const cost = screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
+    const cost = screen.getByLabelText("Unit cost") as HTMLInputElement;
     expect(cost.value).toBe("26.8440995");
     expect(cost.readOnly).toBe(true);
     expect(screen.getByTestId("historical-date").textContent).toMatch(/2026-03-02/);
-    expect((screen.getByLabelText("Where this cost comes from") as HTMLInputElement).value).toMatch(/Cin7 latest supplier price from Alpine Imports \(last supplied 2026-03-02\)/);
+    expect((screen.getByLabelText("Cost evidence") as HTMLInputElement).value).toMatch(/Cin7 latest supplier price from Alpine Imports \(last supplied 2026-03-02\)/);
   });
 
   it("an undated Cin7 price says the date is not recorded; no date is invented", async () => {
     vi.mocked(supplier.getSkuCostContextAction).mockResolvedValue(ctx([rec("S1", "Alpha Plastics", "10", "ZAR", null)]) as never);
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S1"));
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
     expect(screen.getByTestId("historical-date").textContent).toMatch(/date not recorded in Cin7/);
   });
 
   it("'Cin7 historical cost' is not offered for a supplier Cin7 holds no price from", async () => {
     vi.mocked(supplier.getSkuCostContextAction).mockResolvedValue(ctx([]) as never);
     mount();
-    typeIn(/Search all active Cin7 suppliers/, "zeta");
+    typeIn(/^Supplier$/, "zeta");
     fireEvent.click(await screen.findByTestId("supplier-hit-S7"));
-    expect((screen.getByTestId("kind-cin7_historical") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId("kind-cin7_historical") as HTMLOptionElement).disabled).toBe(true);
   });
 
   it("'New supplier quotation' needs its date; 'Manually estimated cost' is labelled an estimate; an age-adjusted estimate is shown as unavailable (no policy), never calculated", async () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
-    fireEvent.click(screen.getByTestId("kind-supplier_quotation"));
-    typeIn("Unit cost (up to 7 decimals)", "27"); typeIn("Where this cost comes from", "Quote Q-9"); typeIn("Freight factor", "1");
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "supplier_quotation" } });
+    typeIn("Unit cost", "27"); typeIn("Cost evidence", "Quote Q-9"); typeIn("Freight factor", "1");
     typeIn("EUR spot rate", "18.4195"); typeIn("Rate source", "bank");
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/date of the supplier quotation/);
@@ -154,7 +154,7 @@ describe("what Cin7 already holds is shown first, and the kinds of cost are neve
     expect(screen.getByTestId("save-why").textContent).toMatch(/cannot be in the future/);
     typeIn("Quotation date", "2026-11-10");
     await waitFor(() => expect(saveBtn().disabled).toBe(false));
-    fireEvent.click(screen.getByTestId("kind-manual_estimate"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "manual_estimate" } });
     expect(screen.getByTestId("estimate-note").textContent).toMatch(/your estimate, not a supplier price/);
     expect(screen.getByTestId("kind-aged-unavailable").textContent).toMatch(/Not available. There is no approved policy for ageing an old cost/);
   });
@@ -164,19 +164,19 @@ describe("supplier changes, save and reload", () => {
   it("changing the supplier clears what depended on it (a Cin7 historical cost) and re-derives the currency", async () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
     fireEvent.click(screen.getByTestId("supplier-change"));
     fireEvent.click(await screen.findByTestId("cin7-record-S1"));
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe(""); // the old supplier's price is gone
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe(""); // the old supplier's price is gone
     expect(screen.getByTestId("derived-currency").textContent).toMatch(/Currency: ZAR/);
-    expect((screen.getByTestId("kind-cin7_historical") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByTestId("kind-cin7_historical") as HTMLOptionElement).selected).toBe(false);
   });
 
   it("saves the Cin7 supplier id, name, derived currency basis, kind and date through the existing save, and a reopened editor shows exactly that", async () => {
     const save = mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
-    fireEvent.click(screen.getByTestId("kind-supplier_quotation"));
-    typeIn("Unit cost (up to 7 decimals)", "27.1234567"); typeIn("Where this cost comes from", "Quote Q-9"); typeIn("Freight factor", "1"); typeIn("Quotation date", "2026-11-10");
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "supplier_quotation" } });
+    typeIn("Unit cost", "27.1234567"); typeIn("Cost evidence", "Quote Q-9"); typeIn("Freight factor", "1"); typeIn("Quotation date", "2026-11-10");
     typeIn("EUR spot rate", "18.4195"); typeIn("Rate source", "bank");
     await waitFor(() => expect(saveBtn().disabled).toBe(false));
     fireEvent.click(saveBtn());
@@ -188,9 +188,9 @@ describe("supplier changes, save and reload", () => {
     mount({ current: stored });
     expect((await screen.findByTestId("supplier-selected")).textContent).toMatch(/Alpine Imports/);
     expect(screen.getByTestId("derived-currency").textContent).toMatch(/EUR/);
-    expect((screen.getByTestId("kind-supplier_quotation") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByTestId("kind-supplier_quotation") as HTMLOptionElement).selected).toBe(true);
     expect((screen.getByLabelText("Quotation date") as HTMLInputElement).value).toBe("2026-11-10");
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("27.1234567"); // 7-decimal precision preserved
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("27.1234567"); // 7-decimal precision preserved
   });
 });
 
@@ -208,8 +208,8 @@ describe("failure and permissions", () => {
     mount({ canEdit: false });
     const list = await screen.findByTestId("cin7-supplier-records");
     for (const b of within(list).getAllByRole("button")) expect((b as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText(/Search all active Cin7 suppliers/) as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/^Supplier$/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).disabled).toBe(true);
   });
 });
 
@@ -219,12 +219,12 @@ describe("stale Cin7 prices", () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
     expect(screen.getByTestId("cin7-record-S2").textContent).toMatch(/last supplied 2024-02-10 \(\d+ (months|years) ago\)/);
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
     expect(screen.getByTestId("stale-cost-warning").textContent).toMatch(/Confirm it is still current, or enter a new supplier quotation instead. Nothing is adjusted for its age/);
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("26.8440995"); // the Cin7 figure, unchanged
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("26.8440995"); // the Cin7 figure, unchanged
     fireEvent.click(screen.getByTestId("supplier-change"));
     fireEvent.click(await screen.findByTestId("cin7-record-S1"));
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
     expect(screen.queryByTestId("stale-cost-warning")).toBeNull(); // undated: no age, no warning
     expect(screen.getByTestId("cin7-record-S1").textContent).not.toMatch(/ago/);
   });
@@ -243,9 +243,9 @@ describe("Cin7 data that disagrees or has moved", () => {
     vi.mocked(supplier.getSkuCostContextAction).mockResolvedValue(ctx([rec("S2", "Alpine Imports", "26.8440995", "ZAR", "2026-03-02", { productCurrency: "USD" })]) as never);
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
-    expect((screen.getByTestId("kind-cin7_historical") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId("kind-cin7_historical") as HTMLOptionElement).disabled).toBe(true);
     expect(screen.getByTestId("cost-kind").textContent).toMatch(/Cin7 prices this product from Alpine Imports in USD, but the supplier's own currency is ZAR/);
-    expect((screen.getByTestId("kind-supplier_quotation") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByTestId("kind-supplier_quotation") as HTMLOptionElement).disabled).toBe(false);
   });
 
   it("the supplier has no Cin7 currency but its price record states one: the exception form pre-selects that currency for a historical cost (the reason is still required)", async () => {
@@ -253,7 +253,7 @@ describe("Cin7 data that disagrees or has moved", () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S5"));
     expect(screen.getByTestId("currency-exception")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
     expect((screen.getByTestId("currency-override-select") as HTMLSelectElement).value).toBe("USD");
     expect(screen.getByTestId("save-why").textContent).toMatch(/say why you are setting it by hand/);
   });
@@ -261,7 +261,7 @@ describe("Cin7 data that disagrees or has moved", () => {
   it("a saved Cin7 historical cost whose Cin7 price has since moved offers 'Use Cin7's current price'", async () => {
     mount();
     fireEvent.click(await screen.findByTestId("cin7-record-S2"));
-    fireEvent.click(screen.getByTestId("kind-cin7_historical"));
+    fireEvent.change(screen.getByLabelText("Cost source"), { target: { value: "cin7_historical" } });
     expect(screen.queryByTestId("historical-refresh")).toBeNull();
     vi.mocked(supplier.getSkuCostContextAction).mockResolvedValue(ctx([rec("S2", "Alpine Imports", "28.5", "EUR", "2026-10-01")]) as never);
     cleanup();
@@ -270,7 +270,7 @@ describe("Cin7 data that disagrees or has moved", () => {
     const note = await screen.findByTestId("historical-refresh");
     expect(note.textContent).toMatch(/Cin7 now holds 28.5/);
     fireEvent.click(within(note).getByRole("button", { name: "Use Cin7's current price" }));
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("28.5");
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("28.5");
     expect(screen.getByTestId("historical-date").textContent).toMatch(/2026-10-01/);
   });
 
@@ -282,7 +282,7 @@ describe("Cin7 data that disagrees or has moved", () => {
     const btn = within(note).getByRole("button", { name: "Use Cin7's current price" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     fireEvent.click(btn);
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("26.8440995"); // unchanged
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("26.8440995"); // unchanged
     expect(screen.getByTestId("historical-date").textContent).toMatch(/2026-03-02/);
   });
 });

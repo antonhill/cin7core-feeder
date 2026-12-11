@@ -66,25 +66,27 @@ export function CostStartPanel({ quoteId, budget, confirmedCents, canEdit, reloa
     </section>
   );
 
-  return (
-    <div className="space-y-4" data-testid="activation-panel">
+  const queueSection = (
       <section id="cost-queue" className="overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="cost-queue" aria-labelledby="cost-queue-h">
-        <h3 id="cost-queue-h" className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-base font-bold text-slate-900">Supplier costs to enter <span className="font-normal text-slate-700">· {pv.excluded.length}</span></h3>
+        <h3 id="cost-queue-h" className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-base font-bold text-slate-900">Supplier costs to enter <span className="font-normal text-slate-700">· {pv.excluded.length}</span></h3>
         {pv.excluded.length === 0 ? <p className="px-4 py-3 text-sm text-slate-800" data-testid="activation-none">Nothing needs a supplier cost. Every line is priced from the Estimator&apos;s own basis.</p> : (
+          <>
+          <div className="hidden grid-cols-[minmax(0,1fr)_9rem_7.5rem] gap-x-4 bg-slate-100 px-4 py-1 text-xs font-semibold text-slate-800 sm:grid" aria-hidden><span>Item</span><span>SKU</span><span>Action</span></div>
           <ul className="divide-y divide-slate-200">
             {pv.excluded.map((e) => {
               const st = pv.starters.find((s) => s.itemKey === e.id);
               const selected = !!st && st.sku === starter?.sku;
               return (
-                <li key={e.id} data-testid={`queue-row-${e.id}`} aria-current={selected ? "true" : undefined} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm ${selected ? "border-l-4 border-primary bg-sky-50" : "border-l-4 border-transparent"}`}>
-                  <span className="min-w-0 basis-full font-semibold text-slate-900 sm:flex-1 sm:basis-0">{e.label}</span>
-                  <span className="flex-1 text-slate-700 tabular-nums sm:w-32 sm:flex-none" data-testid={`queue-sku-${e.id}`}>{st?.sku ?? "No single SKU"}</span>
-                  {st ? <Button type="button" variant={selected ? "secondary" : "ghost"} className="min-h-11" disabled={!canEdit} aria-label={`Enter cost for ${e.label}`} onClick={() => select(st.sku)} data-testid={`enter-cost-${e.id}`}>{selected ? "Selected" : "Enter cost"}</Button>
+                <li key={e.id} data-testid={`queue-row-${e.id}`} aria-current={selected ? "true" : undefined} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0 px-4 py-1 text-sm sm:grid-cols-[minmax(0,1fr)_9rem_7.5rem] ${selected ? "border-l-4 border-primary bg-sky-50" : "border-l-4 border-transparent"}`}>
+                  <span className="min-w-0 font-semibold text-slate-900">{e.label}</span>
+                  <span className="col-start-1 text-xs text-slate-700 tabular-nums sm:col-start-auto sm:text-sm" data-testid={`queue-sku-${e.id}`}>{st?.sku ?? "No single SKU"}</span>
+                  {st ? <Button type="button" variant={selected ? "secondary" : "ghost"} className="min-h-11 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1" disabled={!canEdit} aria-label={`Enter cost for ${e.label}`} onClick={() => select(st.sku)} data-testid={`enter-cost-${e.id}`}>{selected ? "Selected" : "Enter cost"}</Button>
                     : <span className="text-xs text-slate-700">{e.why}</span>}
                 </li>
               );
             })}
           </ul>
+          </>
         )}
         {pendingSku && (
           <div className="border-t border-slate-200 px-4 py-3" role="alert" data-testid="switch-warning">
@@ -93,20 +95,22 @@ export function CostStartPanel({ quoteId, budget, confirmedCents, canEdit, reloa
           </div>
         )}
       </section>
+  );
 
+  return (
+    <div className="space-y-3" data-testid="activation-panel">
       {!canEdit && <p className="text-sm text-slate-800" data-testid="activation-readonly">Only an Estimator can enter supplier costs.</p>}
       {canEdit && pv.starters.length === 0 && pv.excluded.length > 0 && (
         <Alert tone="warning"><span data-testid="activation-no-starter">No single-product line can take the first supplier cost here, so supplier costing cannot be started from this screen. {onUseLegacy ? "The older costing panel can still switch it on." : "Use the older costing panel below to switch supplier pricing on."}</span>{onUseLegacy && <span className="ml-2"><button type="button" className="min-h-11 font-semibold text-primary underline" onClick={onUseLegacy} data-testid="use-legacy">Open the older costing panel</button></span>}</Alert>
       )}
+      {!(canEdit && starter) && queueSection}
       {canEdit && starter && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="cost-form-panel" aria-label={`Supplier cost for ${starter.label}`}>
-          <h3 className="mb-3 text-lg font-bold text-slate-900">{starter.label} <span className="text-sm font-normal text-slate-700">· {starter.sku}</span></h3>
+        <section data-testid="cost-form-panel" aria-label={`Supplier cost for ${starter.label}`}>
           {pausedReason && <div className="mb-3"><Alert tone="warning"><span data-testid="activation-paused">{pausedReason}</span></Alert></div>}
           {error && <div className="mb-3 flex flex-wrap items-center gap-3"><Alert tone="warning"><span data-testid="activation-error">{error}</span></Alert><Button type="button" variant="secondary" className="min-h-11" onClick={load}>Try again</Button></div>}
-          {bundle ? <SkuCostForm key={starter.sku} quoteId={quoteId} sku={starter.sku} label={starter.label} quantity={starter.quantity ?? 0} bundle={bundle} canEdit={canEdit && !pausedReason} save={activate} onDirty={setDirty} saveLabel="Save cost and switch on supplier pricing" testId="activation-form" impact={impact} /> : !error && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]"><p className="text-sm text-slate-700" data-testid="activation-loading">Loading…</p>{impact}</div>}
+          {bundle ? <SkuCostForm key={starter.sku} quoteId={quoteId} sku={starter.sku} label={starter.label} quantity={starter.quantity ?? 0} bundle={bundle} canEdit={canEdit && !pausedReason} save={activate} onDirty={setDirty} saveLabel="Save cost and switch on supplier pricing" testId="activation-form" impact={impact} lead={queueSection} /> : <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start"><div className="flex min-w-0 flex-col gap-3">{queueSection}{!error && <p className="text-sm text-slate-700" data-testid="activation-loading">Loading…</p>}</div>{impact}</div>}
         </section>
       )}
-
     </div>
   );
 }

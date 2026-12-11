@@ -864,7 +864,7 @@ export default function QuoteEditorPage() {
       : phaseUx && stage === 1 && !wizard.returned && firstOpenStep
         ? { headline: `Complete “${STAGE1_STEP_LABEL[firstOpenStep.id as Stage1StepId]}”`, detail: "The problems to fix are shown beside the fields on that step." }
         : nextActionText(pr);
-    return na ? <InlineNext headline={na.headline} detail={na.detail} /> : null;
+    return na ? <InlineNext headline={na.headline} detail={na.detail} variant={startUx ? "task" : undefined} /> : null;
   })();
 
   // Page order: title, status and total, then the tasks (each role's next action sits inside its own section). The pricing notice follows the next action; on the workspace it follows the workspace.
@@ -907,14 +907,23 @@ export default function QuoteEditorPage() {
               ) : (
                 <>
                   {isEstimator ? (
-                    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Sign-off" data-testid="signoff-panel">
-                      <h3 className="text-lg font-bold text-slate-900">Sign-off</h3>
-                      <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <Button variant="secondary" className="min-h-11" loading={acts.isPending("return-rep")} aria-describedby={returnWhy ? "return-rep-why" : undefined} disabled={isWorking || !returnReason.trim()} onClick={() => act(() => returnGrowerQuoteToRepAction(id, returnReason), "Returned to the rep as a new revision.", "return-rep", (v) => v.quote.state === "REP_DRAFT", undefined, OP.returnToRep)}>Return to rep</Button>
+                    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Review and sign off" data-testid="signoff-panel">
+                      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                        <div className="min-w-0 flex-[1_1_18rem]">
+                          <h3 className="text-xl font-bold text-slate-900">Review and sign off</h3>
+                          {signoffBlockers.length > 0 || yourBlockers.length > 0
+                            ? <p id="signoff-effect" className="text-sm text-slate-800" data-testid="signoff-effect">Not ready to sign off yet.</p>
+                            : <p id="signoff-effect" className="text-sm text-slate-800" data-testid="signoff-effect">Signs off this version for the Manager. Any later edit withdraws it.</p>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3" data-testid="signoff-actions">
+                          {costAcknowledged
+                            ? <Status tone="success">Costing reviewed</Status>
+                            : <Button variant={costNeedsMark ? "primary" : "secondary"} className="min-h-11" disabled={!costNeedsMark || isWorking} onClick={markReviewed} data-testid="mark-reviewed-signoff">Mark costing reviewed</Button>}
+                        <Button variant="secondary" className="min-h-11" loading={acts.isPending("return-rep")} aria-describedby={returnWhy ? "return-rep-why" : undefined} disabled={isWorking || !returnReason.trim()} onClick={() => act(() => returnGrowerQuoteToRepAction(id, returnReason), "Returned to the rep as a new revision.", "return-rep", (v) => v.quote.state === "REP_DRAFT", undefined, OP.returnToRep)}>Return to Rep</Button>
                         <Button loading={acts.isPending("signoff")} className="min-h-11" aria-describedby={signoffBlockers.length ? "signoff-why" : "signoff-effect"} disabled={isWorking || !roles.has("estimator") || rd.state !== "READY" || signoffNeedsReview || costingIncomplete || amountChange.changed} onClick={() => act(() => signOffGrowerQuoteAction(id), "Estimator sign-off recorded for this exact content.", "signoff", (v) => !!v.quote.estimator_signoff_hash && v.quote.estimator_signoff_hash === v.quote.draft_hash, undefined, OP.signOff)}>Sign off for Manager approval</Button>
-                        <span id="signoff-effect" className="text-sm text-slate-700" data-testid="signoff-effect">{signoffBlockers.length > 0 || yourBlockers.length > 0 ? "Not ready to sign off yet: see what is blocking it below." : "Signs off this version for the Manager. Any later edit withdraws it."}</span>
+                        </div>
                       </div>
-                      <div className="mt-3"><SignoffBlockers yours={yourBlockers} others={othersBlockers} /></div>
+                      <div className="mt-2"><SignoffBlockers compact yours={yourBlockers} others={othersBlockers} /></div>
                       <section className="mt-4 border-t border-slate-200 pt-3" aria-label="Return to the Rep" data-testid="return-section">
                         <p className="text-sm text-slate-800" data-testid="return-next-owner">Next responsible role: <b>Rep</b>. The quotation comes back as a new revision and the Rep submits it again once the correction is made.</p>
                         <div className="mt-2 max-w-2xl"><TextField label="Return to rep — reason" value={returnReason} onChange={setReturnReason} hint="Say what the Rep must correct. It is recorded in the Approval history, where the Rep reads it." /></div>
@@ -935,6 +944,29 @@ export default function QuoteEditorPage() {
         </div>
   );
 
+  const auditBudgetRow = (() => { const showBudget = !repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")); return (
+      <div className={`mt-6 grid items-stretch gap-4 ${showBudget ? "lg:grid-cols-2" : ""}`} data-testid="audit-budget-row">
+      <AuditAndApprovalHistory docId={id}>
+        <div data-testid="provenance">
+          <p className="font-medium text-slate-700">Price source &amp; provenance</p>
+          <p className="mt-1">Grower House Template v1 · {view.viewer.canViewCommercials ? QUOTE_TYPE_LABEL[draft.quoteType] : QUOTE_TYPE_NEUTRAL[draft.quoteType]} · {displayLabel(budget?.priceSource.label ?? "NewQuip Master workbook")}</p>
+          {budget && <p className="mt-1">{budget.priceSource.notice} Provenance: {budget.priceSource.provenance}</p>}
+        </div>
+        {stage === 6 && !hold(6) && final && q.accepted_baseline && (
+          <div data-testid="baseline-audit">
+            <p className="font-medium text-slate-700">Accepted baseline</p>
+            <p className="mt-1">Template version v{q.accepted_baseline.template.version} · rule set {q.accepted_baseline.template.rulesetVersion} · price source {q.accepted_baseline.pricing.source.label}</p>
+            {q.accepted_baseline.templatePin && <p className="mt-1" data-testid="baseline-template-pin">Pinned template version v{q.accepted_baseline.templatePin.version} (published template {q.accepted_baseline.templatePin.contentHash.slice(0, 12)}…) · rule set {q.accepted_baseline.templatePin.ruleSetContentHash.slice(0, 12)}…</p>}
+            <p className="mt-1">Overrides · exclusions · price resolutions: {q.accepted_baseline.overrides.length} · {q.accepted_baseline.exclusions.length} · {q.accepted_baseline.priceResolutions.length}</p>
+            <p className="mt-1">Seal (sha256) {(q.baseline_hash ?? "").slice(0, 16)}…</p>
+          </div>
+        )}
+      </AuditAndApprovalHistory>
+      {showBudget && <BudgetQuotationPanel quoteId={id} takeOpening={takeOpening} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} />}
+      </div>
+      ); })();
+  // Cost & Verify for the Estimator: one structure (header, next task, work, Review and sign off, ONE collapsed Supporting details). The audit / budget row moves inside it.
+  const estCost = startUx || wsStage2;
   return (
     <main className={pageContainerClass("data")}>
       {/* One compact line instead of the large page header: the title stays (the page's h1), then the way back and the quotation reference. */}
@@ -970,7 +1002,7 @@ export default function QuoteEditorPage() {
 
       {!uxChrome && <StageNav compact={stage <= 2} hideNext={stage === 2} stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />}
       {uxChrome && !wsStage2 && (
-        <PhaseHeader name={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customer={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis="Project pricing"
+        <PhaseHeader compact={startUx} name={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customer={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis="Project pricing"
           status={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).text} tone={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).tone}
           figures={(() => { const cap = totalCaption({ final, awaitingLines, incomplete: !!budget?.incomplete, confirmed: q.customer_confirmed_cents != null && totalCents === q.customer_confirmed_cents }); return [
             // The BUDGET estimate is the primary price while the quotation is still being prepared; the older figure is labelled for what it is (the hand-off / verified-basis amount, which leaves provisional and unpriced lines out).
@@ -1047,16 +1079,22 @@ export default function QuoteEditorPage() {
       )}
 
       {startUx && budget && (
-        <div className="mt-4 space-y-4" data-testid="supplier-costing-start">
+        <div className="mt-2 flex flex-col gap-4" data-testid="supplier-costing-start">
           {nextInline}
           <CostStartPanel quoteId={id} budget={budget} confirmedCents={q.customer_confirmed_cents} canEdit={s2Edit} pausedReason={dirty ? "You have unsaved changes below. Save them first: starting supplier costing reloads the quotation and would discard them." : null} reload={reloadQuote} onDirtyChange={setWsDirty} onUseLegacy={() => setLegacyOpen(true)} />
           {s2Edit && signoffBlock}
-          {s2Edit && <EstimatorPricedList budget={budget} />}
-          <h3 className="pt-2 text-base font-bold text-slate-900" data-testid="estimator-checklist-intro">Readiness checks and supporting detail</h3>
-          {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
-          {pricingNotice}
-          <div data-testid="start-save-row">{s2Edit && saveRow("")}{s2Edit && saveWhy && <p className="mt-1 text-sm text-slate-800" data-testid="start-save-why">{saveWhy}</p>}</div>
-                  </div>
+          <details className="rounded-xl border border-slate-200 bg-white" data-testid="supporting-details">
+            <summary className="min-h-11 cursor-pointer px-4 py-3 text-base font-bold text-slate-900">Supporting details</summary>
+            <div className="flex flex-col gap-4 px-4 pb-4">
+              {s2Edit && <EstimatorPricedList budget={budget} />}
+              <h3 className="pt-2 text-base font-bold text-slate-900" data-testid="estimator-checklist-intro">Readiness checks and supporting detail</h3>
+              {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+              {pricingNotice}
+              <div data-testid="start-save-row">{s2Edit && saveRow("")}{s2Edit && saveWhy && <p className="mt-1 text-sm text-slate-800" data-testid="start-save-why">{saveWhy}</p>}</div>
+              {auditBudgetRow}
+            </div>
+          </details>
+        </div>
       )}
       {startMode && legacyOpen && (
         <div className="mt-4"><Alert tone="info"><span data-testid="legacy-costing-note">You opened the older costing panel on purpose.</span> <button type="button" className="min-h-11 font-semibold text-blue-800 underline" onClick={() => setLegacyOpen(false)} data-testid="back-to-workspace">Back to the Estimator workspace</button></Alert></div>
@@ -1330,7 +1368,7 @@ export default function QuoteEditorPage() {
       )}
 
       {/* ───────────── 2 · ESTIMATOR REVIEW ───────────── */}
-      {stage === 2 && !repPhase2 && (
+      {stage === 2 && !repPhase2 && !startUx && (
         <>
         {workspaceMode && budget && (
           <>
@@ -1354,20 +1392,21 @@ export default function QuoteEditorPage() {
               </>
             )}
             refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} saveDraft={wsSaveDraft} reload={reloadQuote} comparison={view.indicativeComparison ?? null}
-            signoff={wsStage2 ? signoffBlock : null} onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
-          {/* The pricing notice (unpriced lines, demo quantities) follows the workspace. */}
-          {wsStage2 && pricingNotice}
-          {wsStage2 && (roles.has("estimator") || roles.has("manager")) && <div className="mt-4"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+            signoff={wsStage2 ? signoffBlock : null} supporting={wsStage2 ? (
+              <>
+                {pricingNotice}
+                {(roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+                <details className="rounded-xl border border-slate-200 bg-white px-4 py-2" data-testid="ws-record">
+                  <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Record: handoff comparison and pricing evidence</summary>
+                  <div className="space-y-4 pb-3">
+                    {canCommercials && view.indicativeComparison && <IndicativeComparisonPanel c={view.indicativeComparison} />}
+                    {canCommercials && view.manualPriceEvidence && <ManualEvidencePanel rows={view.manualPriceEvidence} />}
+                  </div>
+                </details>
+                {auditBudgetRow}
+              </>
+            ) : null} onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
           </>
-        )}
-        {workspaceMode && (
-          <details className="mt-6 rounded-xl border border-slate-200 bg-white px-4 py-2" data-testid="ws-record">
-            <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Record: handoff comparison and pricing evidence</summary>
-            <div className="space-y-4 pb-3">
-              {canCommercials && view.indicativeComparison && <IndicativeComparisonPanel c={view.indicativeComparison} />}
-              {canCommercials && view.manualPriceEvidence && <ManualEvidencePanel rows={view.manualPriceEvidence} />}
-            </div>
-          </details>
         )}
         {!workspaceMode && (
         <>
@@ -1800,27 +1839,7 @@ export default function QuoteEditorPage() {
           <p className="text-xs"><BuildStamp /></p>
         </div>
       )}
-      {(() => { const showBudget = !repFinalStep && (q.state === "REP_DRAFT" || q.state === "ESTIMATOR_REVIEW") && (roles.has("rep") || roles.has("estimator") || roles.has("manager")); return (
-      <div className={`mt-6 grid items-stretch gap-4 ${showBudget ? "lg:grid-cols-2" : ""}`} data-testid="audit-budget-row">
-      <AuditAndApprovalHistory docId={id}>
-        <div data-testid="provenance">
-          <p className="font-medium text-slate-700">Price source &amp; provenance</p>
-          <p className="mt-1">Grower House Template v1 · {view.viewer.canViewCommercials ? QUOTE_TYPE_LABEL[draft.quoteType] : QUOTE_TYPE_NEUTRAL[draft.quoteType]} · {displayLabel(budget?.priceSource.label ?? "NewQuip Master workbook")}</p>
-          {budget && <p className="mt-1">{budget.priceSource.notice} Provenance: {budget.priceSource.provenance}</p>}
-        </div>
-        {stage === 6 && !hold(6) && final && q.accepted_baseline && (
-          <div data-testid="baseline-audit">
-            <p className="font-medium text-slate-700">Accepted baseline</p>
-            <p className="mt-1">Template version v{q.accepted_baseline.template.version} · rule set {q.accepted_baseline.template.rulesetVersion} · price source {q.accepted_baseline.pricing.source.label}</p>
-            {q.accepted_baseline.templatePin && <p className="mt-1" data-testid="baseline-template-pin">Pinned template version v{q.accepted_baseline.templatePin.version} (published template {q.accepted_baseline.templatePin.contentHash.slice(0, 12)}…) · rule set {q.accepted_baseline.templatePin.ruleSetContentHash.slice(0, 12)}…</p>}
-            <p className="mt-1">Overrides · exclusions · price resolutions: {q.accepted_baseline.overrides.length} · {q.accepted_baseline.exclusions.length} · {q.accepted_baseline.priceResolutions.length}</p>
-            <p className="mt-1">Seal (sha256) {(q.baseline_hash ?? "").slice(0, 16)}…</p>
-          </div>
-        )}
-      </AuditAndApprovalHistory>
-      {showBudget && <BudgetQuotationPanel quoteId={id} takeOpening={takeOpening} canAct={roles.has("rep")} dirty={dirty} refreshKey={`${q.draft_hash}:${q.updated_at}`} onPriced={() => { void reloadQuote(); }} />}
-      </div>
-      ); })()}
+      {!estCost && auditBudgetRow}
       {view.viewer.previewTools && editable && stage <= 2 && search.get("tools") === "1" && (
           <details className="mt-8 max-w-4xl rounded-lg border border-dashed border-slate-400 px-3 py-1 text-sm" data-testid="preview-tools">
             <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-slate-800">Testing utility (Preview only)</summary>

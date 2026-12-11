@@ -32,11 +32,15 @@ export function Rail({ tasks, activeId, onSelect }: { tasks: Array<{ id: string;
 }
 
 /** One product's supplier cost, currency, FX, freight and price. Used for a single SKU line, a package component, and the door once chosen. */
-export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, save, onDirty, onSaved, saveLabel = "Save cost", testId = "sku-form", impact }: {
+export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, save, onDirty, onSaved, saveLabel = "Save cost", testId = "sku-form", impact, lead, currentTotal }: {
   quoteId: string; sku: string; label: string; quantity: number; bundle: WorkspaceBundle; canEdit: boolean;
   save: (sku: string, e: SkuEditor) => Promise<SaveResult>; onDirty: (dirty: boolean) => void; onSaved?: () => void; saveLabel?: string; testId?: string;
   /** Pricing impact shown beside the form on wide screens and directly above Save on narrow ones (the first supplier cost). */
   impact?: ReactNode;
+  /** Shown at the top of the left column, so the queue and the selected form sit together beside the pricing impact. */
+  lead?: ReactNode;
+  /** The quotation total today (ex VAT), shown first in the pricing-impact card when there is no separate `impact`. */
+  currentTotal?: string;
 }) {
   const [initial, setInitial] = useState<SkuEditor>(() => editorFrom(bundle.current, sku));
   const [ed, setEd] = useState<SkuEditor>(initial);
@@ -76,10 +80,17 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
   const jump = blockedSection; // the first blocker that sits in a collapsed section, wherever it is in the list
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start" data-testid={testId}>
-      <div className="flex min-w-0 flex-col gap-4">
-        <Section title="Supplier cost" hint={`${label} · ${sku}`}>
-          <SupplierCostSection quoteId={quoteId} sku={sku} ed={ed} set={set} disabled={disabled} />
-        </Section>
+      <div className="flex min-w-0 flex-col gap-3">
+        {lead}
+        {lead ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-4" data-testid="supplier-cost-card"><h3 className="sr-only">Supplier cost · {label} · {sku}</h3>
+            <SupplierCostSection quoteId={quoteId} sku={sku} ed={ed} set={set} disabled={disabled} />
+          </div>
+        ) : (
+          <Section title="Supplier cost" hint={`${label} · ${sku}`}>
+            <SupplierCostSection quoteId={quoteId} sku={sku} ed={ed} set={set} disabled={disabled} />
+          </Section>
+        )}
         {foreign && (
           <Section title="Exchange rate" hint={`${ed.currency} to rand`}>
             <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-900" data-testid="fx-shared-note">This rate applies to every {ed.currency} product on this quotation{fx.others.length > 0 ? <>: also {fx.others.join(", ")}. {fx.hasForward ? "A forward-cover contract is in force for them." : ""}</> : <>. No other product uses {ed.currency} yet.</>}</p>
@@ -128,7 +139,8 @@ export function SkuCostForm({ quoteId, sku, label, quantity, bundle, canEdit, sa
       <aside aria-label="Pricing impact" className="flex min-w-0 flex-col gap-3 lg:row-span-2 lg:col-start-2 lg:row-start-1" data-testid="impact-aside">
         {impact}
       <div role="group" aria-labelledby={`${testId}-calc`} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 text-sm" data-testid="live-calc">
-        <h3 id={`${testId}-calc`} className="text-base font-bold">This line, as you type</h3>
+        <h3 id={`${testId}-calc`} className="text-base font-bold">{!impact && lead ? "Before you save" : "This line, as you type"}</h3>
+        {!impact && lead && currentTotal && <div className="flex justify-between"><span>Current quotation ex VAT</span><span className="font-semibold tabular-nums" data-testid="impact-current">{currentTotal}</span></div>}
         {!pv ? <p className="text-slate-700">Complete the fields to see the price.</p> : (
           <>
             <div className="flex justify-between"><span>Landed cost each</span><span className="tabular-nums">{pv.landedCents == null ? "—" : money(pv.landedCents / 100)}</span></div>

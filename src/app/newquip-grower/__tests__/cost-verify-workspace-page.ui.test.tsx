@@ -128,7 +128,7 @@ describe("Phase 2 (supplier pricing ON): the Estimator workspace replaces the st
     await openWs(verified());
     await screen.findByTestId("commercial-summary");
     fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/ })[0]);
-    const cost = await screen.findByLabelText("Unit cost (up to 7 decimals)");
+    const cost = await screen.findByLabelText("Unit cost");
     fireEvent.change(cost, { target: { value: "123" } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const ws = screen.getByTestId("estimator-workspace");
@@ -216,7 +216,7 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
     expect(screen.getByTestId("est-section-mapping").textContent).toMatch(/Products and packages/);
     expect(screen.getByTestId("est-section-costs").textContent).toMatch(/Supplier costs and pricing exceptions/);
     expect(screen.getByTestId("est-section-final").textContent).toMatch(/Final readiness review/);
-    expect(screen.getByTestId("signoff-panel").textContent).toMatch(/Sign-off/);
+    expect(screen.getByTestId("signoff-panel").textContent).toMatch(/sign off/i);
     expect(within(screen.getByTestId("signoff-panel")).getByTestId("return-section")).toBeTruthy();
     expect(within(screen.getByTestId("est-section-mapping")).getByRole("button", { name: /Confirm source-backed mappings/ })).toBeTruthy();
     expect(document.querySelectorAll('[data-testid="phase-stepper"]')).toHaveLength(1); // one phase line, not a second set of phase cards
@@ -280,7 +280,7 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
   it("Save on the first-cost form is never treated as leaving the page: no 'unsaved changes' confirm, while sign-off still asks", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    fireEvent.change(await screen.findByLabelText("Where this cost comes from"), { target: { value: "x" } }); // the form is now dirty
+    fireEvent.change(await screen.findByLabelText("Cost evidence"), { target: { value: "x" } }); // the form is now dirty
     const panel = screen.getByTestId("cost-form-panel");
     fireEvent.click(within(panel).getByTestId("go-to-blocker")); // an ENABLED button inside the form (Save itself is disabled until a Cin7 supplier is chosen)
     expect(confirm).not.toHaveBeenCalled();

@@ -16,14 +16,14 @@ export function goToTarget(target: string): void {
   (focusable ?? el).focus({ preventScroll: true });
 }
 
-export function SignoffBlockers({ yours, others }: { yours: BlockerItem[]; others: Array<{ owner: "Manager" | "Rep"; text: string }> }) {
+export function SignoffBlockers({ yours, others, compact = false }: { yours: BlockerItem[]; others: Array<{ owner: "Manager" | "Rep"; text: string }>; /** One inline line under the panel title (what the Estimator still has to do), with its links. */ compact?: boolean }) {
   if (yours.length === 0 && others.length === 0) return null;
   return (
     <div className="text-sm text-slate-800" data-testid="signoff-blockers-panel">
       {yours.length > 0 && (
         <div>
-          <p className="font-semibold text-slate-900" data-testid="signoff-yours-heading">Blocking sign-off · you can do now</p>
-          <ul id="signoff-why" className="mt-1 flex list-disc flex-col gap-1 pl-5" data-testid="signoff-blockers">
+          <p className={compact ? "sr-only" : "font-semibold text-slate-900"} data-testid="signoff-yours-heading">Blocking sign-off · you can do now</p>
+          <ul id="signoff-why" className={compact ? "flex flex-wrap items-baseline gap-x-4 gap-y-0" : "mt-1 flex list-disc flex-col gap-1 pl-5"} data-testid="signoff-blockers">
             {yours.map((b) => (
               <li key={b.text}>{b.text}{b.target && <> <button type="button" className="ml-1 min-h-11 font-semibold text-primary underline" onClick={() => goToTarget(b.target!)} data-testid="blocker-link">{b.linkLabel ?? "Go to it"}</button></>}</li>
             ))}

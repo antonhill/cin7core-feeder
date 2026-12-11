@@ -147,12 +147,12 @@ describe("unsaved edits are never lost silently", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost: Bulk tank/ }));
     await identity();
-    const cost = await screen.findByLabelText("Unit cost (up to 7 decimals)");
+    const cost = await screen.findByLabelText("Unit cost");
     fireEvent.change(cost, { target: { value: "120000" } });
     fireEvent.click(screen.getByRole("button", { name: "← Back to tasks" }));
     expect(screen.getByTestId("unsaved-warning")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("120000");
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("120000");
     fireEvent.click(screen.getByRole("button", { name: "← Back to tasks" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard and continue" }));
     expect(await screen.findByTestId("needs-you")).toBeTruthy();
@@ -172,26 +172,26 @@ describe("the supplier-cost editor", () => {
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/Needs: Enter the supplier cost/);
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60");
+    type("Unit cost", "193.60");
     expect(screen.getByTestId("save-why").textContent).toMatch(/Needs: Say where this cost comes from/);
-    type("Where this cost comes from", "Supplier quote 12 Nov"); type("Freight factor", "1");
+    type("Cost evidence", "Supplier quote 12 Nov"); type("Freight factor", "1");
     expect(saveBtn().disabled).toBe(false);
   });
   it("more than 7 decimals is refused, never rounded", async () => {
     form();
-    type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
+    type("Cost evidence", "Supplier quote"); type("Freight factor", "1");
     await identity();
-    type("Unit cost (up to 7 decimals)", "6.54547551");
+    type("Unit cost", "6.54547551");
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getAllByText(/At most 7 decimal places are allowed/).length).toBeGreaterThan(0);
-    type("Unit cost (up to 7 decimals)", "6.5454755");
+    type("Unit cost", "6.5454755");
     expect(saveBtn().disabled).toBe(false);
   });
   it("shows the pricing model's own landed cost and selling price (20% rule) for the typed values, marked unverified", async () => {
     form();
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60");
-    type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
+    type("Unit cost", "193.60");
+    type("Cost evidence", "Supplier quote"); type("Freight factor", "1");
     const calc = screen.getByTestId("live-calc").textContent!;
     expect(calc).toMatch(/Landed cost each.*R\s194|Landed cost each.*R\s193/);
     expect(calc).toMatch(/Selling price each.*R\s232/);
@@ -201,13 +201,13 @@ describe("the supplier-cost editor", () => {
     form();
     const sec = await screen.findByTestId("supplier-cost-section");
     expect(within(sec).getByTestId("cin7-supplier-records")).toBeTruthy();
-    expect(screen.queryByLabelText("Supplier")).toBeNull();
+    expect(screen.getByLabelText("Supplier").getAttribute("placeholder")).toMatch(/Search for a Cin7 supplier/); // a search over Cin7, not a free-text supplier name
   });
   it("a foreign currency asks for a rate and its source before it can be saved", async () => {
     form();
     await identity("USD"); // the currency comes from the supplier's Cin7 record: it is not typed
-    type("Unit cost (up to 7 decimals)", "6.5454755");
-    type("Where this cost comes from", "Cin7 supplier price"); type("Freight factor", "1");
+    type("Unit cost", "6.5454755");
+    type("Cost evidence", "Cin7 supplier price"); type("Freight factor", "1");
     expect(screen.getByTestId("derived-currency").textContent).toMatch(/Currency: USD, from Cin7 Supplier USD/);
     expect(saveBtn().disabled).toBe(true);
     expect(screen.getByTestId("save-why").textContent).toMatch(/USD spot rate/);
@@ -219,17 +219,17 @@ describe("the supplier-cost editor", () => {
     const save = vi.fn(async () => ({ ok: false, errors: ["Someone else changed this cost. Reload and try again."] }));
     form(save);
     await identity();
-    type("Unit cost (up to 7 decimals)", "193.60");
-    type("Where this cost comes from", "Supplier quote"); type("Freight factor", "1");
+    type("Unit cost", "193.60");
+    type("Cost evidence", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(saveBtn());
     await waitFor(() => expect(screen.getByTestId("save-errors").textContent).toMatch(/Someone else changed this cost/));
-    expect((screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value).toBe("193.60");
+    expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("193.60");
     expect(saveBtn().disabled).toBe(false);
   });
   it("reports unsaved typing to the workspace", async () => {
     const { onDirty } = form();
     await identity();
-    type("Unit cost (up to 7 decimals)", "1");
+    type("Unit cost", "1");
     expect(onDirty).toHaveBeenLastCalledWith(true);
   });
 });
@@ -309,11 +309,11 @@ function Host({ onSaveDraft, budget0 }: { onSaveDraft?: () => { ok: boolean; err
   );
 }
 const typeCost = (cost = "800", source = "Supplier quote 7") => {
-  fireEvent.change(screen.getByLabelText("Unit cost (up to 7 decimals)"), { target: { value: cost } });
-  fireEvent.change(screen.getByLabelText("Where this cost comes from"), { target: { value: source } });
+  fireEvent.change(screen.getByLabelText("Unit cost"), { target: { value: cost } });
+  fireEvent.change(screen.getByLabelText("Cost evidence"), { target: { value: source } });
   fireEvent.change(screen.getByLabelText("Freight factor"), { target: { value: "1" } });
 };
-const costValue = () => (screen.getByLabelText("Unit cost (up to 7 decimals)") as HTMLInputElement).value;
+const costValue = () => (screen.getByLabelText("Unit cost") as HTMLInputElement).value;
 
 describe("typed values survive the saves that change the line underneath them", () => {
   beforeEach(() => {
@@ -330,7 +330,7 @@ describe("typed values survive the saves that change the line underneath them", 
     await waitFor(() => expect(screen.getByTestId("save-errors").textContent).toMatch(/The product was saved, but the cost was not/));
     expect(screen.getByTestId("save-errors").textContent).toMatch(/Refused by the server/);
     expect(costValue()).toBe("800");
-    expect((screen.getByLabelText("Where this cost comes from") as HTMLInputElement).value).toBe("Supplier quote 7");
+    expect((screen.getByLabelText("Cost evidence") as HTMLInputElement).value).toBe("Supplier quote 7");
     expect(screen.getByTestId("editor-title").textContent).toBe("PVC SST door");
   });
   it("PVC door: 'Save the product choice only' with a cost already typed keeps the typed cost and the cost form", async () => {
@@ -341,7 +341,7 @@ describe("typed values survive the saves that change the line underneath them", 
     fireEvent.click(screen.getByRole("button", { name: "Save the product choice only" }));
     await waitFor(() => expect(screen.getByTestId("pricing-note").textContent).toMatch(/Product saved/));
     expect(costValue()).toBe("812.5");
-    expect((screen.getByLabelText("Where this cost comes from") as HTMLInputElement).value).toBe("Cin7 price");
+    expect((screen.getByLabelText("Cost evidence") as HTMLInputElement).value).toBe("Cin7 price");
     expect(screen.getByRole("button", { name: "Save cost" })).toBeTruthy(); // the product is now saved: the price part is what is left
   });
   it("PVC door: a product save that is refused keeps the choice and says why", async () => {
@@ -361,7 +361,7 @@ describe("typed values survive the saves that change the line underneath them", 
     fireEvent.click(screen.getByTestId("bump")); // the saved draft changes underneath (a confirmation, a reload, a refresh)
     await waitFor(() => expect(screen.getByTestId("component-editor")).toBeTruthy());
     expect(costValue()).toBe("6.5454755");
-    expect((screen.getByLabelText("Where this cost comes from") as HTMLInputElement).value).toBe("Cin7 supplier price");
+    expect((screen.getByLabelText("Cost evidence") as HTMLInputElement).value).toBe("Cin7 supplier price");
   });
 });
 
@@ -421,7 +421,7 @@ describe("the page is told when an editor holds unsaved typing", () => {
     render(createElement(EstimatorWorkspace, { quoteId: "q1", state: "ESTIMATOR_REVIEW", confirmedCents: 1, signedOff: false, draft: bareDraft(), budget: test12Budget(), pageDirty: false, canEdit: true, title: "T", subtitle: "s", refreshKey: "k", saveDraft: vi.fn(async () => ({ ok: true })), reload: vi.fn(), onGoSignoff: vi.fn(), onGoApproval: vi.fn(), reviewNeeded: false, onMarkReviewed: vi.fn(), onDirtyChange }));
     fireEvent.click(await screen.findByRole("button", { name: /Enter cost: Bulk tank/ }));
     await identity();
-    fireEvent.change(await screen.findByLabelText("Unit cost (up to 7 decimals)"), { target: { value: "1" } });
+    fireEvent.change(await screen.findByLabelText("Unit cost"), { target: { value: "1" } });
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
   });
 });
