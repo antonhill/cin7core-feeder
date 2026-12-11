@@ -973,6 +973,8 @@ export default function QuoteEditorPage() {
       {autoPending.length > 0 && q.state === "REP_DRAFT" && <div className="mt-4" data-testid="auto-pricing-pending"><Alert tone="info">{autoPending.join(". ")}.</Alert></div>}
       <LongRunningStatus label={phaseUx && acts.isPending("send") ? null : acts.currentLabel} />
       {final && <div className="mt-4"><Alert tone="info">Manager-approved final. Baseline frozen: later changes need a Project Variation.</Alert></div>}
+      {stage === 2 && canCommercials && <div role="status" aria-live="polite" data-testid="cost-ack-live">{ackMsg && <p className="mt-3 text-sm text-slate-800" data-testid="cost-ack-status">{ackMsg}</p>}</div>}
+      {stage === 2 && <div role="status" data-testid="next-role-live">{signedNow && <p className="mt-3 text-sm font-semibold text-slate-900" data-testid="next-manager-cue">Next: Manager approval (Stage 3).</p>}</div>}
     </>
   );
   const estCost = startUx || wsStage2;
@@ -1419,8 +1421,6 @@ export default function QuoteEditorPage() {
         </>
       )}
 
-      {stage === 2 && canCommercials && <div role="status" aria-live="polite" data-testid="cost-ack-live">{ackMsg && <p className="mt-3 text-sm text-slate-800" data-testid="cost-ack-status">{ackMsg}</p>}</div>}
-      {stage === 2 && <div role="status" data-testid="next-role-live">{signedNow && <p className="mt-3 text-sm font-semibold text-slate-900" data-testid="next-manager-cue">Next: Manager approval (Stage 3).</p>}</div>}
       {((stage === 1 && !readOnlyP1) || (stage === 2 && !repPhase2 && (s2Edit || dirty))) && (
         <>
           <div className="mt-2 space-y-1">{editable && <div className={!dirty ? "sr-only" : ""}><DisabledReason id="save-why">{saveWhy}</DisabledReason></div>}<ActionFeedback state={acts.stateOf("save")} /></div>
