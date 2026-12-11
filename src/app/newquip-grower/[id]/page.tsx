@@ -552,7 +552,9 @@ export default function QuoteEditorPage() {
   const stageNow = currentStage(stages);
   // A returned (revision > 1) Phase 2 quotation waits on the Rep's reconfirmation: an Estimator-only viewer lands on the read-only Cost & Verify workspace, never in the Rep's configuration form.
   const awaitingRepReconfirm = q.state === "REP_DRAFT" && q.revision > 1 && roles.has("estimator") && !roles.has("rep") && !!p2Status && !final;
-  const here: StageId = q.state === "REP_DRAFT" && roles.has("rep") ? 1 : awaitingRepReconfirm || (q.state === "REP_DRAFT" && roles.has("estimator") && !roles.has("rep") && owned.estimator.length > 0) ? 2 : stageNow;
+  // A Manager who is not also the Estimator lands on the decision screen while the quotation is in review: it leads with who has it and what blocks the decision (the cost work is one link away).
+  const managerOnlyReview = !poc && draft.quoteType === "project" && roles.has("manager") && !roles.has("estimator") && !roles.has("rep") && q.state === "ESTIMATOR_REVIEW";
+  const here: StageId = managerOnlyReview ? 3 : q.state === "REP_DRAFT" && roles.has("rep") ? 1 : awaitingRepReconfirm || (q.state === "REP_DRAFT" && roles.has("estimator") && !roles.has("rep") && owned.estimator.length > 0) ? 2 : stageNow;
   if (landing === null && !loadingStages) setLanding(here); // once, when the current stage is first known (React's render-phase initialisation)
   const stage: StageId = picked ?? landing ?? here;
   const goStage = (n: StageId) => { setPicked(n); try { const u = new URL(window.location.href); const at = n === 1 ? stepNo : n === 2 ? step2Cur : n === 4 ? step4No : 1; const sp = new URLSearchParams([...u.searchParams].filter(([k]) => k !== "step" && k !== "stage")); sp.set("stage", String(n)); if (at > 1) sp.set("step", String(at)); u.search = sp.toString(); window.history.replaceState(null, "", u.toString()); } catch { /* the address bar is a convenience */ } };
