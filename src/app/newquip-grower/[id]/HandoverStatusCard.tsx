@@ -22,7 +22,8 @@ export function HandoverStatusCard({ handover, plainBlockers, hasDocument, email
   onApprove?: () => void;
   onRefreshAddress?: () => void;
 }) {
-  const blockers: HandoverBlocker[] = handover && handover.blockers.length > 0 ? handover.blockers : plainBlockers.map((t) => ({ id: t, severity: "blocker" as const, text: t, owner: "Manager" as const, next: "Resolve this before continuing.", where: null }));
+  const done = emailSent || !!accepted; // once sent or accepted, the readiness items only matter for a re-issue: they stay in Supporting details
+  const blockers: HandoverBlocker[] = done ? [] : handover && handover.blockers.length > 0 ? handover.blockers : plainBlockers.map((t) => ({ id: t, severity: "blocker" as const, text: t, owner: "Manager" as const, next: "Resolve this before continuing.", where: null }));
   const warnings = handover?.warnings ?? [];
   const head = handoverHeadline({ hasDocument, emailSent, accepted, expired, blockers, viewer, canSend });
   const canApprove = !!onApprove && (handover?.approvable.length ?? 0) > 0 && blockers.some((b) => b.where?.kind === "approve");

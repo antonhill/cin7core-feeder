@@ -106,6 +106,12 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   const viewerRoles = { rep: !!viewerIsRep, estimator: !!viewer?.estimator, manager: !!viewer?.manager };
   const hb = docs.handover?.blockers ?? [];
   const generateReason = ctl.generate.reason && !ctl.generate.enabled && hb.length > 0 ? `Blocked: ${hb[0].text}${hb.length > 1 ? ` (and ${hb.length - 1} more)` : ""}. ${hb[0].owner === "Manager" ? "A Manager" : hb[0].owner === "Estimator" ? "The Estimator" : "The Rep"} acts next.` : ctl.generate.reason;
+  // Sending is refused by the server while the quotation is not commercially ready (the same rule as generating): show it disabled with the blocker and its owner beside it.
+  const sendBlockers = !emailSent && !d.accepted ? hb.filter((b) => !b.id.startsWith("customer:")) : [];
+  const ownerPhrase = (o: string) => (o === "Manager" ? "A Manager" : o === "Estimator" ? "The Estimator" : "The Rep");
+  const sendBlockedReason = sendBlockers.length > 0 ? `Blocked: ${sendBlockers[0].text}${sendBlockers.length > 1 ? ` (and ${sendBlockers.length - 1} more)` : ""}. ${ownerPhrase(sendBlockers[0].owner)} acts next.` : undefined;
+  const sendEnabled = ctl.send.enabled && sendBlockers.length === 0;
+  const sendReason = sendBlockedReason ?? ctl.send.reason;
   const approveProvisional = () => void run(async () => { const r = await approveCommercialReadinessAction(quoteId, docs.handover?.approvable ?? []); if (r.ok) onResolved?.(); return r; }, "Approved. The status below is up to date.", "Approving the provisional values");
   const doSend = () => void run(async () => {
     if (!latest) return { ok: false, error: "There is no final quotation to send." };
@@ -159,11 +165,11 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
           </div>
         )}
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Button type="button" variant="primary" className={BTN} data-testid="send-to-customer" loading={busy === OP.sendCustomerEmail} aria-describedby={ctl.send.reason && ctl.send.reason !== sendRoleGuidance(viewerIsRep) ? "send-customer-why" : "send-role-guidance"} disabled={busy !== null || !ctl.send.enabled} onClick={doSend}>{sendLabel}</Button>
+          <Button type="button" variant="primary" className={BTN} data-testid="send-to-customer" loading={busy === OP.sendCustomerEmail} aria-describedby={sendReason && sendReason !== sendRoleGuidance(viewerIsRep) ? "send-customer-why" : "send-role-guidance"} disabled={busy !== null || !sendEnabled} onClick={doSend}>{sendLabel}</Button>
           <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>
         </div>
         <p className="mt-2 text-sm text-slate-700" id="send-role-guidance" data-testid="send-role-guidance">{sendRoleGuidance(viewerIsRep)}</p>
-        {ctl.send.reason && ctl.send.reason !== sendRoleGuidance(viewerIsRep) && <div className="mt-1"><DisabledReason id="send-customer-why">{ctl.send.reason}</DisabledReason></div>}
+        {sendReason && sendReason !== sendRoleGuidance(viewerIsRep) && <div className="mt-1"><DisabledReason id="send-customer-why">{sendReason}</DisabledReason></div>}
         {d.sends.length > 0 && (
           <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm" data-testid="send-history">
             {d.sends.map((s) => (
