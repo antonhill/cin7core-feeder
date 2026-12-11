@@ -22,6 +22,7 @@ import { ScheduleChooser } from "./ScheduleChooser";
 import { BTN, CustomerAcceptanceSection, CustomerDeliveryDisabled } from "./HandoverSections";
 import { acceptanceStatusText, deliveryControls, deliveryStatus, GENERATE_LABEL, sendRoleGuidance } from "@/newquip/quote/handover-controls";
 import { AuditDetails } from "./AuditDetails";
+import { createPortal } from "react-dom";
 import { HandoverStatusCard } from "./HandoverStatusCard";
 import { approveCommercialReadinessAction } from "../governance-actions";
 
@@ -35,7 +36,7 @@ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? 
 export type { DeliveryGate } from "./delivery-gate";
 
 /** Stage 4 (Customer Quotation): the Final quotation, Customer delivery and Customer acceptance sections. Both halves stay mounted. The same data and server actions as before serve them. */
-export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance, refreshKey , viewer, onGoPhase, onResolved }: { /** The signed-in roles that decide who can act on each blocker. */ viewer?: { estimator: boolean; manager: boolean }; /** Go to the phase that resolves a blocker. */ onGoPhase?: (phase: 1 | 2 | 3) => void; /** A blocker was resolved here (for example a Manager approval): the page refreshes everything that reads readiness. */ onResolved?: () => void; /** Bumped by the page when something this panel depends on changed elsewhere (e.g. Company details approved): the blockers and Generate state are re-read at once. */ refreshKey?: number; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
+export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed, viewerIsRep, onOpenAcceptance, refreshKey , viewer, onGoPhase, onResolved, cardSlot }: { /** Where to show the handover status card: undefined = inline (default); an element = portal into it (directly under the page header); null = that slot is not mounted yet. */ cardSlot?: HTMLElement | null; /** The signed-in roles that decide who can act on each blocker. */ viewer?: { estimator: boolean; manager: boolean }; /** Go to the phase that resolves a blocker. */ onGoPhase?: (phase: 1 | 2 | 3) => void; /** A blocker was resolved here (for example a Manager approval): the page refreshes everything that reads readiness. */ onResolved?: () => void; /** Bumped by the page when something this panel depends on changed elsewhere (e.g. Company details approved): the blockers and Generate state are re-read at once. */ refreshKey?: number; /** The opening page bundle (see bundle-seed.ts): used once, only while fresh, so the panel does not read what the page just read. */ seed?: BundleSeed | null; /** Called once when the panel has taken the seed, so a later remount reads afresh. */ onSeedUsed?: () => void; quoteId: string; contractCents: number; onGate: (g: DeliveryGate) => void; section?: "quotation"; /** The viewer holds the Rep role (the server decides; this only words the reason beside a disabled Send). */ viewerIsRep?: boolean; /** Opens the Customer acceptance step (stage 5). */ onOpenAcceptance?: () => void }) {
   const [init] = useState(() => (seed && seedFresh(seed) && seed.documents?.ok && seed.documents.data && seed.delivery?.ok && seed.delivery.data ? { docs: seed.documents.data, d: seed.delivery.data } : null));
   const seededOnce = useRef(false);
   const [docs, setDocs] = useState<QuoteDocumentsView | null>(init?.docs ?? null);
@@ -132,6 +133,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
     }
     return r.ok && r.data ? { ok: true } : r;
   }, "Sent: the email provider accepted it (this is not proof of inbox delivery). See the history below.", OP.sendCustomerEmail, "We could not confirm whether the email was sent. Check the send history below before sending again: it may already have gone.");
+  const statusCard = <HandoverStatusCard handover={docs.handover} plainBlockers={docs.blockers} hasDocument={!!latest} emailSent={emailSent} accepted={d.accepted} expired={d.validity?.expired} canSend={d.canSend} viewer={viewerRoles} busy={busy !== null} onGoPhase={onGoPhase} onApprove={viewerRoles.manager ? approveProvisional : undefined} onRefreshAddress={() => void refreshAddress()} />;
   return (
     <div className="mt-4 space-y-6" data-testid="delivery-panel">
       {err && <Alert tone="danger"><span data-testid="delivery-error">{err}</span></Alert>}
@@ -140,7 +142,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
       {busy && <PendingNotice label={busy} />}
 
       {/* ───── Lead: can the final quotation be generated or sent? Each blocker once, its owner and where it is resolved ───── */}
-      <HandoverStatusCard handover={docs.handover} plainBlockers={docs.blockers} hasDocument={!!latest} emailSent={emailSent} accepted={d.accepted} expired={d.validity?.expired} canSend={d.canSend} viewer={viewerRoles} busy={busy !== null} onGoPhase={onGoPhase} onApprove={viewerRoles.manager ? approveProvisional : undefined} onRefreshAddress={() => void refreshAddress()} />
+      {cardSlot === undefined ? statusCard : cardSlot ? createPortal(statusCard, cardSlot) : null}
 
       {/* ───── Customer delivery: the send group sits first so the action is at the point of decision ───── */}
       {latest && (<div id="delivery-actions" tabIndex={-1} className="scroll-mt-4 outline-none" data-testid="delivery-actions"><Section title="Customer delivery" headingLevel={3} testId="customer-delivery"actions={<span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
