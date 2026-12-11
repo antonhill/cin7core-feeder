@@ -782,6 +782,8 @@ export default function QuoteEditorPage() {
 
   // Stage 4 steps: guidance only. Statuses come from the issued-document and sent records the page already reads (never from a visit); the Issue and Send actions keep their own gates.
   const stage4 = deriveStage4Steps({ hasDocument: gate.hasDocument, commercial: gate.status, emailSent: gate.emailSent });
+  const p4Sent = stage4.find((x) => x.id === "send")?.status === "complete";
+  const p4CanAccept = final && (p4Sent || !gate.requires); // Customer acceptance has something to open only once the quotation was sent (or acceptance is not required)
   // Stage 3 / 5 / 6 guidance, derived from state already held here (the predicates are checkApproval, the stage-5 status and resolveScheduleChoice).
   const approvalChecklist = deriveApprovalChecklist({ readinessState: rd.state, readinessReasons: rd.reasons, totalExVatCents: totalCents, customerConfirmedCents: q.customer_confirmed_cents, signoffHash: q.estimator_signoff_hash, currentDraftHash: q.draft_hash, dirty, isManager: roles.has("manager"), costing: costingSrv, baselineException: view.baselineException ?? null, signoffExplainedBelow: approveSignoffMissing || approveSignoffStale });
   const acceptanceBanner = deriveAcceptanceBanner(stages[4], final ? gate.status : null);
@@ -970,14 +972,14 @@ export default function QuoteEditorPage() {
           details={<ApprovalHistory docType="QUOTE" docId={id} label="Show the approval history" />} />
       )}
       {uxChrome && !wsStage2 && stage >= 4 && (() => {
-        const sent = stage4.find((x) => x.id === "send")?.status === "complete";
+        const sent = p4Sent;
         const acc = acceptanceTile({ final, requires: gate.requires, accepted: gate.accepted, status: gate.status, evidenceNeeded: gate.evidenceNeeded });
-        const canAccept = final && (sent || !gate.requires);
+        const canAccept = p4CanAccept;
         const canHand = final && (!!q.project_id || !gate.requires || gate.accepted);
         const p4 = phaseWorkflow(stagesView, phaseFlow)[3].statusText;
         const items: Phase4Item[] = [
           { id: "quotation", label: "Customer quotation", status: !final ? "Waiting for approval" : sent ? "Sent to the customer" : p4, tone: !final ? "wait" : sent ? "ok" : "open", unlock: "Unlocks when the Manager approves the quotation.", available: final, current: stage === 4, onOpen: () => goStage(4) },
-          { id: "acceptance", label: "Customer acceptance", status: !final ? "Not started" : acc.status, tone: !final ? "wait" : acc.tone, unlock: final ? "Unlocks once the final quotation has been sent to the customer." : "Unlocks after the quotation is approved and sent.", available: canAccept, current: stage === 5, onOpen: () => goStage(5) },
+          { id: "acceptance", label: "Customer acceptance", status: !canAccept ? "Not started" : acc.status, tone: !canAccept ? "wait" : acc.tone, unlock: final ? "Unlocks once the final quotation has been sent to the customer." : "Unlocks after the quotation is approved and sent.", available: canAccept, current: stage === 5, onOpen: () => goStage(5) },
           { id: "handover", label: "Project handover", status: q.project_id ? "Project created" : canHand ? "Ready to hand over" : "Not started", tone: q.project_id ? "ok" : canHand ? "open" : "wait", unlock: "Unlocks once the customer has accepted the quotation.", available: canHand, current: stage === 6, onOpen: () => goStage(6) },
         ];
         return <div className="mt-3"><Phase4Steps items={items} /></div>;
@@ -1679,8 +1681,8 @@ export default function QuoteEditorPage() {
       {stage === 4 && !hold(4) && (
         <div className="mt-6 space-y-6">
           <h2 className="text-xl font-bold text-slate-900" data-testid="phase4-heading">Customer &amp; Handover</h2>
-          {(!final || !q.accepted_baseline) && <HandoverNotReady readiness={firstUnmetPrerequisite({ state: q.state, signedOff: s2Base.signoff === "current", final })} onGoPhase={(ph) => goStage(ph as StageId)} onOpenAcceptance={() => goStage(5)} />}
-          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} refreshKey={readinessTick} onOpenAcceptance={() => goStage(5)} />}
+          {(!final || !q.accepted_baseline) && <HandoverNotReady readiness={firstUnmetPrerequisite({ state: q.state, signedOff: s2Base.signoff === "current", final })} onGoPhase={(ph) => goStage(ph as StageId)} onOpenAcceptance={p4CanAccept ? () => goStage(5) : undefined} />}
+          {final && q.accepted_baseline && <DeliveryPanel seed={seedIfBound(panelSeed, seedKey)} onSeedUsed={dropPanelSeed} quoteId={id} contractCents={q.accepted_baseline.contractCents} onGate={applyGate} viewerIsRep={roles.has("rep")} refreshKey={readinessTick} onOpenAcceptance={p4CanAccept ? () => goStage(5) : undefined} />}
         <Panel>
           {!summary ? (
             <Alert tone="warning">The customer summary appears once the quote is complete (READY). Resolve the items on the Estimator review tab.</Alert>
