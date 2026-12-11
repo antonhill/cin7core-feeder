@@ -90,7 +90,7 @@ describe("the workspace: header, exception-first tasks and compact indicators", 
   });
   it("one next action: open the first task", async () => {
     mount();
-    expect((await screen.findByTestId("next-action")).textContent).toMatch(/Open task 1 of 5/);
+    expect((await screen.findByTestId("next-action")).textContent).toMatch(/Confirm and cost cup drinker package/);
   });
   it("a viewer who cannot edit gets disabled task buttons (nothing can be opened)", async () => {
     mount({ canEdit: false });
@@ -149,12 +149,14 @@ describe("unsaved edits are never lost silently", () => {
     await identity();
     const cost = await screen.findByLabelText("Unit cost");
     fireEvent.change(cost, { target: { value: "120000" } });
-    fireEvent.click(screen.getByRole("button", { name: "← Back to tasks" }));
+    const other = () => screen.getAllByRole("button").find((b) => /^(Enter cost|Open|Confirm|Choose|Set|Quote)[^:]*: /.test(b.getAttribute("aria-label") ?? "") && !/Bulk tank/.test(b.getAttribute("aria-label") ?? "") && !(b as HTMLButtonElement).disabled)!;
+    fireEvent.click(other());
     expect(screen.getByTestId("unsaved-warning")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("120000");
-    fireEvent.click(screen.getByRole("button", { name: "← Back to tasks" }));
+    fireEvent.click(other());
     fireEvent.click(screen.getByRole("button", { name: "Discard and continue" }));
+    expect(screen.queryByTestId("unsaved-warning")).toBeNull();
     expect(await screen.findByTestId("needs-you")).toBeTruthy();
   });
 });

@@ -85,7 +85,6 @@ describe("a save is ONE write and ONE page read, and the whole editor is current
     type("Unit cost", "193.60"); type("Cost evidence", "Supplier quote"); type("Freight factor", "1");
     fireEvent.click(screen.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(screen.getByText(/1 task open/)).toBeTruthy()); // the heading line
-    expect(screen.getByText(/partial total R\s24\s232,00/)).toBeTruthy();
     expect(screen.getByTestId("header-total").textContent).toBe("R\u00a024\u00a0232,00");
     expect(screen.getByTestId("next-action").textContent).toMatch(/Open task 1 of 1|bulk tank/i);
     expect((screen.getByLabelText("Unit cost") as HTMLInputElement).value).toBe("193.60"); // the typed value stays

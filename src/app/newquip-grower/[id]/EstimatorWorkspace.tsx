@@ -17,9 +17,9 @@ import { applyEstimatorPricingAction, attestEstimatorRatesAction, getEstimatorPr
 import { AutoSummary, PricingExceptions, ReadyForVerification } from "./AutoPricingSections";
 import type { IndicativeComparison } from "@/newquip/pricing/comparison";
 import { DOOR_SIZES, isDoorSize } from "@/newquip/grower/door-sizes";
-import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, Rail, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
+import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
 import { Section } from "@/components/ui/Section";
-import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextActionBar, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
+import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextTaskHeading, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
 
 // NewQuip Phase 2: the ESTIMATOR WORKSPACE. It replaces the stacked Line decisions / Product mappings / Cin7 cost capture / Margin detail / Cost overrides / supplier-pricing forms for a quotation
 // whose supplier pricing is ON. Everything it shows comes from the existing bridge and pricing model; every save goes through the existing server actions (supplier pricing: one revision merged
@@ -208,7 +208,6 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   const doneLines = ws.complete.filter((c) => !needsEvidence(c) && !(autoLayout && c.autoReady));
   const openRows = ws.tasks.length + evidenceRows.length;
   const taskById = (id: string) => ws.tasks.find((t) => t.id === id);
-  const rail = ws.tasks.map((t) => ({ id: t.id, n: t.n, label: t.label }));
   const onNext = ((): (() => void) | null => {
     switch (ws.next.kind) {
       case "open_task": { const t = taskById(ws.next.taskId ?? ""); return t ? () => openTask(t) : null; }
@@ -274,15 +273,15 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   const plainSku = !!cur && !!editor && cur.kind !== "m75" && cur.kind !== "manual" && cur.kind !== "budget_basis" && cur.kind !== "package" && cur.kind !== "product";
   const curTask = cur ? taskById(cur.id) : undefined;
   const heading = (() => {
-    if (cur && lineOf(cur.id)) {
+    if (cur && lineOf(cur.id) && (curTask || ws.next.kind !== "open_task")) {
       const lbl = (lineOf(cur.id)?.label ?? cur.id).toLowerCase();
       const h = curTask ? (curTask.kind === "m75" ? "Enter the M75 system price" : curTask.kind === "cost" ? `Enter the supplier cost for ${lbl}` : curTask.kind === "product" ? `Choose and price ${lbl}` : curTask.kind === "manual" ? `Quote a manual price for ${lbl}` : `Confirm and cost ${lbl}`) : `Edit ${lbl}`;
       return <div role="status" data-testid="next-action" className="mt-1"><h2 className="text-3xl font-bold text-slate-900 max-sm:text-2xl" data-testid="next-action-headline">{h}</h2><p className="mt-1 text-sm text-slate-700">{openRows} item{openRows === 1 ? "" : "s"} to do. The effect on the total is shown beside the form before you save.</p></div>;
     }
-    return <div role="status" data-testid="next-action" className="mt-1"><h2 className="text-3xl font-bold text-slate-900 max-sm:text-2xl" data-testid="next-action-headline">{nextForBar.headline}</h2>{nextForBar.detail && <p className="mt-1 text-sm text-slate-700">{nextForBar.detail}</p>}{nextForBar.button && onNext && <Button type="button" className="mt-2 min-h-11" onClick={onNext}>{nextForBar.button}</Button>}</div>;
+    return <NextTaskHeading headline={nextForBar.headline} detail={nextForBar.detail ?? null} button={nextForBar.button ?? null} onAction={onNext} />;
   })();
   const work = cur && editor ? (
-    plainSku ? <div className="min-w-0" data-testid="work-area"><h3 className="sr-only" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{editor}</div>
+    plainSku ? <div className="min-w-0" data-testid="work-area"><h3 className="sr-only" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{editor}{curTask && <div className="mt-2"><ReadinessList value={curTask.indicators} /></div>}</div>
       : <div className="flex min-w-0 flex-col gap-3" data-testid="work-area">{queueNode}<div className="min-w-0"><h3 className="text-2xl font-bold" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{curTask && <div className="mb-3 mt-1"><ReadinessList value={curTask.indicators} /></div>}{editor}</div></div>
   ) : <div className="min-w-0" data-testid="work-area">{queueNode}</div>;
 
@@ -327,7 +326,6 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
         <section id="ws-final-review" className="rounded-xl border border-slate-200 bg-white p-4 text-sm" data-testid="final-review"><h3 className="font-bold">Final review</h3><p className="mt-1 text-slate-800">Check the commercial summary. Marking it reviewed is not a sign-off.</p><Button className="mt-2 min-h-11" onClick={p.onMarkReviewed}>Mark reviewed</Button></section>
       )}
           <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
-          <CostReview bundle={bundle} budget={p.budget} />
           <CostReview bundle={bundle} budget={p.budget} />
           <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />
           {p.supporting}

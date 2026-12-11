@@ -54,7 +54,8 @@ describe("final simplification: one compact header, one status per line, a compa
     const h = await screen.findByTestId("workspace-header");
     expect(h.textContent).toMatch(/Test12/);
     expect(screen.getByTestId("header-ref").textContent).toBe("NQ-Q-0033 rev 2");
-    expect(h.textContent).toMatch(/Spark12 roomsProject pricing/);
+    expect(screen.getByTestId("header-facts").textContent).toMatch(/12 roomsProject pricing/);
+    expect(h.textContent).toMatch(/Spark/);
     expect(screen.getByTestId("header-stage").textContent).toBe("ESTIMATOR REVIEW");
     expect(screen.getByTestId("header-total-label").textContent).toBe("PARTIAL TOTAL, EX VAT");
     expect(screen.getByTestId("header-confirmed").textContent).toBe("R\u00a05\u00a0132\u00a0000,00");

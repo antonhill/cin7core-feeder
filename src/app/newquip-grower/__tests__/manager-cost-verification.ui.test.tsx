@@ -71,7 +71,7 @@ const enabledControls = (root: ParentNode) => [...root.querySelectorAll("input,s
 const ALLOWED_BEFORE = (e: Element) => ALLOWED(e) && !PHASE_NAV(e);
 const PHASE_NAV = (e: Element) => !!e.closest('nav[aria-label="Quotation phases"]'); // phase navigation moved into the workspace header; it is not an editing control
 const COST_DETAIL_TOGGLE = (e: Element) => /^cost-detail-/.test(e.getAttribute("aria-controls") ?? ""); // a view-only expander of the Supplier cost review row, not an editing control
-const ALLOWED = (e: Element) => PHASE_NAV(e) || COST_DETAIL_TOGGLE(e) || /^Verify .+ cost$/.test(e.getAttribute("aria-label") ?? "") || /^Evidence checked/.test(name(e)) || ["verify-save", "verify-all", "attest-save"].includes(e.getAttribute("data-testid") ?? "") || /^Attest .* forward-cover rate$/.test(e.getAttribute("aria-label") ?? "");
+const ALLOWED = (e: Element) => PHASE_NAV(e) || /^Approve \d+ provisional/.test(name(e)) /* the Manager's own readiness approval, now inside Supporting details */ || COST_DETAIL_TOGGLE(e) || /^Verify .+ cost$/.test(e.getAttribute("aria-label") ?? "") || /^Evidence checked/.test(name(e)) || ["verify-save", "verify-all", "attest-save"].includes(e.getAttribute("data-testid") ?? "") || /^Attest .* forward-cover rate$/.test(e.getAttribute("aria-label") ?? "");
 
 describe("a genuine Manager (no Estimator role) on the REAL Stage 2 page", () => {
   it("can tick a verifiable cost, type evidence and submit the verification - and can edit NOTHING else in the supplier-pricing workspace", async () => {

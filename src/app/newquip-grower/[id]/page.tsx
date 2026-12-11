@@ -967,6 +967,281 @@ export default function QuoteEditorPage() {
       ); })();
   // Cost & Verify for the Estimator: one structure (header, next task, work, Review and sign off, ONE collapsed Supporting details). The audit / budget row moves inside it.
   const estCost = startUx || wsStage2;
+  const stage2Block = stage === 2 && !repPhase2 ? (
+        <>
+        {workspaceMode && budget && (
+          <>
+          {/* The announcements stay OUTSIDE the closed Details disclosure so a screen reader still hears them. */}
+          <p className="sr-only" role="status" aria-live="polite" data-testid="stage2-status-line">{wizard2.statusLine}{amountChange.changed && q.state === "ESTIMATOR_REVIEW" ? ` ${amountChange.text}` : ""}</p>
+          {awaitingRepReconfirm && stage === 2 && (
+            <div className="mb-4" data-testid="awaiting-rep-banner"><Alert tone="warning"><strong>Awaiting the Rep.</strong> Revision {q.revision}: confirmation withdrawn. It is read-only until the Rep reconfirms and resubmits.</Alert></div>
+          )}
+          <EstimatorWorkspace quoteId={id} state={q.state} revision={q.revision} confirmedCents={q.customer_confirmed_cents} signedOff={signedNow} draft={draft} budget={budget} pageDirty={dirty} canEdit={s2Edit && !awaitingRepReconfirm}
+            title={`${draft.siteName || "Quotation"} · ${draft.customerName || "Customer"}`} subtitle={`${cfg.rooms || 0} rooms · ${draft.quoteType === "project" ? "Project pricing" : "Day-to-day pricing"} · Revision ${q.revision} · Supplier pricing on`}
+            siteName={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customerName={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis={`${draft.quoteType === "project" ? "Project" : "Day-to-day"} pricing`}
+            workflow={roleBar()}
+            phases={<PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} />}
+            details={(
+              <>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="stage2-owner"><span className="font-semibold text-slate-900">Stage 2 is the Estimator&apos;s review.</span><span className="text-slate-800" data-testid="stage2-status-detail">{wizard2.statusLine}</span><OwnerTag role={wizard2.nextOwner} /><Status tone={READY_TONE[rd.state]}>Readiness: {rd.state}</Status>{commercial && !commercial.complete && <span data-testid="commercial-chip"><Status tone="warning">{commercial.headline}</Status></span>}</div>
+                {amountChange.changed && q.state === "ESTIMATOR_REVIEW" && <p className="text-amber-950" data-testid="amount-change-detail">{amountChange.text}</p>}
+                {q.state !== "MANAGER_APPROVED_FINAL" && !previewFailure && <PricingFeedbackNote feedback={pricingFeedback(budget, { canViewCommercials: !!view.viewer.canViewCommercials })} />}
+                {repSummary}
+                <StageNav compact={false} hideNext stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />
+              </>
+            )}
+            refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} saveDraft={wsSaveDraft} reload={reloadQuote} comparison={view.indicativeComparison ?? null}
+            signoff={wsStage2 ? signoffBlock : null} supporting={wsStage2 ? (
+              <>
+                {pricingNotice}
+                {(roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
+                <details className="rounded-xl border border-slate-200 bg-white px-4 py-2" data-testid="ws-record">
+                  <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Record: handoff comparison and pricing evidence</summary>
+                  <div className="space-y-4 pb-3">
+                    {canCommercials && view.indicativeComparison && <IndicativeComparisonPanel c={view.indicativeComparison} />}
+                    {canCommercials && view.manualPriceEvidence && <ManualEvidencePanel rows={view.manualPriceEvidence} />}
+                  </div>
+                </details>
+                {auditBudgetRow}
+              </>
+            ) : null} onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
+          </>
+        )}
+        {!workspaceMode && (
+        <>
+        <div className="mt-4 min-w-0 space-y-6">
+        <fieldset disabled={!s2Edit} className="min-w-0 space-y-6 border-0 p-0">
+          {/* Hidden steps stay mounted (hidden + inert): the requests and timers started on mount are the same whichever step is shown. A LOCKED step stays mounted too; show-all lists it as heading + reason. */}
+          <EstimatorSection wrap={startUx} id="mapping" number={1} title={SECTION_TITLE.mapping} status={sectionStatus("mapping").status} tone={sectionStatus("mapping").tone}><StepPanel railId="s2" stepId="mapping" number={visible2.indexOf("mapping") + 1} title={STAGE2_WIZARD_LABEL.mapping} current={step2Id === "mapping"} showAll={showAllSteps || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("mapping")} className="space-y-6">
+            {editWarning && <Alert tone="warning"><span data-testid="edit-clears-signoff">{editWarning}</span></Alert>}
+            {s2Edit && (
+              <div className="flex flex-wrap items-center gap-3" data-testid="step1-first-action">
+                <Button variant="secondary" className="min-h-11" onClick={confirmSourceBacked}>Confirm source-backed mappings</Button>
+                <span className="text-xs text-slate-700">Confirms the recommended product for every line the price list names. Packages that need your own decision (the LED light and the cup drinker) are not confirmed here: confirm each one below, after reading its composition. Anything it cannot confirm stays listed above.</span>
+              </div>
+            )}
+            {wizard2.steps.find((x) => x.id === "mapping")!.access === "edit" && q.state !== "MANAGER_APPROVED_FINAL" && mappingOpen.length > 0 && (
+              <details open className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="rep-waiting-banner">
+                <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 font-semibold"><span>{q.state === "REP_DRAFT" ? "Needed from you before the Rep can submit" : "Yours to resolve: the Rep has already submitted"}</span><span className="font-normal">· {mappingOpen.length} item{mappingOpen.length === 1 ? "" : "s"}</span></summary>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 lg:columns-2">{mappingOpen.map((m) => <li key={m} className="break-inside-avoid">{m}</li>)}</ul>
+                <p className="mt-1" data-testid="waiting-explain">{q.state === "REP_DRAFT" ? "The Rep cannot submit until these are done. Steps 2 to 4 open once the Rep has submitted." : "These are Estimator items by design. Sign-off stays disabled until they are resolved and the review is marked."}</p>
+              </details>
+            )}
+            <Panel>
+              <div className="flex flex-wrap items-center gap-3">
+                <PanelTitle>Quote readiness</PanelTitle>
+                <Status tone={READY_TONE[rd.state]}>{READINESS_LABEL[rd.state]}</Status>
+                {rd.reasons.length > 0 && <span className="text-xs text-slate-700">{rd.reasons.length} open item{rd.reasons.length === 1 ? "" : "s"}</span>}
+              </div>
+              {rd.reasons.length > 0 && (
+                <details className="mt-1" open={mappingOpen.length === 0}>
+                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Why it is not READY</summary>
+                  {rd.estimatorReasons.length > 0 && <><p className="mt-1 text-xs font-semibold text-slate-800">Estimator&apos;s items (yours)</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-red-700" data-testid="reasons-estimator">{rd.estimatorReasons.map((r) => <li key={r}>{nr(r)}</li>)}</ul></>}
+                  {rd.repReasons.length > 0 && <><p className="mt-1 text-xs font-semibold text-slate-800">Rep&apos;s items (the Rep resolves these)</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-800" data-testid="reasons-rep">{rd.repReasons.map((r) => <li key={r}>{nr(r)}</li>)}</ul></>}
+                </details>
+              )}
+              <details className="mt-3">
+                <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Readiness details</summary>
+                <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {(Object.keys(CAT_LABEL) as ReadinessCategory[]).map((c) => (
+                    <details key={c} className="rounded-lg border border-slate-200 p-3 open:col-span-2 md:open:col-span-2">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-600">{CAT_LABEL[c]}</span>
+                        <Status tone={rd.counts[c] > 0 ? CAT_TONE[c] : "neutral"}>{rd.counts[c]}</Status>
+                      </summary>
+                      {rd.items[c].length === 0 ? <p className="mt-2 text-xs text-slate-600">None.</p> : (
+                        <ul className="mt-2 space-y-1 text-xs text-slate-700">{rd.items[c].map((i, n) => <li key={n}><span className="font-medium">{i.label}</span> — {nr(i.detail)}</li>)}</ul>
+                      )}
+                    </details>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-slate-600">Manual-by-design items (feeder / drinker / slat quantities, M75, doors, tank, ventilation scope) only block the quote until the estimator supplies them.</p>
+              </details>
+            </Panel>
+
+            <Panel>
+              <PanelTitle>Line decisions (per room × {cfg.rooms || 0} rooms)</PanelTitle>
+              <p className="mt-2 text-sm text-slate-700" data-testid="rep-owned-note">Quantities are the Rep&apos;s (read-only here). You choose the Cin7 product for each line. To change a quantity, return the quotation to the Rep.</p>
+              <details className="mt-2 text-sm" data-testid="terms-help">
+                <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary">What do these terms mean?</summary>
+                <dl className="mt-1 max-w-3xl space-y-1 text-slate-800">
+                  <div><dt className="inline font-semibold">Source-backed:</dt> <dd className="inline">the price list names a product for this line; it stays a recommendation until you confirm it.</dd></div>
+                  <div><dt className="inline font-semibold">Workbook basis:</dt> <dd className="inline">the price comes from the NewQuip price workbook for the chosen pricing basis.</dd></div>
+                  <div><dt className="inline font-semibold">Default with override:</dt> <dd className="inline">the system suggests a quantity and the Rep typed a different one, with a reason.</dd></div>
+                  <div><dt className="inline font-semibold">Provisional:</dt> <dd className="inline">a temporary value used until a real price or product is confirmed.</dd></div>
+                </dl>
+              </details>
+              <LineDecisionsTable draft={draft} ev={ev} edit={edit} roles={roles} editable={s2Edit} mode="estimator" quantitiesEditable={false} />
+            </Panel>
+
+            <Panel>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <PanelTitle>Product mappings</PanelTitle>
+              </div>
+              <p className="mt-2 text-xs text-slate-600">Established catalogue products (bulk tank, feeder, slat, feed saver mat) are selected automatically; other source-backed SKUs are recommendations until you confirm them. A historic surrogate (e.g. FERAX for FORTIS 1.2) is never substituted.</p>
+              <ul className="mt-3 space-y-2 text-sm">
+                {ev.calc.lines.filter((l) => l.basis !== "not_selected").map((l) => {
+                  const exp = expectedSkuFor(l.itemKey, cfg.feederVariant);
+                  const pkg = packageFor(l.itemKey, templateRevisionOf(draft));
+                  const confirmed = draft.estimator.confirmedMappings[l.itemKey];
+                  const door = l.itemKey === "pvc_door";
+                  if (l.itemKey === "penning_package" || pkg?.estimatorPriced) return null;
+                  return (
+                    <li key={l.itemKey} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <span className="text-slate-700">{l.label}</span>
+                      {door ? (
+                        <select aria-label="Door product" value={confirmed ?? ""} onChange={(e) => edit((d) => { if (e.target.value) d.estimator.confirmedMappings.pvc_door = e.target.value; else delete d.estimator.confirmedMappings.pvc_door; })} className="h-11 rounded-md border border-slate-300 bg-white px-2 text-sm">
+                          <option value="">Select door product…</option>
+                          {manualSelectionSkusFor("pvc_door", templateRevisionOf(draft)).map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      ) : isOptionalItemKey(l.itemKey) ? (
+                        confirmed ? <Status tone="success">Mapped to {confirmed}</Status> : <Status tone="warning">Not chosen - choose the product in the Line decisions table above</Status>
+                      ) : pkg && !packageAutoConfirmable(pkg) ? (
+                        <PackageOwnConfirmation pkg={pkg} confirmed={draft.estimator.confirmedPackages.includes(l.itemKey)} canEdit={s2Edit}
+                          onChange={(yes) => edit((d) => { const rest = d.estimator.confirmedPackages.filter((k) => k !== l.itemKey); d.estimator.confirmedPackages = yes ? [...rest, l.itemKey] : rest; })} />
+                      ) : pkg ? (
+                        <Status tone={draft.estimator.confirmedPackages.includes(l.itemKey) ? "success" : "warning"}>{draft.estimator.confirmedPackages.includes(l.itemKey) ? "Package confirmed" : "Package unconfirmed"}</Status>
+                      ) : (
+                        isCatalogueDefaultItem(l.itemKey) && !confirmed && exp ? <Status tone="success">Standard catalogue product {exp} (automatic; checked again at sign-off)</Status>
+                          : <Status tone={confirmed && confirmed === exp ? "success" : "warning"}>{confirmed && confirmed === exp ? `Confirmed ${confirmed}` : `Recommended ${exp ?? "—"}`}</Status>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+
+            {ev.calc.lines.some((l) => l.itemKey === "penning_package" && l.basis !== "not_selected") && <PenningScopePanel scope={penningScope(cfg)} />}
+
+            {isEstimator && !final && templateRevisionOf(draft) === TEMPLATE_REVISION_LEGACY && <TemplateRevisionPanel quoteId={id} disabled={dirty} onAdopted={reloadQuote} />}
+
+            {(budget?.lines ?? []).some((b) => ["unmapped", "not_in_price_source", "supplier_quote_required", "package_unconfirmed", "package_incomplete"].includes(b.status) || b.pricedBy === "estimator_resolution") && (
+              <Panel>
+                <PanelTitle>Manual quotation prices — exceptions to the approved price source</PanelTitle>
+                <p className="mt-2 text-xs text-slate-600">A line the price source cannot price (no SKU yet, not in the workbook, or a zero price needing a supplier quote) is never quoted at R0. Enter the commercial unit price and why (e.g. “Supplier quote dated … for this product; the price source has no usable price”). It is an exceptional quote input: it is labelled as manual wherever it appears, recorded with who entered it and when, shown to the approver, and never written back to Cin7 or the price snapshot. Only an Estimator or Manager can enter one.</p>
+                <div className="mt-4 space-y-4">
+                  {(budget?.lines ?? []).filter((b) => ["unmapped", "not_in_price_source", "supplier_quote_required", "package_unconfirmed", "package_incomplete"].includes(b.status) || b.pricedBy === "estimator_resolution").map((b) => {
+                    const k = b.itemKey as GrowerItemKey;
+                    const r = draft.estimator.priceResolutions[k];
+                    return (
+                      <div key={b.itemKey} className="grid items-end gap-3 md:grid-cols-[minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(0,36rem)]">
+                        <div><div className="text-sm font-medium text-slate-900">{b.label}</div><div className="text-xs text-amber-700">{nr(b.reason)}</div></div>
+                        <NumField label="Unit price" ariaLabel={`Unit price for ${b.label}`} unit="R ex VAT" value={r?.unitPriceExVat ?? null} onChange={(v) => edit((d) => { d.estimator.priceResolutions = { ...d.estimator.priceResolutions, [k]: { unitPriceExVat: v ?? 0, reason: d.estimator.priceResolutions[k]?.reason ?? "" } }; })} />
+                        <TextField label="Reason" ariaLabel={`Reason for the manual price of ${b.label}`} value={r?.reason ?? ""} onChange={(v) => edit((d) => { d.estimator.priceResolutions = { ...d.estimator.priceResolutions, [k]: { unitPriceExVat: d.estimator.priceResolutions[k]?.unitPriceExVat ?? 0, reason: v } }; })} hint={r && !r.reason.trim() ? "A reason is required before this price is used." : undefined} />
+                        {r?.by && <span className="text-xs text-slate-600 md:col-span-3">Entered by {r.by}{r.at ? ` at ${formatSast(r.at)}` : ""}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </Panel>
+            )}
+
+            {!canCommercials && scopePanel}
+            {!canCommercials && totalsPanel}
+          </StepPanel></EstimatorSection>
+        </fieldset>
+
+          {canCommercials && (
+            <EstimatorSection wrap={startUx} id="costs" number={2} title={SECTION_TITLE.costs} status={sectionStatus("costs").status} tone={sectionStatus("costs").tone}><StepPanel railId="s2" stepId="costs" number={visible2.indexOf("costs") + 1} title={STAGE2_WIZARD_LABEL.costs} current={step2Id === "costs"} showAll={showAllSteps || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("costs")} className="space-y-6">
+              {editWarning && <Alert tone="warning"><span data-testid="edit-clears-signoff-costs">{editWarning}</span></Alert>}
+              {costNextAction && <CostVerifyBanner action={costNextAction} />}
+              {(roles.has("estimator") || roles.has("manager")) && !startUx && (
+                <div data-supplier-pricing={p2Status ? "primary" : "optional"}>
+                  <Disclosure testId="disc-supplier-pricing" forceOpen={!!p2Status} title={p2Status ? "Supplier pricing and verification" : "Supplier pricing (Estimator workspace)"} summary={p2Status ? "The supplier costs, exchange rates, freight and markup this quotation is priced from, and their independent verification." : "Supplier, currency, cost, exchange rate and forward cover, freight, markup and margin per SKU; original versus revised price. Off unless you switch it on for this quotation."}>
+                    <EstimatorPricingPanel quoteId={id} takeOpening={takeOpening} unsaved={dirty} editable={s2Edit} refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} reload={() => { void getGrowerQuoteAction(id).then((r) => { if (r.ok && r.data) adopt(r.data, true); }); }} />
+                  </Disclosure>
+                </div>
+              )}
+              {/* Everything below the supplier-pricing workspace stays Estimator-only: it keeps the disabled fieldset. The workspace itself sits OUTSIDE it (its editing controls are gated by `editable`) so a Manager can run the independent verification. */}
+              {/* The legacy Cin7 cost capture sits OUTSIDE the Stage-2 disabled fieldset: each of its controls is gated by role (Estimator mutations, Manager waiver), so a Manager can use the waiver the server allows them. */}
+              {!poc && !p2Status && !startUx && (<Disclosure testId="disc-cost-capture" title="Cin7 cost capture and FX rates" summary={costingIncomplete ? (marginInfo && marginInfo.missing > 0 ? `Costs are incomplete for ${marginInfo.missing} line${marginInfo.missing === 1 ? "" : "s"}: capture or enter them here` : `Costing is incomplete: ${costingReason ?? "supplier costs are unresolved"}`) : "Latest supplier prices from Cin7, exchange rates and exceptions"} attention={costingIncomplete}>
+                {final ? <CostPanel quoteId={id} roles={costPanelRoles} /> : <CostPanel quoteId={id} unsaved={dirty} previewDraft={dirty ? previewedFor : null} roles={costPanelRoles} />}
+              </Disclosure>)}
+              <fieldset disabled={!s2Edit} className="min-w-0 space-y-6 border-0 p-0">
+              {!p2Status && marginInfo && marginInfo.exempt.length > 0 && <p className="text-sm text-slate-800" data-testid="est-priced-note">Estimator-priced (no supplier cost by design): {marginInfo.exempt.join("; ")}. They keep the margin indicative; they are not missing costs.</p>}
+              {totalsPanel}
+              {/* The detail sits in labelled disclosures (closed unless something needs attention); they stay mounted, so nothing is requested differently. */}
+              <Disclosure testId="disc-scope" title="Physical scope" summary="What will be supplied and installed, line by line (read-only evidence)">{scopePanel}</Disclosure>
+              {!p2Status && budget && !startUx && (
+                <Disclosure testId="disc-margin" title="Margin detail" summary={marginIncomplete ? `${marginLabel}: ${marginNote}` : "Product, package, section and project margins (price-list basis)"} attention={marginIncomplete || incompleteOverrides}>
+                  <div aria-busy={recalculating}><MarginPanel budget={budget} draft={draft} final={final} frozen={q.accepted_baseline?.internalMargin} editable={s2Edit} edit={edit} /></div>
+                </Disclosure>
+              )}
+              {!final && !p2Status && <Alert tone="info">SKU mapping and Cin7 cost capture open after approval.</Alert>}
+              </fieldset>
+              {p2Status && (
+                <LegacyCostingDisclosure defaultOpen={incompleteOverrides}>
+                  <CostPanel quoteId={id} roles={costPanelRoles} {...(final ? {} : { unsaved: dirty, previewDraft: dirty ? previewedFor : null })} />
+                  {budget && <fieldset disabled={!s2Edit} className="min-w-0 border-0 p-0"><MarginPanel budget={budget} draft={draft} final={final} frozen={q.accepted_baseline?.internalMargin} editable={s2Edit} edit={edit} /></fieldset>}
+                  {!final && <p className="text-xs text-slate-700">SKU mapping and the Cin7 latest-supplier-price capture work on the frozen physical scope, so they open for the Estimator once the quotation is approved.</p>}
+                </LegacyCostingDisclosure>
+              )}
+            </StepPanel></EstimatorSection>
+          )}
+        </div>
+
+        {canCommercials && (
+          <EstimatorSection wrap={startUx} id="final" number={3} title={SECTION_TITLE.final} status={sectionStatus("final").status} tone={sectionStatus("final").tone}><StepPanel railId="s2" stepId="final" number={visible2.indexOf("final") + 1} title={STAGE2_WIZARD_LABEL.final} current={step2Id === "final"} showAll={showAllSteps || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("final")} className="mt-6 space-y-6">
+            <Panel>
+              <h3 className="sr-only">Final review</h3>
+              <div className="mt-3" data-testid="cost-ack">
+                {costNeedsMark && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Button type="button" id="cost-ack-btn" aria-describedby="cost-ack-explain" className="min-h-11" onClick={markReviewed}>Mark reviewed &amp; continue</Button>
+                    <p id="cost-ack-explain" className="min-w-0 flex-1 text-sm text-slate-800">{ACK_EXPLAIN}</p>
+                  </div>
+                )}
+                {costAcknowledged && <p id="cost-ack-done" tabIndex={-1} className="text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-primary" data-testid="cost-ack-done">Marked reviewed for this session (not saved - repeat after a reload before signing off). It is not a sign-off.</p>}
+                {finalStepDone && !costAcknowledged && <p className="text-sm font-semibold text-slate-900" data-testid="final-reviewed">{final ? "Reviewed and approved." : "Reviewed: the Estimator sign-off is current."}</p>}
+                {finalBlocked && (
+                  <div className="space-y-2">
+                    <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="cost-ack-blocked">{finalBlockText}</p>
+                    {isEstimator && q.state === "ESTIMATOR_REVIEW" && <p className="text-sm text-slate-800">If it has to go back instead, use <button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary underline" onClick={() => goStep2Id("signoff")}>Sign-off or return</button> to return it to the Rep.</p>}
+                  </div>
+                )}
+              </div>
+              {commercial && !commercial.complete && (
+                <details open className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="not-commercially-ready">
+                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold">{commercial.headline}</summary>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5">{commercial.items.map((x) => <li key={x.text}><b>{x.owner}:</b> {x.text}</li>)}</ul>
+                </details>
+              )}
+              {isEstimator && !poc && q.state === "ESTIMATOR_REVIEW" && <div className="mt-4" data-testid="bx-note"><BaselineExceptionNote view={view.baselineException} /><UnmappedTypedPriceNote view={view.baselineException} /></div>}
+              {costingSrv?.acceptedIncomplete && <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="costing-accepted-incomplete">{costingAcceptedIncompleteText(costingSrv.acceptedIncomplete)}</p>}
+              <FinalReviewChecklist items={finalChecklist} />
+              {isEstimator && q.state === "ESTIMATOR_REVIEW" && <p className="mt-3 text-xs text-slate-700" data-testid="session-only-note">&ldquo;Mark reviewed&rdquo; is kept on this screen for this session only: it is not saved, and after a reload you mark it again. Signing off needs it in the same session, so repeat it after a reload. Returning the quote to the Rep never does.</p>}
+            </Panel>
+          </StepPanel></EstimatorSection>
+        )}
+        </>
+        )}
+
+        {!startUx && !wsStage2 && signoffBlock}
+
+        {!showAllSteps && !workspaceMode && !startUx && (
+        <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:-mx-6 md:px-6" data-testid="step-buttons">
+          {step2Cur > 1 ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStep2Id(visible2[step2Cur - 2])}>Back</Button> : <span />}
+          {(() => {
+            const nextId = visible2[step2Cur];
+            if (!nextId) return <span />;
+            const nx = step2Access(nextId);
+            if (nx.access === "locked") return (
+              <div className="flex max-w-xl flex-col items-end gap-1">
+                <Button type="button" className="min-h-11" disabled aria-describedby="next-why">Next: {STAGE2_WIZARD_LABEL[nextId]}</Button>
+                <p id="next-why" className="text-right text-sm text-amber-900" data-testid="next-blocked">{nx.blockedBy.join(" ")}</p>
+              </div>
+            );
+            // On Final review there is NO plain Next for the Estimator until the review is marked: "Mark reviewed & continue" (in the panel) is the only way forward. A viewer who cannot mark it just navigates.
+            if (step2Id === "final" && (costNeedsMark || (finalBlocked && isEstimator))) return <span />;
+            // A viewer who cannot act here (Manager, observer) only INSPECTS: the way on is secondary and records nothing. A Rep has nothing to do in Stage 2 at all: no way on, only back to their own stage.
+            if (!isEstimator && !roles.has("manager") && roles.has("rep")) return <span />;
+            return <Button type="button" variant={isEstimator ? "primary" : "secondary"} className="min-h-11" onClick={() => goStep2Id(nextId)}>Next: {STAGE2_WIZARD_LABEL[nextId]}</Button>;
+          })()}
+          {!isEstimator && !roles.has("manager") && roles.has("rep") && <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStage(1)}>Return to Stage 1</Button>}
+        </div>
+        )}
+        </>
+  ) : null;
   return (
     <main className={pageContainerClass("data")}>
       {/* One compact line instead of the large page header: the title stays (the page's h1), then the way back and the quotation reference. */}
@@ -1091,6 +1366,7 @@ export default function QuoteEditorPage() {
               {stage > 1 && (roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
               {pricingNotice}
               <div data-testid="start-save-row">{s2Edit && saveRow("")}{s2Edit && saveWhy && <p className="mt-1 text-sm text-slate-800" data-testid="start-save-why">{saveWhy}</p>}</div>
+              {stage2Block}
               {auditBudgetRow}
             </div>
           </details>
@@ -1368,281 +1644,7 @@ export default function QuoteEditorPage() {
       )}
 
       {/* ───────────── 2 · ESTIMATOR REVIEW ───────────── */}
-      {stage === 2 && !repPhase2 && !startUx && (
-        <>
-        {workspaceMode && budget && (
-          <>
-          {/* The announcements stay OUTSIDE the closed Details disclosure so a screen reader still hears them. */}
-          <p className="sr-only" role="status" aria-live="polite" data-testid="stage2-status-line">{wizard2.statusLine}{amountChange.changed && q.state === "ESTIMATOR_REVIEW" ? ` ${amountChange.text}` : ""}</p>
-          {awaitingRepReconfirm && stage === 2 && (
-            <div className="mb-4" data-testid="awaiting-rep-banner"><Alert tone="warning"><strong>Awaiting the Rep.</strong> Revision {q.revision}: confirmation withdrawn. It is read-only until the Rep reconfirms and resubmits.</Alert></div>
-          )}
-          <EstimatorWorkspace quoteId={id} state={q.state} revision={q.revision} confirmedCents={q.customer_confirmed_cents} signedOff={signedNow} draft={draft} budget={budget} pageDirty={dirty} canEdit={s2Edit && !awaitingRepReconfirm}
-            title={`${draft.siteName || "Quotation"} · ${draft.customerName || "Customer"}`} subtitle={`${cfg.rooms || 0} rooms · ${draft.quoteType === "project" ? "Project pricing" : "Day-to-day pricing"} · Revision ${q.revision} · Supplier pricing on`}
-            siteName={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customerName={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis={`${draft.quoteType === "project" ? "Project" : "Day-to-day"} pricing`}
-            workflow={roleBar()}
-            phases={<PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} />}
-            details={(
-              <>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="stage2-owner"><span className="font-semibold text-slate-900">Stage 2 is the Estimator&apos;s review.</span><span className="text-slate-800" data-testid="stage2-status-detail">{wizard2.statusLine}</span><OwnerTag role={wizard2.nextOwner} /><Status tone={READY_TONE[rd.state]}>Readiness: {rd.state}</Status>{commercial && !commercial.complete && <span data-testid="commercial-chip"><Status tone="warning">{commercial.headline}</Status></span>}</div>
-                {amountChange.changed && q.state === "ESTIMATOR_REVIEW" && <p className="text-amber-950" data-testid="amount-change-detail">{amountChange.text}</p>}
-                {q.state !== "MANAGER_APPROVED_FINAL" && !previewFailure && <PricingFeedbackNote feedback={pricingFeedback(budget, { canViewCommercials: !!view.viewer.canViewCommercials })} />}
-                {repSummary}
-                <StageNav compact={false} hideNext stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />
-              </>
-            )}
-            refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} saveDraft={wsSaveDraft} reload={reloadQuote} comparison={view.indicativeComparison ?? null}
-            signoff={wsStage2 ? signoffBlock : null} supporting={wsStage2 ? (
-              <>
-                {pricingNotice}
-                {(roles.has("estimator") || roles.has("manager")) && <div><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
-                <details className="rounded-xl border border-slate-200 bg-white px-4 py-2" data-testid="ws-record">
-                  <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Record: handoff comparison and pricing evidence</summary>
-                  <div className="space-y-4 pb-3">
-                    {canCommercials && view.indicativeComparison && <IndicativeComparisonPanel c={view.indicativeComparison} />}
-                    {canCommercials && view.manualPriceEvidence && <ManualEvidencePanel rows={view.manualPriceEvidence} />}
-                  </div>
-                </details>
-                {auditBudgetRow}
-              </>
-            ) : null} onGoSignoff={() => document.getElementById("ws-signoff")?.scrollIntoView({ behavior: "smooth" })} onGoApproval={() => goStage(3)} reviewNeeded={costNeedsMark} onMarkReviewed={markReviewed} onDirtyChange={setWsDirty} />
-          </>
-        )}
-        {!workspaceMode && (
-        <>
-        <div className="mt-4 min-w-0 space-y-6">
-        <fieldset disabled={!s2Edit} className="min-w-0 space-y-6 border-0 p-0">
-          {/* Hidden steps stay mounted (hidden + inert): the requests and timers started on mount are the same whichever step is shown. A LOCKED step stays mounted too; show-all lists it as heading + reason. */}
-          <EstimatorSection wrap={startUx} id="mapping" number={1} title={SECTION_TITLE.mapping} status={sectionStatus("mapping").status} tone={sectionStatus("mapping").tone}><StepPanel railId="s2" stepId="mapping" number={visible2.indexOf("mapping") + 1} title={STAGE2_WIZARD_LABEL.mapping} current={step2Id === "mapping"} showAll={showAllSteps || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("mapping")} className="space-y-6">
-            {editWarning && <Alert tone="warning"><span data-testid="edit-clears-signoff">{editWarning}</span></Alert>}
-            {s2Edit && (
-              <div className="flex flex-wrap items-center gap-3" data-testid="step1-first-action">
-                <Button variant="secondary" className="min-h-11" onClick={confirmSourceBacked}>Confirm source-backed mappings</Button>
-                <span className="text-xs text-slate-700">Confirms the recommended product for every line the price list names. Packages that need your own decision (the LED light and the cup drinker) are not confirmed here: confirm each one below, after reading its composition. Anything it cannot confirm stays listed above.</span>
-              </div>
-            )}
-            {wizard2.steps.find((x) => x.id === "mapping")!.access === "edit" && q.state !== "MANAGER_APPROVED_FINAL" && mappingOpen.length > 0 && (
-              <details open className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="rep-waiting-banner">
-                <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 font-semibold"><span>{q.state === "REP_DRAFT" ? "Needed from you before the Rep can submit" : "Yours to resolve: the Rep has already submitted"}</span><span className="font-normal">· {mappingOpen.length} item{mappingOpen.length === 1 ? "" : "s"}</span></summary>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 lg:columns-2">{mappingOpen.map((m) => <li key={m} className="break-inside-avoid">{m}</li>)}</ul>
-                <p className="mt-1" data-testid="waiting-explain">{q.state === "REP_DRAFT" ? "The Rep cannot submit until these are done. Steps 2 to 4 open once the Rep has submitted." : "These are Estimator items by design. Sign-off stays disabled until they are resolved and the review is marked."}</p>
-              </details>
-            )}
-            <Panel>
-              <div className="flex flex-wrap items-center gap-3">
-                <PanelTitle>Quote readiness</PanelTitle>
-                <Status tone={READY_TONE[rd.state]}>{READINESS_LABEL[rd.state]}</Status>
-                {rd.reasons.length > 0 && <span className="text-xs text-slate-700">{rd.reasons.length} open item{rd.reasons.length === 1 ? "" : "s"}</span>}
-              </div>
-              {rd.reasons.length > 0 && (
-                <details className="mt-1" open={mappingOpen.length === 0}>
-                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Why it is not READY</summary>
-                  {rd.estimatorReasons.length > 0 && <><p className="mt-1 text-xs font-semibold text-slate-800">Estimator&apos;s items (yours)</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-red-700" data-testid="reasons-estimator">{rd.estimatorReasons.map((r) => <li key={r}>{nr(r)}</li>)}</ul></>}
-                  {rd.repReasons.length > 0 && <><p className="mt-1 text-xs font-semibold text-slate-800">Rep&apos;s items (the Rep resolves these)</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-800" data-testid="reasons-rep">{rd.repReasons.map((r) => <li key={r}>{nr(r)}</li>)}</ul></>}
-                </details>
-              )}
-              <details className="mt-3">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Readiness details</summary>
-                <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {(Object.keys(CAT_LABEL) as ReadinessCategory[]).map((c) => (
-                    <details key={c} className="rounded-lg border border-slate-200 p-3 open:col-span-2 md:open:col-span-2">
-                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-600">{CAT_LABEL[c]}</span>
-                        <Status tone={rd.counts[c] > 0 ? CAT_TONE[c] : "neutral"}>{rd.counts[c]}</Status>
-                      </summary>
-                      {rd.items[c].length === 0 ? <p className="mt-2 text-xs text-slate-600">None.</p> : (
-                        <ul className="mt-2 space-y-1 text-xs text-slate-700">{rd.items[c].map((i, n) => <li key={n}><span className="font-medium">{i.label}</span> — {nr(i.detail)}</li>)}</ul>
-                      )}
-                    </details>
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-slate-600">Manual-by-design items (feeder / drinker / slat quantities, M75, doors, tank, ventilation scope) only block the quote until the estimator supplies them.</p>
-              </details>
-            </Panel>
-
-            <Panel>
-              <PanelTitle>Line decisions (per room × {cfg.rooms || 0} rooms)</PanelTitle>
-              <p className="mt-2 text-sm text-slate-700" data-testid="rep-owned-note">Quantities are the Rep&apos;s (read-only here). You choose the Cin7 product for each line. To change a quantity, return the quotation to the Rep.</p>
-              <details className="mt-2 text-sm" data-testid="terms-help">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-primary">What do these terms mean?</summary>
-                <dl className="mt-1 max-w-3xl space-y-1 text-slate-800">
-                  <div><dt className="inline font-semibold">Source-backed:</dt> <dd className="inline">the price list names a product for this line; it stays a recommendation until you confirm it.</dd></div>
-                  <div><dt className="inline font-semibold">Workbook basis:</dt> <dd className="inline">the price comes from the NewQuip price workbook for the chosen pricing basis.</dd></div>
-                  <div><dt className="inline font-semibold">Default with override:</dt> <dd className="inline">the system suggests a quantity and the Rep typed a different one, with a reason.</dd></div>
-                  <div><dt className="inline font-semibold">Provisional:</dt> <dd className="inline">a temporary value used until a real price or product is confirmed.</dd></div>
-                </dl>
-              </details>
-              <LineDecisionsTable draft={draft} ev={ev} edit={edit} roles={roles} editable={s2Edit} mode="estimator" quantitiesEditable={false} />
-            </Panel>
-
-            <Panel>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <PanelTitle>Product mappings</PanelTitle>
-              </div>
-              <p className="mt-2 text-xs text-slate-600">Established catalogue products (bulk tank, feeder, slat, feed saver mat) are selected automatically; other source-backed SKUs are recommendations until you confirm them. A historic surrogate (e.g. FERAX for FORTIS 1.2) is never substituted.</p>
-              <ul className="mt-3 space-y-2 text-sm">
-                {ev.calc.lines.filter((l) => l.basis !== "not_selected").map((l) => {
-                  const exp = expectedSkuFor(l.itemKey, cfg.feederVariant);
-                  const pkg = packageFor(l.itemKey, templateRevisionOf(draft));
-                  const confirmed = draft.estimator.confirmedMappings[l.itemKey];
-                  const door = l.itemKey === "pvc_door";
-                  if (l.itemKey === "penning_package" || pkg?.estimatorPriced) return null;
-                  return (
-                    <li key={l.itemKey} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                      <span className="text-slate-700">{l.label}</span>
-                      {door ? (
-                        <select aria-label="Door product" value={confirmed ?? ""} onChange={(e) => edit((d) => { if (e.target.value) d.estimator.confirmedMappings.pvc_door = e.target.value; else delete d.estimator.confirmedMappings.pvc_door; })} className="h-11 rounded-md border border-slate-300 bg-white px-2 text-sm">
-                          <option value="">Select door product…</option>
-                          {manualSelectionSkusFor("pvc_door", templateRevisionOf(draft)).map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      ) : isOptionalItemKey(l.itemKey) ? (
-                        confirmed ? <Status tone="success">Mapped to {confirmed}</Status> : <Status tone="warning">Not chosen - choose the product in the Line decisions table above</Status>
-                      ) : pkg && !packageAutoConfirmable(pkg) ? (
-                        <PackageOwnConfirmation pkg={pkg} confirmed={draft.estimator.confirmedPackages.includes(l.itemKey)} canEdit={s2Edit}
-                          onChange={(yes) => edit((d) => { const rest = d.estimator.confirmedPackages.filter((k) => k !== l.itemKey); d.estimator.confirmedPackages = yes ? [...rest, l.itemKey] : rest; })} />
-                      ) : pkg ? (
-                        <Status tone={draft.estimator.confirmedPackages.includes(l.itemKey) ? "success" : "warning"}>{draft.estimator.confirmedPackages.includes(l.itemKey) ? "Package confirmed" : "Package unconfirmed"}</Status>
-                      ) : (
-                        isCatalogueDefaultItem(l.itemKey) && !confirmed && exp ? <Status tone="success">Standard catalogue product {exp} (automatic; checked again at sign-off)</Status>
-                          : <Status tone={confirmed && confirmed === exp ? "success" : "warning"}>{confirmed && confirmed === exp ? `Confirmed ${confirmed}` : `Recommended ${exp ?? "—"}`}</Status>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </Panel>
-
-            {ev.calc.lines.some((l) => l.itemKey === "penning_package" && l.basis !== "not_selected") && <PenningScopePanel scope={penningScope(cfg)} />}
-
-            {isEstimator && !final && templateRevisionOf(draft) === TEMPLATE_REVISION_LEGACY && <TemplateRevisionPanel quoteId={id} disabled={dirty} onAdopted={reloadQuote} />}
-
-            {(budget?.lines ?? []).some((b) => ["unmapped", "not_in_price_source", "supplier_quote_required", "package_unconfirmed", "package_incomplete"].includes(b.status) || b.pricedBy === "estimator_resolution") && (
-              <Panel>
-                <PanelTitle>Manual quotation prices — exceptions to the approved price source</PanelTitle>
-                <p className="mt-2 text-xs text-slate-600">A line the price source cannot price (no SKU yet, not in the workbook, or a zero price needing a supplier quote) is never quoted at R0. Enter the commercial unit price and why (e.g. “Supplier quote dated … for this product; the price source has no usable price”). It is an exceptional quote input: it is labelled as manual wherever it appears, recorded with who entered it and when, shown to the approver, and never written back to Cin7 or the price snapshot. Only an Estimator or Manager can enter one.</p>
-                <div className="mt-4 space-y-4">
-                  {(budget?.lines ?? []).filter((b) => ["unmapped", "not_in_price_source", "supplier_quote_required", "package_unconfirmed", "package_incomplete"].includes(b.status) || b.pricedBy === "estimator_resolution").map((b) => {
-                    const k = b.itemKey as GrowerItemKey;
-                    const r = draft.estimator.priceResolutions[k];
-                    return (
-                      <div key={b.itemKey} className="grid items-end gap-3 md:grid-cols-[minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(0,36rem)]">
-                        <div><div className="text-sm font-medium text-slate-900">{b.label}</div><div className="text-xs text-amber-700">{nr(b.reason)}</div></div>
-                        <NumField label="Unit price" ariaLabel={`Unit price for ${b.label}`} unit="R ex VAT" value={r?.unitPriceExVat ?? null} onChange={(v) => edit((d) => { d.estimator.priceResolutions = { ...d.estimator.priceResolutions, [k]: { unitPriceExVat: v ?? 0, reason: d.estimator.priceResolutions[k]?.reason ?? "" } }; })} />
-                        <TextField label="Reason" ariaLabel={`Reason for the manual price of ${b.label}`} value={r?.reason ?? ""} onChange={(v) => edit((d) => { d.estimator.priceResolutions = { ...d.estimator.priceResolutions, [k]: { unitPriceExVat: d.estimator.priceResolutions[k]?.unitPriceExVat ?? 0, reason: v } }; })} hint={r && !r.reason.trim() ? "A reason is required before this price is used." : undefined} />
-                        {r?.by && <span className="text-xs text-slate-600 md:col-span-3">Entered by {r.by}{r.at ? ` at ${formatSast(r.at)}` : ""}</span>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </Panel>
-            )}
-
-            {!canCommercials && scopePanel}
-            {!canCommercials && totalsPanel}
-          </StepPanel></EstimatorSection>
-        </fieldset>
-
-          {canCommercials && (
-            <EstimatorSection wrap={startUx} id="costs" number={2} title={SECTION_TITLE.costs} status={sectionStatus("costs").status} tone={sectionStatus("costs").tone}><StepPanel railId="s2" stepId="costs" number={visible2.indexOf("costs") + 1} title={STAGE2_WIZARD_LABEL.costs} current={step2Id === "costs"} showAll={showAllSteps || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("costs")} className="space-y-6">
-              {editWarning && <Alert tone="warning"><span data-testid="edit-clears-signoff-costs">{editWarning}</span></Alert>}
-              {costNextAction && <CostVerifyBanner action={costNextAction} />}
-              {(roles.has("estimator") || roles.has("manager")) && !startUx && (
-                <div data-supplier-pricing={p2Status ? "primary" : "optional"}>
-                  <Disclosure testId="disc-supplier-pricing" forceOpen={!!p2Status} title={p2Status ? "Supplier pricing and verification" : "Supplier pricing (Estimator workspace)"} summary={p2Status ? "The supplier costs, exchange rates, freight and markup this quotation is priced from, and their independent verification." : "Supplier, currency, cost, exchange rate and forward cover, freight, markup and margin per SKU; original versus revised price. Off unless you switch it on for this quotation."}>
-                    <EstimatorPricingPanel quoteId={id} takeOpening={takeOpening} unsaved={dirty} editable={s2Edit} refreshKey={`${q.draft_hash}|${q.revision}|${q.state}`} reload={() => { void getGrowerQuoteAction(id).then((r) => { if (r.ok && r.data) adopt(r.data, true); }); }} />
-                  </Disclosure>
-                </div>
-              )}
-              {/* Everything below the supplier-pricing workspace stays Estimator-only: it keeps the disabled fieldset. The workspace itself sits OUTSIDE it (its editing controls are gated by `editable`) so a Manager can run the independent verification. */}
-              {/* The legacy Cin7 cost capture sits OUTSIDE the Stage-2 disabled fieldset: each of its controls is gated by role (Estimator mutations, Manager waiver), so a Manager can use the waiver the server allows them. */}
-              {!poc && !p2Status && !startUx && (<Disclosure testId="disc-cost-capture" title="Cin7 cost capture and FX rates" summary={costingIncomplete ? (marginInfo && marginInfo.missing > 0 ? `Costs are incomplete for ${marginInfo.missing} line${marginInfo.missing === 1 ? "" : "s"}: capture or enter them here` : `Costing is incomplete: ${costingReason ?? "supplier costs are unresolved"}`) : "Latest supplier prices from Cin7, exchange rates and exceptions"} attention={costingIncomplete}>
-                {final ? <CostPanel quoteId={id} roles={costPanelRoles} /> : <CostPanel quoteId={id} unsaved={dirty} previewDraft={dirty ? previewedFor : null} roles={costPanelRoles} />}
-              </Disclosure>)}
-              <fieldset disabled={!s2Edit} className="min-w-0 space-y-6 border-0 p-0">
-              {!p2Status && marginInfo && marginInfo.exempt.length > 0 && <p className="text-sm text-slate-800" data-testid="est-priced-note">Estimator-priced (no supplier cost by design): {marginInfo.exempt.join("; ")}. They keep the margin indicative; they are not missing costs.</p>}
-              {totalsPanel}
-              {/* The detail sits in labelled disclosures (closed unless something needs attention); they stay mounted, so nothing is requested differently. */}
-              <Disclosure testId="disc-scope" title="Physical scope" summary="What will be supplied and installed, line by line (read-only evidence)">{scopePanel}</Disclosure>
-              {!p2Status && budget && !startUx && (
-                <Disclosure testId="disc-margin" title="Margin detail" summary={marginIncomplete ? `${marginLabel}: ${marginNote}` : "Product, package, section and project margins (price-list basis)"} attention={marginIncomplete || incompleteOverrides}>
-                  <div aria-busy={recalculating}><MarginPanel budget={budget} draft={draft} final={final} frozen={q.accepted_baseline?.internalMargin} editable={s2Edit} edit={edit} /></div>
-                </Disclosure>
-              )}
-              {!final && !p2Status && <Alert tone="info">SKU mapping and Cin7 cost capture open after approval.</Alert>}
-              </fieldset>
-              {p2Status && (
-                <LegacyCostingDisclosure defaultOpen={incompleteOverrides}>
-                  <CostPanel quoteId={id} roles={costPanelRoles} {...(final ? {} : { unsaved: dirty, previewDraft: dirty ? previewedFor : null })} />
-                  {budget && <fieldset disabled={!s2Edit} className="min-w-0 border-0 p-0"><MarginPanel budget={budget} draft={draft} final={final} frozen={q.accepted_baseline?.internalMargin} editable={s2Edit} edit={edit} /></fieldset>}
-                  {!final && <p className="text-xs text-slate-700">SKU mapping and the Cin7 latest-supplier-price capture work on the frozen physical scope, so they open for the Estimator once the quotation is approved.</p>}
-                </LegacyCostingDisclosure>
-              )}
-            </StepPanel></EstimatorSection>
-          )}
-        </div>
-
-        {canCommercials && (
-          <EstimatorSection wrap={startUx} id="final" number={3} title={SECTION_TITLE.final} status={sectionStatus("final").status} tone={sectionStatus("final").tone}><StepPanel railId="s2" stepId="final" number={visible2.indexOf("final") + 1} title={STAGE2_WIZARD_LABEL.final} current={step2Id === "final"} showAll={showAllSteps || startUx} headingClassName={startUx ? "sr-only" : "col-span-full"} locked={lockedFor2("final")} className="mt-6 space-y-6">
-            <Panel>
-              <h3 className="sr-only">Final review</h3>
-              <div className="mt-3" data-testid="cost-ack">
-                {costNeedsMark && (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <Button type="button" id="cost-ack-btn" aria-describedby="cost-ack-explain" className="min-h-11" onClick={markReviewed}>Mark reviewed &amp; continue</Button>
-                    <p id="cost-ack-explain" className="min-w-0 flex-1 text-sm text-slate-800">{ACK_EXPLAIN}</p>
-                  </div>
-                )}
-                {costAcknowledged && <p id="cost-ack-done" tabIndex={-1} className="text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-primary" data-testid="cost-ack-done">Marked reviewed for this session (not saved - repeat after a reload before signing off). It is not a sign-off.</p>}
-                {finalStepDone && !costAcknowledged && <p className="text-sm font-semibold text-slate-900" data-testid="final-reviewed">{final ? "Reviewed and approved." : "Reviewed: the Estimator sign-off is current."}</p>}
-                {finalBlocked && (
-                  <div className="space-y-2">
-                    <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="cost-ack-blocked">{finalBlockText}</p>
-                    {isEstimator && q.state === "ESTIMATOR_REVIEW" && <p className="text-sm text-slate-800">If it has to go back instead, use <button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary underline" onClick={() => goStep2Id("signoff")}>Sign-off or return</button> to return it to the Rep.</p>}
-                  </div>
-                )}
-              </div>
-              {commercial && !commercial.complete && (
-                <details open className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="not-commercially-ready">
-                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold">{commercial.headline}</summary>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5">{commercial.items.map((x) => <li key={x.text}><b>{x.owner}:</b> {x.text}</li>)}</ul>
-                </details>
-              )}
-              {isEstimator && !poc && q.state === "ESTIMATOR_REVIEW" && <div className="mt-4" data-testid="bx-note"><BaselineExceptionNote view={view.baselineException} /><UnmappedTypedPriceNote view={view.baselineException} /></div>}
-              {costingSrv?.acceptedIncomplete && <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="costing-accepted-incomplete">{costingAcceptedIncompleteText(costingSrv.acceptedIncomplete)}</p>}
-              <FinalReviewChecklist items={finalChecklist} />
-              {isEstimator && q.state === "ESTIMATOR_REVIEW" && <p className="mt-3 text-xs text-slate-700" data-testid="session-only-note">&ldquo;Mark reviewed&rdquo; is kept on this screen for this session only: it is not saved, and after a reload you mark it again. Signing off needs it in the same session, so repeat it after a reload. Returning the quote to the Rep never does.</p>}
-            </Panel>
-          </StepPanel></EstimatorSection>
-        )}
-        </>
-        )}
-
-        {!startUx && !wsStage2 && signoffBlock}
-
-        {!showAllSteps && !workspaceMode && !startUx && (
-        <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:-mx-6 md:px-6" data-testid="step-buttons">
-          {step2Cur > 1 ? <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStep2Id(visible2[step2Cur - 2])}>Back</Button> : <span />}
-          {(() => {
-            const nextId = visible2[step2Cur];
-            if (!nextId) return <span />;
-            const nx = step2Access(nextId);
-            if (nx.access === "locked") return (
-              <div className="flex max-w-xl flex-col items-end gap-1">
-                <Button type="button" className="min-h-11" disabled aria-describedby="next-why">Next: {STAGE2_WIZARD_LABEL[nextId]}</Button>
-                <p id="next-why" className="text-right text-sm text-amber-900" data-testid="next-blocked">{nx.blockedBy.join(" ")}</p>
-              </div>
-            );
-            // On Final review there is NO plain Next for the Estimator until the review is marked: "Mark reviewed & continue" (in the panel) is the only way forward. A viewer who cannot mark it just navigates.
-            if (step2Id === "final" && (costNeedsMark || (finalBlocked && isEstimator))) return <span />;
-            // A viewer who cannot act here (Manager, observer) only INSPECTS: the way on is secondary and records nothing. A Rep has nothing to do in Stage 2 at all: no way on, only back to their own stage.
-            if (!isEstimator && !roles.has("manager") && roles.has("rep")) return <span />;
-            return <Button type="button" variant={isEstimator ? "primary" : "secondary"} className="min-h-11" onClick={() => goStep2Id(nextId)}>Next: {STAGE2_WIZARD_LABEL[nextId]}</Button>;
-          })()}
-          {!isEstimator && !roles.has("manager") && roles.has("rep") && <Button type="button" variant="secondary" className="min-h-11" onClick={() => goStage(1)}>Return to Stage 1</Button>}
-        </div>
-        )}
-        </>
-      )}
+      {!startUx && stage2Block}
 
       {/* ───────────── 3 · MANAGER APPROVAL (a read-only signed-off workspace and the Manager's decision; nothing editable) ───────────── */}
       {stage === 3 && (

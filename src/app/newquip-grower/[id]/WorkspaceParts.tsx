@@ -49,6 +49,17 @@ export function OpenRow({ n, id, plain, testId, dataState, label, tags, meta, wh
   );
 }
 
+/** The page's one next-task heading (with the single button when the next step is not an open form). */
+export function NextTaskHeading({ headline, detail, button, onAction }: { headline: string; detail: string | null; button: string | null; onAction: (() => void) | null }) {
+  return (
+    <div role="status" data-testid="next-action" className="mt-1">
+      <h2 className="text-3xl font-bold text-slate-900 max-sm:text-2xl" data-testid="next-action-headline">{headline}</h2>
+      {detail && <p className="mt-1 text-sm text-slate-700">{detail}</p>}
+      {button && onAction && <Button type="button" className="mt-2 min-h-11" onClick={onAction}>{button}</Button>}
+    </div>
+  );
+}
+
 export function NextActionBar({ next, onAction }: { next: NextAction; onAction: (() => void) | null }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary px-5 py-3 text-white" data-testid="next-action" role="status">
