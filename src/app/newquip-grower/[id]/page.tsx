@@ -1277,7 +1277,7 @@ export default function QuoteEditorPage() {
 
       {!uxChrome && <StageNav compact={stage <= 2} hideNext={stage === 2} stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />}
       {uxChrome && !wsStage2 && (
-        <PhaseHeader compact={startUx} name={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customer={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis="Project pricing"
+        <PhaseHeader name={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customer={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis="Project pricing"
           status={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).text} tone={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).tone}
           figures={(() => { const cap = totalCaption({ final, awaitingLines, incomplete: !!budget?.incomplete, confirmed: q.customer_confirmed_cents != null && totalCents === q.customer_confirmed_cents }); return [
             // The BUDGET estimate is the primary price while the quotation is still being prepared; the older figure is labelled for what it is (the hand-off / verified-basis amount, which leaves provisional and unpriced lines out).

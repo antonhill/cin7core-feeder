@@ -1,6 +1,7 @@
 "use client";
 
 import { Status } from "@/components/ui/Status";
+import { QuoteHeader } from "./PhaseHeader";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -235,30 +236,17 @@ export function WorkspaceHeader({ name, reference, customer, rooms, basis, stage
   name: string; reference: string; customer: string; rooms: number; basis: string; stageLabel: string; summary: Summary; outstanding: number; phases?: ReactNode; details?: ReactNode; workflow?: ReactNode;
 }) {
   const s = summary;
-  // ONE slim row (quotation, customer, stage, Details and history); the figures and everything else sit behind Details and history.
   return (
-    <header className="relative border-b border-slate-300 pb-3" data-testid="workspace-header">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 sm:pr-48">
-        <div className="min-w-0">
-          <h2 className="break-words text-2xl font-bold text-slate-900"><span data-testid="header-ref">{reference}</span> · <span data-testid="header-name">{name}</span></h2>
-          <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-slate-700" data-testid="header-sub"><span>{customer}</span></p>
-        </div>
-        <p className="text-sm font-semibold text-slate-900 sm:mr-2" data-testid="header-stage"><Status tone="neutral">{stageLabel}</Status></p>
-      </div>
-      <details className="group w-full max-sm:mt-2" data-testid="header-details">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border-[1.5px] border-slate-700 bg-white px-4 text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:absolute sm:right-0 sm:top-0">Details and history</summary>
-        <div className="mt-3 flex flex-col gap-3 border-t border-slate-200 pt-3 text-sm">
-          <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-slate-700" data-testid="header-facts"><span>{rooms} room{rooms === 1 ? "" : "s"}</span><span>{basis}</span></p>
+    <QuoteHeader reference={reference} name={name} customer={customer} status={stageLabel} ids={{ root: "workspace-header", ref: "header-ref", name: "header-name", customer: "header-sub", status: "header-stage", details: "header-details" }}>
+      <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-slate-700" data-testid="header-facts"><span>{rooms} room{rooms === 1 ? "" : "s"}</span><span>{basis}</span></p>
           <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
         <div className="min-w-0 flex-[0_1_16rem]"><p className={`text-sm ${s.totalKind === "confirmed" ? "text-slate-800" : "text-amber-900"}`} data-testid="header-total-label">{s.totalLabel}</p><p className="text-2xl font-bold tabular-nums" data-testid="header-total">{money(s.totalExVat)}</p><p className="text-xs text-slate-700" data-testid="header-total-note">{s.totalKind === "confirmed" ? "Matches the Rep's amount." : "Not a contract value."}</p></div>
         <div className="min-w-0 flex-[0_1_14rem]"><p className="text-sm text-slate-700">Rep-confirmed (indicative)</p><p className="text-lg font-bold tabular-nums" data-testid="header-confirmed">{s.confirmedCents === null ? "none yet" : money(s.confirmedCents / 100)}</p>{s.confirmedCents !== null && <p className="text-xs text-slate-700" data-testid="header-confirmed-note">Not an approved price.</p>}</div>
         <div className="min-w-0 flex-[0_1_8rem]"><p className="text-sm text-slate-700">Needs you</p><p className="text-lg font-bold" data-testid="header-outstanding">{outstanding === 0 ? "Nothing open" : `${outstanding} item${outstanding === 1 ? "" : "s"}`}</p></div>
           </div>
-          {workflow}
-          {phases && <section aria-label="Quotation lifecycle" data-testid="lifecycle"><h3 className="mb-2 text-sm font-bold text-slate-900">Quotation lifecycle</h3>{phases}</section>}
-          {details}
-        </div>
-      </details>
-    </header>
+      {workflow}
+      {phases && <section aria-label="Quotation lifecycle" data-testid="lifecycle"><h3 className="mb-2 text-sm font-bold text-slate-900">Quotation lifecycle</h3>{phases}</section>}
+      {details}
+    </QuoteHeader>
   );
 }
