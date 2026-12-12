@@ -1,6 +1,8 @@
 // WHERE THE QUOTATION IS, WHO ACTS NEXT, AND WHAT THE SIGNED-IN PERSON CAN DO NOW (pure presentation). The first two are the same for every login (they come from the stored workflow state); only the
 // third depends on who is looking. Nothing here authorises anything: every action is still re-checked on the server.
 
+import { verificationAlongside, verificationIsNext, type CostGate } from "./cost-gate";
+
 export type WorkflowOwner = "Rep" | "Estimator" | "Manager";
 export interface RoleWorkflowInput {
   state: string;
@@ -16,6 +18,8 @@ export interface RoleWorkflowInput {
   estimatorTask?: string | null;
   /** True when a Manager has supplier costs to verify independently (an existing Manager action in Cost & Verify). */
   managerVerifies?: string | null;
+  /** Who holds Cost & Verify, the same for every login (the server runs the Estimator workspace's own gates): the first unmet gate and how many required supplier costs are unverified. Counts only. */
+  costGate?: CostGate | null;
   /** The reason the quote was returned, when it came back to the Rep (from the approval history). */
   returnReason?: string | null;
   /** What a non-owner is waiting for, in the workspace's own words (for example "Waiting for the Rep to reconfirm the amount and resubmit"). Added to the waiting line of a quote that is with the Rep. */
@@ -66,6 +70,25 @@ export function roleWorkflow(i: RoleWorkflowInput): RoleWorkflow {
   if (i.state === "ESTIMATOR_REVIEW") {
     if (i.signedOff) {
       return make("Approve or Return", "With the Manager", "warn", "Manager", "Next: the Manager.", DO.manager_decide, "Nothing needed from you. The Manager approves or returns it.");
+    }
+    const g = i.costGate;
+    const staff = i.roles.estimator || i.roles.manager;
+    const n = g?.awaiting ?? 0;
+    const costs = staff ? `${n} supplier cost${n === 1 ? "" : "s"}` : "the supplier costs";
+    // Supplier-cost verification gates sign-off (an unverified cost makes costing incomplete), so when it is the first unmet gate the MANAGER acts next and the Estimator signs off afterwards.
+    if (verificationIsNext(g)) {
+      const w = make("Cost & Verify", "Awaiting Manager verification", "warn", "Manager", "Next: the Manager.", i.managerVerifies ?? `Verify ${costs}. Costs you entered yourself need a different reviewer.`,
+        i.roles.estimator ? `Nothing needed from you yet: a Manager verifies ${costs}, then you sign off or return it.` : `Nothing needed from you. A Manager verifies ${costs}; the Estimator then signs off.`);
+      return w;
+    }
+    // The Estimator still has work of their own AND costs are waiting for a Manager: both tasks are open, each with its owner. Sign-off waits for both.
+    if (verificationAlongside(g)) {
+      const task = i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}` : "Finish the pricing in Cost & Verify";
+      const w = make("Cost & Verify", "Two tasks open: Estimator and Manager", "warn", "Estimator", "Next: the Estimator (finish the pricing) and the Manager (verify the supplier costs).",
+        `${task}. Separately, a Manager verifies ${costs}; sign-off waits for both.`, "Nothing needed from you. The Estimator finishes the pricing and a Manager verifies the supplier costs; then the Estimator signs off.");
+      if (!w.mine && i.roles.manager && i.managerVerifies) return { ...w, mine: true, youCan: `${i.managerVerifies} The Estimator is finishing the pricing; sign-off waits for both.` };
+      if (!w.mine && i.roles.manager) return { ...w, youCan: `Verify ${costs}. The Estimator is finishing the pricing; sign-off waits for both.` };
+      return w;
     }
     const est = i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}.` : DO.estimator;
     const w = make("Cost & Verify", "With the Estimator", "neutral", "Estimator", "Next: the Estimator.", est,
