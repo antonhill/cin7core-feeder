@@ -226,7 +226,7 @@ export default function QuoteEditorPage() {
   // and only if the viewer has not chosen a step or started an edit, the step is worked out again once, so a slow read never leaves a returned quotation stuck on Customer.
   const [entryProvisional, setEntryProvisional] = useState(false);
   // Keyboard: when the wizard has opened (entry resolved) and nothing has focus yet (e.g. arriving from "New quote"), move focus to the step heading instead of leaving it on <body>.
-  useEffect(() => { if (!entry) return; if (document.activeElement && document.activeElement !== document.body) return; document.querySelector<HTMLElement>("[data-step-panel]:not([hidden]) h2")?.focus(); }, [entry]);
+  useEffect(() => { if (!entry) return; if (document.activeElement && document.activeElement !== document.body) return; document.querySelector<HTMLElement>("[data-step-panel]:not([hidden]) h2")?.focus({ preventScroll: true }); }, /* focus without scrolling: the header and the status strip stay in the first screen */ [entry]);
   useEffect(() => { if (!urlSync) return; try { const u = new URL(window.location.href); u.searchParams.set("step", String(STAGE1_STEP_IDS.indexOf(urlSync) + 1)); window.history.replaceState(null, "", u.toString()); } catch { /* the address bar is a convenience */ } }, [urlSync]);
   // A RETURNED quotation (Rep draft, revision > 1): read the existing approval history ONCE, lazily and without blocking anything, to show the latest return reason inline. Unavailable or slow = the
   // banner keeps its fixed text. (No new action; the same read the Approval history disclosure makes.)
@@ -848,7 +848,8 @@ export default function QuoteEditorPage() {
   const bundleBlock = firstCommercialBlocker(bundleHandover);
   const blockedNow = q.state === "MANAGER_APPROVED_FINAL" && !gate.emailSent && !gate.accepted && (gate.blocked ? (gate.blockedBy ?? bundleBlock) : gate.blocked === undefined ? bundleBlock : null);
   const workflowNow = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => roleWorkflow({ state: q.state, revision: q.revision, signedOff: phaseFlow.signedOff, phase4Text: phaseWorkflow(stagesView, phaseFlow)[3].statusText, projectLinked: !!q.project_id, roles: { rep: roles.has("rep"), estimator: roles.has("estimator"), manager: roles.has("manager") },
-    blocked: blockedNow || null, returnReason: serverReturn ? returnNoticeText(serverReturn, fmtCents).detail : returnInfo?.reason ?? null, returnedBy: returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra?.managerVerifies ?? null, waitingNote: extra?.waitingNote ?? null });
+    blocked: blockedNow || null, returnReason: serverReturn ? (serverReturn.kind === "AMOUNT_CHANGED" && serverReturn.previousCents != null && serverReturn.newCents != null ? `The total changed from ${fmtCents(serverReturn.previousCents)} to ${fmtCents(serverReturn.newCents)}; the customer’s confirmation was withdrawn` : serverReturn.reason) : returnInfo?.reason ?? null,
+    returnedBy: serverReturn ? (serverReturn.byEmail ? `${serverReturn.byEmail}${serverReturn.byRole ? ` (${serverReturn.byRole})` : ""}` : null) : returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra?.managerVerifies ?? null, waitingNote: extra?.waitingNote ?? null });
   const roleBar = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => {
     const w = workflowNow(extra);
     const jump = !w.mine ? null
