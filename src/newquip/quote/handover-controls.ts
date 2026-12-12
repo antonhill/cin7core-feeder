@@ -74,6 +74,6 @@ export function deliveryStatus(i: { hasDocument: boolean; emailSent: boolean; re
 export function acceptanceStatusText(i: { hasDocument: boolean; emailSent: boolean; status: string | null; statusLabel: string }): string {
   const responded = i.status === "ACCEPTANCE_PENDING_VERIFICATION" || i.status === "ACCEPTANCE_REJECTED" || i.status === "CUSTOMER_ACCEPTED" || i.status === "CUSTOMER_DECLINED" || i.status === "CHANGES_REQUESTED";
   if (responded) return i.statusLabel;
-  if (i.hasDocument && i.emailSent) return "Awaiting customer response";
+  if (i.hasDocument && i.emailSent) return "No response recorded yet";
   return "Not started: send the final quotation first";
 }

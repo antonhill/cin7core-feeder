@@ -115,11 +115,11 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   const sendLabel = resendOf ? "Send again" : "Send to customer";
   const viewerRoles = { rep: !!viewerIsRep, estimator: !!viewer?.estimator, manager: !!viewer?.manager };
   const hb = docs.handover?.blockers ?? [];
-  const generateReason = ctl.generate.reason && !ctl.generate.enabled && hb.length > 0 ? `Blocked: ${hb[0].text}${hb.length > 1 ? ` (and ${hb.length - 1} more)` : ""}. ${hb[0].owner === "Manager" ? "A Manager" : hb[0].owner === "Estimator" ? "The Estimator" : "The Rep"} acts next.` : ctl.generate.reason;
+  const generateReason = ctl.generate.reason && !ctl.generate.enabled && hb.length > 0 ? `${hb[0].text}${hb.length > 1 ? ` (and ${hb.length - 1} more)` : ""}. ${hb[0].owner === "Manager" ? "A Manager" : hb[0].owner === "Estimator" ? "The Estimator" : "The Rep"} acts next.` : ctl.generate.reason;
   // Sending is refused by the server while the quotation is not commercially ready (the same rule as generating): show it disabled with the blocker and its owner beside it.
   const sendBlockers = !emailSent && !d.accepted ? hb.filter((b) => !b.id.startsWith("customer:")) : [];
   const ownerPhrase = (o: string) => (o === "Manager" ? "A Manager" : o === "Estimator" ? "The Estimator" : "The Rep");
-  const sendBlockedReason = sendBlockers.length > 0 ? `Blocked: ${sendBlockers[0].text}${sendBlockers.length > 1 ? ` (and ${sendBlockers.length - 1} more)` : ""}. ${ownerPhrase(sendBlockers[0].owner)} acts next.` : undefined;
+  const sendBlockedReason = sendBlockers.length > 0 ? `${sendBlockers[0].text}${sendBlockers.length > 1 ? ` (and ${sendBlockers.length - 1} more)` : ""}. ${ownerPhrase(sendBlockers[0].owner)} acts next.` : undefined;
   const sendEnabled = ctl.send.enabled && sendBlockers.length === 0;
   const lastAccepted = latest ? [...d.sends].filter((x) => x.documentId === latest.id && x.status === "ACCEPTED").sort((x, y) => (x.at < y.at ? 1 : -1))[0] : undefined;
   const delivered = emailSent && !resendOf && !!lastAccepted; // a successful send: the form gives way to the result and the next step
@@ -166,7 +166,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
         {delivered && lastAccepted && (
           <div className="mt-2 rounded-md border border-green-300 bg-green-50 p-3 text-sm" role="status" data-testid="delivery-result">
             <p className="font-semibold text-slate-900">Sent to {lastAccepted.to.join(", ")} on {formatSast(lastAccepted.at)}, by {lastAccepted.sentBy}.</p>
-            <p className="mt-0.5 text-slate-800">Awaiting the customer&apos;s response. The email provider accepted it; that is not proof of inbox delivery.</p>
+            <p className="mt-0.5 text-slate-800">The email provider accepted it; that is not proof of inbox delivery.</p>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
               {onOpenAcceptance && <Button type="button" variant="primary" className={BTN} data-testid="delivery-next-record-response" onClick={onOpenAcceptance}>Record the customer&apos;s response</Button>}
           <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>

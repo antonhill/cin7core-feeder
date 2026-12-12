@@ -19,6 +19,7 @@ import type { IndicativeComparison } from "@/newquip/pricing/comparison";
 import { DOOR_SIZES, isDoorSize } from "@/newquip/grower/door-sizes";
 import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
 import { Section } from "@/components/ui/Section";
+import { managerVerifyCounts, managerVerifyText } from "@/newquip/quote/verify-wording";
 import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextTaskHeading, TaskDetail, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
 
 // NewQuip Phase 2: the ESTIMATOR WORKSPACE. It replaces the stacked Line decisions / Product mappings / Cin7 cost capture / Margin detail / Cost overrides / supplier-pricing forms for a quotation
@@ -287,8 +288,8 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
     return { headline: nextForBar.headline, detail: nextForBar.detail ?? null, button: nextForBar.button ?? null };
   })();
   const waitingKinds = ["wait_manager_approval", "wait_manager", "wait_rep", "wait_rep_items", "verify_costs", "approved", "read_only"];
-  const verifyN = bundle.verification.canReview ? bundle.verification.verifiableSkus.length : 0;
-  const managerVerifies = verifyN > 0 ? `Verify ${verifyN} supplier cost${verifyN === 1 ? "" : "s"} below. Someone else entered them, so you can check them independently.` : null;
+  const verifyCounts = managerVerifyCounts(bundle.verification.canReview, bundle.verification.verifiableSkus, bundle.view.rows);
+  const managerVerifies = managerVerifyText(verifyCounts);
   const taskText = waitingKinds.includes(ws.next.kind) && ws.next.kind !== "verify_costs" && !(cur && lineOf(cur.id) && curTask) ? `Nothing needed from you yet: ${headingInfo.headline.replace(/^Next: /, "").replace(/\.$/, "").replace(/^./, (c) => c.toLowerCase())}` : headingInfo.headline;
   // Without the page's status strip (a direct use of the workspace) the task is stated here, as before; with it, only the supporting line and the button remain.
   const heading = !p.workflow
@@ -446,7 +447,7 @@ function VerifyBlock({ quoteId, bundle, onDone }: { quoteId: string; bundle: Wor
     <section id="ws-verify" aria-labelledby="ws-verify-h" className="rounded-xl border border-slate-200 bg-white p-5" data-testid="verify-block">
       <h2 id="ws-verify-h" className="text-lg font-bold">Independent verification <span className="font-normal text-slate-700">· {v.costs.verified} of {v.costs.required} supplier costs verified</span></h2>
       <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[32rem] text-sm"><thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="py-1 pr-2">SKU</th><th scope="col" className="px-2 text-right">COST</th><th scope="col" className="px-2">STATE</th><th scope="col" className="px-2">ENTERED BY</th><th scope="col" className="px-2">VERIFY</th></tr></thead>
-        <tbody>{v.rows.map((r) => <tr key={r.sku} data-testid="pricing-row" className="border-t border-slate-200"><td className="py-1.5 pr-2">{r.sku}</td><td className="px-2 text-right tabular-nums">{r.nativeUnitCostE7 == null ? "—" : `${r.currency} ${costText(r.nativeUnitCostE7)}`}</td><td className="px-2">{r.costStateText}</td><td className="px-2 text-slate-700">{r.enteredBy ?? "—"}</td>
+        <tbody>{v.rows.map((r) => <tr key={r.sku} data-testid="pricing-row" className="border-t border-slate-200"><td className="py-1.5 pr-2">{r.sku}</td><td className="px-2 text-right tabular-nums">{r.nativeUnitCostE7 == null ? "—" : `${r.currency} ${costText(r.nativeUnitCostE7)}`}</td><td className="px-2">{r.costStateText}{r.usedBy.length === 0 && <span className="block text-xs text-slate-700" data-testid="unused-cost">Not used by any current line. Optional.</span>}</td><td className="px-2 text-slate-700">{r.enteredBy ?? "—"}</td>
           <td className="px-2">{verifiable.has(r.sku) ? <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" aria-label={`Verify ${r.sku} cost`} checked={picked.includes(r.sku)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.sku] : p.filter((x) => x !== r.sku)))} />Verify</label> : <span className="text-slate-700">{r.costState === "verified" ? "Verified" : r.costState === "missing" ? "—" : "Not by you"}</span>}</td></tr>)}</tbody></table></div>
       {bundle.verification.canReview && verifiable.size > 0 && (
         <div className="mt-3 flex flex-wrap items-end gap-3"><div className="min-w-[16rem] flex-1"><Input label="Evidence checked (for example the supplier quote reference)" value={evidence} onChange={(e) => setEvidence(e.target.value)} /></div><Button className="min-h-11" data-testid="verify-save" loading={busy} disabled={busy || picked.length === 0 || evidence.trim().length < 3} onClick={verify}>Verify {picked.length || ""} selected cost{picked.length === 1 ? "" : "s"}</Button></div>

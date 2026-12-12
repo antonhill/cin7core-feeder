@@ -225,10 +225,11 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
     await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ status: "SENT_TO_CUSTOMER", latestDocumentId: "d0", sends: [sentRow] }), docs: docs(1) });
     await waitFor(() => expect(screen.getByTestId("send-history")).toBeTruthy(), { timeout: 8000 });
     expect(screen.getByTestId("delivery-status").textContent).toBe("Sent to the customer");
-    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Awaiting customer response");
+    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("No response recorded yet");
     // After a successful send the form gives way to the result and the next step; Send again stays available.
     expect(screen.queryByTestId("send-to-customer")).toBeNull();
-    expect(screen.getByTestId("delivery-result").textContent).toMatch(/Sent to .*Awaiting the customer's response/);
+    expect(screen.getByTestId("delivery-result").textContent).toMatch(/Sent to .*not proof of inbox delivery/);
+    expect(screen.getByTestId("delivery-result").textContent).not.toMatch(/Awaiting the customer/); // said once, by the status strip
     expect(screen.getByTestId("delivery-send-again")).toBeTruthy();
   }, 30000);
   it("a quote that is not approved: the first unmet prerequisite in plain words with a link to its phase; Generate and delivery disabled", async () => {

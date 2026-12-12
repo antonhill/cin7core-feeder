@@ -13,7 +13,7 @@ export function acceptanceTile(f: { final: boolean; requires: boolean; accepted:
   if (f.accepted) return tile("Accepted", "Verified acceptance recorded.", "ok");
   if (f.evidenceNeeded) return tile("Evidence needed", "Attach the evidence of the acceptance first.", "open");
   if (f.status === "ACCEPTANCE_PENDING_VERIFICATION") return tile("Verification pending", "The customer accepted. A Rep or Manager must verify it.", "open");
-  return tile("Awaiting the customer", "Verify the customer's response when it arrives.", "open");
+  return tile("No response recorded yet", "Verify the customer's response when it arrives.", "open");
 }
 
 export function HandoverOverview({ tiles }: { tiles: OverviewTile[] }) {

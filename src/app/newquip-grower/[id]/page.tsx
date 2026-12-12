@@ -91,6 +91,7 @@ import { PhaseHeader, InlineNext } from "./PhaseHeader";
 import { RoleStatusBar } from "./RoleStatusBar";
 import { Phase4Steps, type Phase4Item } from "./Phase4Steps";
 import { roleWorkflow } from "@/newquip/quote/role-workflow";
+import { managerVerifyCounts, managerVerifyText } from "@/newquip/quote/verify-wording";
 import { firstCommercialBlocker } from "@/newquip/quote/handover-status";
 import { distinctDecisionBlockers } from "@/newquip/quote/decision-blockers";
 import type { HandoverView } from "@/newquip/quote/handover-status";
@@ -230,6 +231,7 @@ export default function QuoteEditorPage() {
   useEffect(() => { if (!urlSync) return; try { const u = new URL(window.location.href); u.searchParams.set("step", String(STAGE1_STEP_IDS.indexOf(urlSync) + 1)); window.history.replaceState(null, "", u.toString()); } catch { /* the address bar is a convenience */ } }, [urlSync]);
   // A RETURNED quotation (Rep draft, revision > 1): read the existing approval history ONCE, lazily and without blocking anything, to show the latest return reason inline. Unavailable or slow = the
   // banner keeps its fixed text. (No new action; the same read the Approval history disclosure makes.)
+  const [bundleVerify, setBundleVerify] = useState<string | null>(null); // the Manager's required-verification sentence from the opening bundle, so every stage says the same thing as the Cost & Verify screen
   const [bundleHandover, setBundleHandover] = useState<HandoverView | undefined>(undefined); // the opening bundle's blockers: the status strip reads them at any stage until the delivery panel reports its own
   const [returnInfo, setReturnInfo] = useState<{ by: string; at: string; reason: string } | null>(null);
   // "none" = the history was read and holds no RETURN with a reason (the request was withdrawn / superseded instead, e.g. an Estimator price edit changed the total); "unavailable" = it could not be read.
@@ -339,6 +341,7 @@ export default function QuoteEditorPage() {
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
       if (b.customer || b.budget || b.readiness || b.pricing) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: requestedAt, readAt: b.readAt, customer: b.customer, budget: b.budget, readiness: b.readiness, pricing: b.pricing };
+      setBundleVerify(b.pricing?.ok && b.pricing.data ? managerVerifyText(managerVerifyCounts(b.pricing.data.verification.canReview, b.pricing.data.verification.verifiableSkus, b.pricing.data.view.rows)) : null);
       setBundleHandover(b.documents?.ok ? b.documents.data?.handover : undefined);
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
@@ -849,7 +852,7 @@ export default function QuoteEditorPage() {
   const blockedNow = q.state === "MANAGER_APPROVED_FINAL" && !gate.emailSent && !gate.accepted && (gate.blocked ? (gate.blockedBy ?? bundleBlock) : gate.blocked === undefined ? bundleBlock : null);
   const workflowNow = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => roleWorkflow({ state: q.state, revision: q.revision, signedOff: phaseFlow.signedOff, phase4Text: phaseWorkflow(stagesView, phaseFlow)[3].statusText, projectLinked: !!q.project_id, roles: { rep: roles.has("rep"), estimator: roles.has("estimator"), manager: roles.has("manager") },
     blocked: blockedNow || null, returnReason: serverReturn ? (serverReturn.kind === "AMOUNT_CHANGED" && serverReturn.previousCents != null && serverReturn.newCents != null ? `The total changed from ${fmtCents(serverReturn.previousCents)} to ${fmtCents(serverReturn.newCents)}; the customer’s confirmation was withdrawn` : serverReturn.reason) : returnInfo?.reason ?? null,
-    returnedBy: serverReturn ? (serverReturn.byEmail ? `${serverReturn.byEmail}${serverReturn.byRole ? ` (${serverReturn.byRole})` : ""}` : null) : returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra?.managerVerifies ?? null, waitingNote: extra?.waitingNote ?? null });
+    returnedBy: serverReturn ? (serverReturn.byEmail ? `${serverReturn.byEmail}${serverReturn.byRole ? ` (${serverReturn.byRole})` : ""}` : null) : returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra?.managerVerifies ?? bundleVerify, waitingNote: extra?.waitingNote ?? null });
   const roleBar = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => {
     const w = workflowNow(extra);
     const jump = !w.mine ? null
@@ -1337,7 +1340,7 @@ export default function QuoteEditorPage() {
         const canHand = final && (!!q.project_id || !gate.requires || gate.accepted);
         const p4 = phaseWorkflow(stagesView, phaseFlow)[3].statusText;
         const items: Phase4Item[] = [
-          { id: "quotation", label: "Customer quotation", status: !final ? "Waiting for approval" : sent ? "Sent to the customer" : gate.blocked ? "Blocked: see below" : p4, tone: !final ? "wait" : sent ? "ok" : "open", unlock: "Unlocks when the Manager approves the quotation.", available: final, current: stage === 4, onOpen: () => goStage(4) },
+          { id: "quotation", label: "Customer quotation", status: !final ? "Waiting for approval" : sent ? "Sent to the customer" : gate.blocked ? "Not sent yet" : p4, tone: !final ? "wait" : sent ? "ok" : "open", unlock: "Unlocks when the Manager approves the quotation.", available: final, current: stage === 4, onOpen: () => goStage(4) },
           { id: "acceptance", label: "Customer acceptance", status: !canAccept ? "Not started" : acc.status, tone: !canAccept ? "wait" : acc.tone, unlock: final ? "Unlocks once the final quotation has been sent to the customer." : "Unlocks after the quotation is approved and sent.", available: canAccept, current: stage === 5, onOpen: () => goStage(5) },
           { id: "handover", label: "Project handover", status: q.project_id ? "Project created" : canHand ? "Ready to hand over" : "Not started", tone: q.project_id ? "ok" : canHand ? "open" : "wait", unlock: "Unlocks once the customer has accepted the quotation.", available: canHand, current: stage === 6, onOpen: () => goStage(6) },
         ];
@@ -1359,7 +1362,7 @@ export default function QuoteEditorPage() {
       {readOnlyP1 && view.budgetPricing && (
         <details className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-1" data-testid="budget-estimate-secondary">
           <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Budget estimate, and how it compares with the submitted amount</summary>
-          <div className="pb-3"><PricingStatusSummary titled view={view.budgetPricing} submittedExVat={q.customer_confirmed_cents != null && q.state !== "REP_DRAFT" ? q.customer_confirmed_cents / 100 : null} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div>
+          <div className="pb-3"><PricingStatusSummary titled submittedByItem={Object.fromEntries((budget?.lines ?? []).filter((l) => l.status === "priced" && l.revenueExTax != null).map((l) => [l.itemKey, l.revenueExTax as number]))} view={view.budgetPricing} submittedExVat={q.customer_confirmed_cents != null && q.state !== "REP_DRAFT" ? q.customer_confirmed_cents / 100 : null} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div>
         </details>
       )}
       {stage === 1 && !readOnlyP1 && (

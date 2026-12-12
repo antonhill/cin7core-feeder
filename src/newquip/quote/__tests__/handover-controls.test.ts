@@ -61,7 +61,7 @@ describe("deliveryStatus and acceptanceStatusText", () => {
     const i = { hasDocument: true, emailSent: false, status: "APPROVED_INTERNALLY", statusLabel: "Approved internally" };
     expect(acceptanceStatusText(i)).toBe("Not started: send the final quotation first");
     expect(acceptanceStatusText({ ...i, hasDocument: false })).toBe("Not started: send the final quotation first");
-    expect(acceptanceStatusText({ ...i, emailSent: true, status: "SENT_TO_CUSTOMER", statusLabel: "Sent to customer" })).toBe("Awaiting customer response");
+    expect(acceptanceStatusText({ ...i, emailSent: true, status: "SENT_TO_CUSTOMER", statusLabel: "Sent to customer" })).toBe("No response recorded yet"); // the strip carries the one "awaiting the customer" state
     expect(acceptanceStatusText({ ...i, emailSent: true, status: "CUSTOMER_ACCEPTED", statusLabel: "Customer acceptance verified" })).toBe("Customer acceptance verified");
   });
 });
