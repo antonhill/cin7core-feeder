@@ -23,6 +23,7 @@ import { BTN, CustomerAcceptanceSection, CustomerDeliveryDisabled } from "./Hand
 import { acceptanceStatusText, deliveryControls, deliveryStatus, GENERATE_LABEL, sendRoleGuidance } from "@/newquip/quote/handover-controls";
 import { AuditDetails } from "./AuditDetails";
 import { createPortal } from "react-dom";
+import { firstCommercialBlocker } from "@/newquip/quote/handover-status";
 import { HandoverStatusCard } from "./HandoverStatusCard";
 import { approveCommercialReadinessAction } from "../governance-actions";
 
@@ -53,7 +54,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   const reload = useCallback(async () => {
     const [a, b] = await Promise.all([getQuoteDocumentsAction(quoteId), getQuoteDeliveryAction(quoteId)]);
     if (a.ok && a.data) setDocs(a.data); else setErr(a.error ?? "Could not load documents.");
-    if (b.ok && b.data) { setD(b.data); const g = gateOf(b.data); const open = a.ok && a.data?.handover ? a.data.handover.blockers.filter((x) => !x.id.startsWith("customer:")).length > 0 : undefined; onGate(open === undefined ? g : { ...g, blocked: open && !g.emailSent && !g.accepted }); if (!to && b.data.defaultTo) setTo(b.data.defaultTo); }
+    if (b.ok && b.data) { setD(b.data); const g = gateOf(b.data); const open = a.ok && a.data?.handover ? a.data.handover.blockers.filter((x) => !x.id.startsWith("customer:")).length > 0 : undefined; onGate(open === undefined ? g : { ...g, blocked: open && !g.emailSent && !g.accepted, blockedBy: open && !g.emailSent && !g.accepted ? firstCommercialBlocker(a.data?.handover) : null }); if (!to && b.data.defaultTo) setTo(b.data.defaultTo); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteId, onGate]);
   useEffect(() => {
@@ -68,7 +69,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   useEffect(() => {
     if (!docs || !d || !docs.available || !d.available) return;
     const g = gateOf(d); const open = (docs.handover?.blockers ?? []).some((x) => !x.id.startsWith("customer:"));
-    onGate({ ...g, blocked: open && !g.emailSent && !g.accepted });
+    onGate({ ...g, blocked: open && !g.emailSent && !g.accepted, blockedBy: open && !g.emailSent && !g.accepted ? firstCommercialBlocker(docs.handover) : null });
   }, [docs, d, onGate]);
   const lastRefresh = useRef(refreshKey);
   useEffect(() => { if (refreshKey !== lastRefresh.current) { lastRefresh.current = refreshKey; void reload(); } }, [refreshKey, reload]);
@@ -120,6 +121,9 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
   const ownerPhrase = (o: string) => (o === "Manager" ? "A Manager" : o === "Estimator" ? "The Estimator" : "The Rep");
   const sendBlockedReason = sendBlockers.length > 0 ? `Blocked: ${sendBlockers[0].text}${sendBlockers.length > 1 ? ` (and ${sendBlockers.length - 1} more)` : ""}. ${ownerPhrase(sendBlockers[0].owner)} acts next.` : undefined;
   const sendEnabled = ctl.send.enabled && sendBlockers.length === 0;
+  const lastAccepted = latest ? [...d.sends].filter((x) => x.documentId === latest.id && x.status === "ACCEPTED").sort((x, y) => (x.at < y.at ? 1 : -1))[0] : undefined;
+  const delivered = emailSent && !resendOf && !!lastAccepted; // a successful send: the form gives way to the result and the next step
+  const showSend = !delivered && !(viewerIsRep === false && !d.canSend); // the send belongs to the Rep (or whoever the server allows); other roles are told who sends
   const sendReason = sendBlockedReason ?? ctl.send.reason;
   const approveProvisional = () => void run(async () => { const r = await approveCommercialReadinessAction(quoteId, docs.handover?.approvable ?? []); if (r.ok) onResolved?.(); return r; }, "Approved. The status below is up to date.", "Approving the provisional values");
   const doSend = () => void run(async () => {
@@ -145,7 +149,7 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
       {cardSlot === undefined ? statusCard : cardSlot ? createPortal(statusCard, cardSlot) : null}
 
       {/* ───── Customer delivery: the send group sits first so the action is at the point of decision ───── */}
-      {latest && (<div id="delivery-actions" tabIndex={-1} className="scroll-mt-4 outline-none" data-testid="delivery-actions"><Section title="Customer delivery" headingLevel={3} testId="customer-delivery"actions={<span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
+      {latest && (<div id="delivery-actions" tabIndex={-1} className="scroll-mt-4 outline-none" data-testid="delivery-actions"><Section title="Customer delivery" headingLevel={3} testId="customer-delivery"actions={dStatus.text === "Blocked" ? undefined : <span data-testid="delivery-status"><Status tone={dStatus.tone}>{dStatus.text}</Status></span>}>
         {d.validity && (
           <div className="space-y-1 text-sm" data-testid="quote-validity">
             <p>Valid until {d.validity.until} {d.validity.expired && <Status tone="danger">Expired</Status>}</p>
@@ -159,9 +163,18 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
             )}
           </div>
         )}
-        {d.policy.restricted && <Alert tone="info">Preview environment: only {d.policy.allowlist.join(", ")} will be emailed. Any other address is recorded as not sent, never redirected. Subjects are marked [PREVIEW].</Alert>}
-        {!d.policy.emailConfigured && <Alert tone="warning">Email is not configured in this environment.</Alert>}
-        {d.policy.productionEmailOff && <Alert tone="warning">Production email is switched off: nothing can be sent to customers from here yet.</Alert>}
+        {delivered && lastAccepted && (
+          <div className="mt-2 rounded-md border border-green-300 bg-green-50 p-3 text-sm" role="status" data-testid="delivery-result">
+            <p className="font-semibold text-slate-900">Sent to {lastAccepted.to.join(", ")} on {formatSast(lastAccepted.at)}, by {lastAccepted.sentBy}.</p>
+            <p className="mt-0.5 text-slate-800">Awaiting the customer&apos;s response. The email provider accepted it; that is not proof of inbox delivery.</p>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+              {onOpenAcceptance && <Button type="button" variant="primary" className={BTN} data-testid="delivery-next-record-response" onClick={onOpenAcceptance}>Record the customer&apos;s response</Button>}
+          <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>
+              {d.canSend && <Button type="button" variant="secondary" className={BTN} data-testid="delivery-send-again" onClick={() => { setResendOf(lastAccepted.id); setKey(newKey()); setReviewed(false); }}>Send again…</Button>}
+            </div>
+          </div>
+        )}
+        {showSend && (<>
         {d.canSend && (
           <div className="mt-2 space-y-2">
             <div className="flex flex-wrap gap-2">
@@ -179,7 +192,14 @@ export function DeliveryPanel({ quoteId, contractCents, onGate, seed, onSeedUsed
           <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>
         </div>
         <p className="mt-2 text-sm text-slate-700" id="send-role-guidance" data-testid="send-role-guidance">{sendRoleGuidance(viewerIsRep)}</p>
-        {sendReason && sendReason !== sendRoleGuidance(viewerIsRep) && <div className="mt-1"><DisabledReason id="send-customer-why">{sendReason}</DisabledReason></div>}
+        </>)}
+        {!delivered && !showSend && (<div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center"><p className="text-sm text-slate-700" data-testid="send-role-guidance">{sendRoleGuidance(viewerIsRep)}</p>
+          <a className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 sm:w-auto" data-testid="download-final-quotation" href={`/api/newquip-quote-documents/${latest.id}`} target="_blank" rel="noreferrer">Download final quotation</a>
+</div>)}
+        {showSend && sendReason && sendReason !== sendRoleGuidance(viewerIsRep) && <div className="mt-1"><DisabledReason id="send-customer-why">{sendReason}</DisabledReason></div>}
+        {d.policy.restricted && <Alert tone="info">Preview environment: only {d.policy.allowlist.join(", ")} will be emailed. Any other address is recorded as not sent, never redirected. Subjects are marked [PREVIEW].</Alert>}
+        {!d.policy.emailConfigured && <Alert tone="warning">Email is not configured in this environment.</Alert>}
+        {d.policy.productionEmailOff && <Alert tone="warning">Production email is switched off: nothing can be sent to customers from here yet.</Alert>}
         {d.sends.length > 0 && (
           <ul className="mt-3 divide-y rounded-md border border-slate-200 text-sm" data-testid="send-history">
             {d.sends.map((s) => (

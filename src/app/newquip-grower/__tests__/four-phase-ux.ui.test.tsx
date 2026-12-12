@@ -99,9 +99,10 @@ describe("the Rep after submission", () => {
   it("reads With the Estimator, the submitted revision and total in a read-only summary and no cost data", async () => {
     await openQuote({ roles: ["REP"], commercials: false, search: "stage=1", patch: SUBMITTED, waitFor: "phase1-readonly" });
     expect(screen.getByTestId("role-where").textContent).toMatch(/With the Estimator/);
-    expect(screen.getByTestId("role-youcan").textContent).toMatch(/^Nothing for you to do/);
-    expect(screen.getByTestId("phase1-readonly").textContent).toMatch(/With the Estimator/);
-    expect(screen.getByTestId("phase1-readonly").textContent).toMatch(/Submitted revision \d+ at R/);
+    expect(screen.getByTestId("role-youcan").textContent).toMatch(/^Nothing needed from you/);
+    expect(screen.getByTestId("role-owner").textContent).toMatch(/the Estimator/);
+    expect(screen.getByTestId("primary-amount").textContent).toMatch(/Amount submitted for approval \(ex VAT\).*R/);
+    expect(screen.getByTestId("phase1-readonly").textContent).toMatch(/Revision \d+/);
     expect(screen.queryByTestId("step-rail")).toBeNull();
     expect(screen.queryByRole("button", { name: /Submit to Estimator/ })).toBeNull();
     expect(document.body.textContent).not.toMatch(LEAK);
@@ -112,10 +113,12 @@ describe("the Rep opening a quotation that is with the Estimator", () => {
   it("lands on the read-only submitted summary (not the Phase 2 stub): owner, what brings it back, no internal-costs sentence", async () => {
     await openQuote({ roles: ["REP"], commercials: false, search: "", patch: SUBMITTED, waitFor: "phase1-readonly" });
     const t = screen.getByTestId("phase1-readonly").textContent ?? "";
-    expect(t).toMatch(/With the Estimator/);
-    expect(t).toMatch(/Submitted revision \d+ at R/);
-    expect(t).toMatch(/the Estimator signs it off or returns it to you/);
-    expect(t).toMatch(/only if it is returned/);
+    const strip = screen.getByTestId("role-status").textContent ?? "";
+    expect(strip).toMatch(/With the Estimator/);
+    expect(t).toMatch(/Amount submitted for approval/);
+    expect(t).toMatch(/Revision \d+/);
+    expect(strip).toMatch(/Estimator signs it off or returns it/);
+    expect(strip).toMatch(/only if you need to act/);
     expect(screen.queryByTestId("phase2-readonly")).toBeNull();
     expect(screen.queryByTestId("stage1-shell")).toBeNull(); // no stray "Preparing your quotation steps"
     expect(document.body.textContent).not.toMatch(/internal and are not shown to you/);
@@ -130,7 +133,8 @@ describe("Phase 1 for the Estimator and Manager is a read-only summary", () => {
     expect(within(screen.getByTestId("phase1-lines")).getAllByRole("row").length).toBeGreaterThan(1);
     expect(screen.getByTestId("phase1-customer").textContent).toContain("Acme Pigs");
     expect(screen.getByTestId("phase1-total-ex").textContent).toMatch(/^R\u00a0[\d\u00a0]+,\d\d$/); // the application's one South African money presentation
-    expect(screen.getByTestId("phase1-status").textContent).toMatch(/Submitted by the Rep/);
+    expect(screen.getByTestId("phase1-status").textContent).toMatch(/belongs to the Rep/);
+    expect(screen.getByTestId("role-where").textContent).toMatch(/With the Estimator/);
     expect(document.querySelectorAll("main input, main textarea").length).toBe(0);
     for (const name of [/Save draft/, /Submit to Estimator/, /Load sample/, /Load whole demonstration/]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(document.body.textContent).not.toMatch(LEAK);
@@ -145,7 +149,8 @@ describe("Phase 1 for the Estimator and Manager is a read-only summary", () => {
 
   it("a returned quotation says it is waiting for the Rep, not for the reader", async () => {
     await openQuote({ roles: ["ESTIMATOR"], commercials: true, search: "stage=1", patch: RETURNED, waitFor: "phase1-readonly" });
-    expect(screen.getByTestId("phase1-status").textContent).toMatch(/Returned to the Rep \(revision 2\)/);
+    expect(screen.getByTestId("role-where").textContent).toMatch(/Returned to the Rep \(revision 2\)/);
+    expect(screen.getByTestId("role-owner").textContent).toMatch(/the Rep/);
     expect(screen.queryByTestId("next-action")).toBeNull(); // not the Estimator's turn: no banner; the phase rail says whose turn it is
     expect(screen.getByTestId("phase-stepper").textContent).toContain("Returned to Rep");
   }, 60000);
@@ -169,7 +174,8 @@ describe("Phase 3 is one decision screen", () => {
     expect(screen.getByTestId("decision-signoff").textContent).toMatch(/Not signed off yet/);
     expect(screen.getByTestId("decision-margin").textContent).toMatch(/Not verified/); // supplier costing is off here: the price-list margin is never presented as a verified result
     expect(screen.getByTestId("decision-margin").textContent).not.toMatch(/\d+(\.\d+)?%/);
-    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy(); // the existing gate (disabled until it is satisfied)
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull(); // the Estimator has not signed off: no empty or disabled approval box, the status strip says who has it
+    expect(screen.getByTestId("role-youcan").textContent).toMatch(/Waiting for Estimator sign-off/);
     expect(screen.queryByTestId("stage3-owner")).toBeNull();
     expect(screen.getByTestId("decision-supporting").tagName).toBe("DETAILS"); // the Estimator result, evidence and Rep submission stay available, collapsed
   }, 60000);
@@ -229,12 +235,12 @@ describe("final presentation pass", () => {
   it("no Next action banner on a phase the viewer does not act in, and the badge describes THAT phase (Phase 4 never says 'returned to the Rep')", async () => {
     await openQuote({ roles: ["ESTIMATOR"], commercials: true, search: "stage=4", patch: RETURNED, waitFor: "handover-readiness" });
     expect(screen.queryByTestId("next-action")).toBeNull(); // no separate banner on Phase 4: the phase rail carries the status
-    expect(screen.getByTestId("phase-header-status").textContent).toBe("NOT APPROVED YET");
+    expect(screen.getByTestId("phase-header-status").textContent).toBe("Returned to the Rep (revision 2)"); // the same status for every login, whichever phase is being viewed
   }, 60000);
 
   it("the Manager's decision badge says what the decision waits for", async () => {
     await openQuote({ roles: ["MANAGER"], commercials: true, search: "stage=3", patch: SUBMITTED, waitFor: "manager-decision" });
-    expect(screen.getByTestId("phase-header-status").textContent).toBe("AWAITING ESTIMATOR SIGN-OFF");
+    expect(screen.getByTestId("phase-header-status").textContent).toBe("With the Estimator");
     expect(screen.queryByTestId("next-action")).toBeNull(); // not the Manager's turn yet
     expect(screen.getByTestId("phase-stepper").textContent).toContain("Waiting for Estimator sign-off");
     expect(screen.getByTestId("decision-status").textContent).not.toMatch(/Next/); // a state, not a second instruction

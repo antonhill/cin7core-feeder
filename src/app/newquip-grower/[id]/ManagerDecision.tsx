@@ -34,10 +34,10 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
           <div><h2 className="text-lg font-bold text-slate-900">Ready for decision</h2><p className="text-sm text-slate-900" role="status" aria-live="polite" data-testid="decision-status">Estimator sign-off recorded. No blocking items.</p></div>
         </div>
       ) : (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3" data-testid="decision-banner" data-ready="false">
-          <h2 className="text-lg font-bold text-slate-900">With the {waitingOn}{signoff.state === "current" ? ": awaiting your decision" : ": awaiting sign-off"}</h2>
-          <p className="text-sm text-slate-900" role="status" aria-live="polite" data-testid="decision-status">{statusLine}</p>
-          {onOpenWork && signoff.state !== "current" && <button type="button" onClick={onOpenWork} className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-testid="decision-open-work">Open Cost &amp; Verify (read-only)</button>}
+        // The status strip under the header already says who has it and what you can do: only the way into the work remains visible here (the status sentence stays for screen readers).
+        <div data-testid="decision-banner" data-ready="false">
+          <p className="sr-only" role="status" aria-live="polite" data-testid="decision-status">{statusLine}</p>
+          {onOpenWork && signoff.state !== "current" && <button type="button" onClick={onOpenWork} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-testid="decision-open-work">Open Cost &amp; Verify (read-only)</button>}
         </div>
       )}
       <p className="sr-only">Decision owner: {decider}.</p>

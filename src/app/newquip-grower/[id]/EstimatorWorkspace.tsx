@@ -19,7 +19,7 @@ import type { IndicativeComparison } from "@/newquip/pricing/comparison";
 import { DOOR_SIZES, isDoorSize } from "@/newquip/grower/door-sizes";
 import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
 import { Section } from "@/components/ui/Section";
-import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextTaskHeading, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
+import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextTaskHeading, TaskDetail, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
 
 // NewQuip Phase 2: the ESTIMATOR WORKSPACE. It replaces the stacked Line decisions / Product mappings / Cin7 cost capture / Margin detail / Cost overrides / supplier-pricing forms for a quotation
 // whose supplier pricing is ON. Everything it shows comes from the existing bridge and pricing model; every save goes through the existing server actions (supplier pricing: one revision merged
@@ -52,7 +52,10 @@ export interface EstimatorWorkspaceProps {
   /** One compact phase stepper line (the phase navigation), shown under the header. */
   phases?: ReactNode;
   /** Where it is, who acts next and what the signed-in person can do now. */
-  workflow?: ReactNode;
+  /** Renders the shared status strip; the workspace adds its own specific task (Estimator) or verification (Manager) wording. */
+  workflow?: (extra: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => ReactNode;
+  /** The shared status label for the header pill (the same for every login). */
+  statusText?: string;
   /** Changes whenever the saved quotation changed elsewhere (re-reads the pricing). */
   refreshKey: string;
   /** Saves the page's CURRENT draft with one change applied, through the existing draft save (server rules, sign-off withdrawal and concurrency unchanged). */
@@ -274,14 +277,23 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
 
   const plainSku = !!cur && !!editor && cur.kind !== "m75" && cur.kind !== "manual" && cur.kind !== "budget_basis" && cur.kind !== "package" && cur.kind !== "product";
   const curTask = cur ? taskById(cur.id) : undefined;
-  const heading = (() => {
+  // THE TASK, stated once. The shared status strip under the header carries it (the Estimator's "Your action"); below it only the supporting line and the button remain, so nothing is said twice.
+  const headingInfo: { headline: string; detail: string | null; button: string | null } = (() => {
     if (cur && lineOf(cur.id) && (curTask || ws.next.kind !== "open_task")) {
       const lbl = (lineOf(cur.id)?.label ?? cur.id).toLowerCase();
       const h = curTask ? (curTask.kind === "m75" ? "Enter the M75 system price" : curTask.kind === "cost" ? `Enter the supplier cost for ${lbl}` : curTask.kind === "product" ? `Choose and price ${lbl}` : curTask.kind === "manual" ? `Quote a manual price for ${lbl}` : `Confirm and cost ${lbl}`) : `Edit ${lbl}`;
-      return <div role="status" data-testid="next-action" className="mt-1"><h2 className="text-3xl font-bold text-slate-900 max-sm:text-2xl" data-testid="next-action-headline">{h}</h2><p className="mt-1 text-sm text-slate-700">{openRows} item{openRows === 1 ? "" : "s"} to do. The effect on the total is shown beside the form before you save.</p></div>;
+      return { headline: h, detail: `${openRows} item${openRows === 1 ? "" : "s"} to do. The effect on the total is shown beside the form before you save.`, button: null };
     }
-    return <NextTaskHeading headline={nextForBar.headline} detail={nextForBar.detail ?? null} button={nextForBar.button ?? null} onAction={onNext} />;
+    return { headline: nextForBar.headline, detail: nextForBar.detail ?? null, button: nextForBar.button ?? null };
   })();
+  const waitingKinds = ["wait_manager_approval", "wait_manager", "wait_rep", "wait_rep_items", "verify_costs", "approved", "read_only"];
+  const verifyN = bundle.verification.canReview ? bundle.verification.verifiableSkus.length : 0;
+  const managerVerifies = verifyN > 0 ? `Verify ${verifyN} supplier cost${verifyN === 1 ? "" : "s"} below. Someone else entered them, so you can check them independently.` : null;
+  const taskText = waitingKinds.includes(ws.next.kind) && ws.next.kind !== "verify_costs" && !(cur && lineOf(cur.id) && curTask) ? `Nothing needed from you yet: ${headingInfo.headline.replace(/^Next: /, "").replace(/\.$/, "").replace(/^./, (c) => c.toLowerCase())}` : headingInfo.headline;
+  // Without the page's status strip (a direct use of the workspace) the task is stated here, as before; with it, only the supporting line and the button remain.
+  const heading = !p.workflow
+    ? <NextTaskHeading headline={headingInfo.headline} detail={headingInfo.detail} button={headingInfo.button} onAction={onNext} />
+    : <TaskDetail detail={headingInfo.detail} button={headingInfo.button} onAction={onNext} />;
   const work = cur && editor ? (
     plainSku ? <div className="min-w-0" data-testid="work-area"><h3 className="sr-only" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{editor}{curTask && <div className="mt-2"><ReadinessList value={curTask.indicators} /></div>}</div>
       : <div className="flex min-w-0 flex-col gap-3" data-testid="work-area">{queueNode}<div className="min-w-0"><h3 className="text-2xl font-bold" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{curTask && <div className="mb-3 mt-1"><ReadinessList value={curTask.indicators} /></div>}{editor}</div></div>
@@ -290,7 +302,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
       {/* 1 · ONE slim header: quotation, customer, stage, Details and history */}
-      <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} workflow={p.workflow} />
+      <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.statusText ?? (p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW")} summary={s} outstanding={openRows} phases={p.phases} details={p.details} strip={p.workflow?.({ estimatorTask: taskText, managerVerifies, waitingNote: p.state === "REP_DRAFT" ? headingInfo.headline : null, workspace: true })} />
 
       {refreshing && <Alert tone="info"><span role="status" data-testid="refreshing-note">Saved. Refreshing…</span></Alert>}
       {note && <Alert tone="info"><span role="status" data-testid="pricing-note">{note}</span></Alert>}
@@ -309,6 +321,9 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
 
       {/* 3 · the active work: the queue and the selected form together (the pricing impact sits beside them) */}
       {work}
+
+      {/* A Manager who can verify supplier costs now finds that action here, beside the facts, not in Supporting details */}
+      {managerVerifies && <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />}
 
       {/* 4 · Review and sign off */}
       {p.signoff}
@@ -331,7 +346,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
       )}
           <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
           <CostReview bundle={bundle} budget={p.budget} />
-          <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />
+          {!managerVerifies && <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />}
           {p.supporting}
         </div>
       </details>

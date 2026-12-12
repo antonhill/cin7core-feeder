@@ -61,6 +61,17 @@ export function NextTaskHeading({ headline, detail, button, onAction }: { headli
   );
 }
 
+/** The task's supporting line and its one button, below the status strip that already states the task (so the headline is not said twice). */
+export function TaskDetail({ detail, button, onAction }: { detail: string | null; button: string | null; onAction: (() => void) | null }) {
+  if (!detail && !(button && onAction)) return null;
+  return (
+    <div className="-mt-1">
+      {detail && <p className="text-sm text-slate-700" data-testid="next-action-detail">{detail}</p>}
+      {button && onAction && <Button type="button" className="mt-2 min-h-11" onClick={onAction}>{button}</Button>}
+    </div>
+  );
+}
+
 export function NextActionBar({ next, onAction }: { next: NextAction; onAction: (() => void) | null }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary px-5 py-3 text-white" data-testid="next-action" role="status">
@@ -232,19 +243,18 @@ export function RepItems({ items }: { items: Array<{ id: string; label: string; 
  * ONE compact header for the whole screen: which quotation, who for, where it is, the amount (labelled partial/calculated/confirmed, never a contract value while open), the Rep's amount, and how many items need
  * the Estimator. Everything else that used to stack above it (calculation status, submission and confirmation history, the readiness sentence, phase descriptions) is behind the one Details disclosure.
  */
-export function WorkspaceHeader({ name, reference, customer, rooms, basis, stageLabel, summary, outstanding, phases, details, workflow }: {
-  name: string; reference: string; customer: string; rooms: number; basis: string; stageLabel: string; summary: Summary; outstanding: number; phases?: ReactNode; details?: ReactNode; workflow?: ReactNode;
+export function WorkspaceHeader({ name, reference, customer, rooms, basis, stageLabel, summary, outstanding, phases, details, strip }: {
+  name: string; reference: string; customer: string; rooms: number; basis: string; stageLabel: string; summary: Summary; outstanding: number; phases?: ReactNode; details?: ReactNode; strip?: ReactNode;
 }) {
   const s = summary;
   return (
-    <QuoteHeader reference={reference} name={name} customer={customer} status={stageLabel} ids={{ root: "workspace-header", ref: "header-ref", name: "header-name", customer: "header-sub", status: "header-stage", details: "header-details" }}>
+    <QuoteHeader reference={reference} name={name} customer={customer} status={stageLabel} strip={strip} ids={{ root: "workspace-header", ref: "header-ref", name: "header-name", customer: "header-sub", status: "header-stage", details: "header-details" }}>
       <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-slate-700" data-testid="header-facts"><span>{rooms} room{rooms === 1 ? "" : "s"}</span><span>{basis}</span></p>
           <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
         <div className="min-w-0 flex-[0_1_16rem]"><p className={`text-sm ${s.totalKind === "confirmed" ? "text-slate-800" : "text-amber-900"}`} data-testid="header-total-label">{s.totalLabel}</p><p className="text-2xl font-bold tabular-nums" data-testid="header-total">{money(s.totalExVat)}</p><p className="text-xs text-slate-700" data-testid="header-total-note">{s.totalKind === "confirmed" ? "Matches the Rep's amount." : "Not a contract value."}</p></div>
         <div className="min-w-0 flex-[0_1_14rem]"><p className="text-sm text-slate-700">Rep-confirmed (indicative)</p><p className="text-lg font-bold tabular-nums" data-testid="header-confirmed">{s.confirmedCents === null ? "none yet" : money(s.confirmedCents / 100)}</p>{s.confirmedCents !== null && <p className="text-xs text-slate-700" data-testid="header-confirmed-note">Not an approved price.</p>}</div>
         <div className="min-w-0 flex-[0_1_8rem]"><p className="text-sm text-slate-700">Needs you</p><p className="text-lg font-bold" data-testid="header-outstanding">{outstanding === 0 ? "Nothing open" : `${outstanding} item${outstanding === 1 ? "" : "s"}`}</p></div>
           </div>
-      {workflow}
       {phases && <section aria-label="Quotation lifecycle" data-testid="lifecycle"><h3 className="mb-2 text-sm font-bold text-slate-900">Quotation lifecycle</h3>{phases}</section>}
       {details}
     </QuoteHeader>

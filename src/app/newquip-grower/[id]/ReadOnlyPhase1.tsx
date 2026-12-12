@@ -11,7 +11,9 @@ import { rand } from "./phase-ux-format";
 export interface Phase1Line { key: string; label: string; sku: string | null; quantity: number | null; unitPrice: number | null; amountExVat: number | null; note?: string }
 export interface Phase1Charge { label: string; amountExVat: number }
 
-export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, rooms, extras, lines, charges, totals, nextLabel, onNext, moreDetail, heading, waitingNote }: {
+export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, rooms, extras, lines, charges, totals, nextLabel, onNext, moreDetail, heading, waitingNote, compact, primary }: {
+  /** The status strip under the header already says where it is and who acts next: drop the repeated status sentences and lead with the read-only summary and its one primary amount. */
+  compact?: boolean; primary?: { label: string; value: string; note?: string };
   /** Replaces the default read-only heading (the Rep, who owns this phase, reads "With the Estimator"). */
   heading?: string; waitingNote?: string;
   owner: string; statusLine: string; customer: string; contact: string | null; site: string; rooms: number; extras: string[]; lines: Phase1Line[]; charges: Phase1Charge[];
@@ -19,9 +21,15 @@ export function ReadOnlyPhase1({ owner, statusLine, customer, contact, site, roo
 }) {
   return (
     <div className="mt-4 space-y-4" data-testid="phase1-readonly">
-      <Section title={heading ?? "Phase 1 · Configure & Submit · read-only"}>
+      <Section title={compact ? "What was submitted (read-only)" : heading ?? "Phase 1 · Configure & Submit · read-only"}>
+        {compact ? (
+          <>
+            {primary && <div data-testid="primary-amount"><p className="text-sm text-slate-700">{primary.label}</p><p className="mt-0.5 text-3xl font-bold tabular-nums text-slate-900" data-testid="primary-amount-value">{primary.value}</p>{primary.note && <p className="mt-0.5 text-sm text-slate-700">{primary.note}</p>}</div>}
+            <p className="mt-1 text-sm text-slate-700" data-testid="phase1-status">This phase belongs to {owner}. You can see what was configured, not change it.</p>
+          </>
+        ) : (<>
         <p className="text-base font-semibold text-slate-900" data-testid="phase1-status">{statusLine}</p>
-        <p className="mt-1 text-sm text-slate-700">{waitingNote ?? `This phase belongs to ${owner}. You can see what was configured, not change it.`}</p>
+        <p className="mt-1 text-sm text-slate-700">{waitingNote ?? `This phase belongs to ${owner}. You can see what was configured, not change it.`}</p></>)}
         {nextLabel && onNext && <div className="mt-3"><Button type="button" className="min-h-11" onClick={onNext} data-testid="phase1-next">{nextLabel}</Button></div>}
       </Section>
 

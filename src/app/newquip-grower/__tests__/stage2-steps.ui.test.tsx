@@ -486,7 +486,7 @@ describe("UX-006i2 Stage 2: Sign-off or return (only the actions valid for the a
     fireEvent.click(await waitFor(() => { const b = screen.getByRole("button", { name: /Sign off for Manager approval/ }) as HTMLButtonElement; expect(b.disabled).toBe(false); return b; }, { timeout: 8000 }));
     const ok = await screen.findByTestId("signoff-success", {}, { timeout: 8000 });
     expect(ok.textContent).toContain("Estimator sign-off complete");
-    expect(screen.getByTestId("signoff-next-owner").textContent).toMatch(/Next responsible role: Manager/);
+    expect(screen.getByTestId("signoff-next-owner").textContent).toMatch(/Next responsible role: Manager/); // (no status strip on this legacy layout)
     expect(screen.getByTestId("next-manager-cue").textContent).toBe("Next: Manager approval (Stage 3).");
     expect(document.querySelector('[data-testid="stage-nav"] [data-stage][aria-current="step"]')!.getAttribute("data-stage")).toBe("2");
     expect(screen.queryByRole("button", { name: /Sign off for Manager approval/ })).toBeNull();

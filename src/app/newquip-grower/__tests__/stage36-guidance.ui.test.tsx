@@ -205,9 +205,9 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
   }, 30000);
   it("document + Manager (cannot send): Download enabled; Send disabled with the plain Rep-only reason", async () => {
     await open({ stage: "4", roles: ["MANAGER"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", canSend: false }), docs: docs(1) });
-    await waitFor(() => expect(screen.getByTestId("send-to-customer")).toBeTruthy(), { timeout: 8000 });
-    expect(btn("send-to-customer").disabled).toBe(true);
-    expect(reasonOf("send-to-customer")).toBe("The Rep sends the quotation to the customer.");
+    await waitFor(() => expect(screen.getByTestId("send-role-guidance")).toBeTruthy(), { timeout: 8000 });
+    // The send belongs to the Rep: a Manager gets no Send control, only who sends.
+    expect(screen.queryByTestId("send-to-customer")).toBeNull();
     expect(screen.getByTestId("send-role-guidance").textContent).toBe("The Rep sends the quotation to the customer.");
     expect(screen.getByTestId("download-final-quotation").getAttribute("href")).toBe("/api/newquip-quote-documents/d0");
     expect(screen.getByTestId("delivery-status").textContent).toBe("Ready to send");
@@ -226,8 +226,10 @@ describe("Customer & Handover stage 4: Final quotation / Customer delivery / Cus
     await waitFor(() => expect(screen.getByTestId("send-history")).toBeTruthy(), { timeout: 8000 });
     expect(screen.getByTestId("delivery-status").textContent).toBe("Sent to the customer");
     expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("Awaiting customer response");
-    expect(btn("send-to-customer").disabled).toBe(true);
-    expect(reasonOf("send-to-customer")).toMatch(/Already sent/);
+    // After a successful send the form gives way to the result and the next step; Send again stays available.
+    expect(screen.queryByTestId("send-to-customer")).toBeNull();
+    expect(screen.getByTestId("delivery-result").textContent).toMatch(/Sent to .*Awaiting the customer's response/);
+    expect(screen.getByTestId("delivery-send-again")).toBeTruthy();
   }, 30000);
   it("a quote that is not approved: the first unmet prerequisite in plain words with a link to its phase; Generate and delivery disabled", async () => {
     await open({ stage: "4", roles: ["REP"] });
@@ -290,7 +292,7 @@ describe("UX-006c Stage 6: readiness checklist", () => {
     expect((await screen.findByTestId("stage6-next", {}, { timeout: 8000 })).textContent).toBe("Next: the Manager creates the Project from the accepted quotation.");
     cleanup();
     await open({ stage: "6", roles: ["MANAGER"], row: FINAL, delivery: delivery({ status: "SENT_TO_CUSTOMER", latestDocumentId: "d0" }) });
-    expect((await screen.findByTestId("stage6-next", {}, { timeout: 8000 })).textContent).toMatch(/acceptance \(Stage 5\) is needed before you can create the Project/);
+    expect((await screen.findByTestId("stage6-next", {}, { timeout: 8000 })).textContent).toMatch(/acceptance \(Stage 5\) is needed before the Project can be created/);
   }, 60000);
 
   it("a Manager on an accepted quote: all met; the Create button and copy are unchanged", async () => {

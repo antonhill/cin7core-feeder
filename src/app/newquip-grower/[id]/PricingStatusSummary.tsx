@@ -9,12 +9,14 @@ import { incompleteEstimateText } from "@/newquip/grower/incomplete-estimate";
 // callout the Rep can act on (provisional or incomplete pricing, the preset warning); a fully priced estimate has no coloured box at all.
 const callout = "rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950";
 
-export function PricingStatusSummary({ view, warning, signedOff = false }: { view: BudgetPricingView | undefined; warning?: string | null; /** The Estimator's sign-off matches the current quotation. */ signedOff?: boolean }) {
+export function PricingStatusSummary({ view, warning, signedOff = false, submittedExVat = null, titled = false }: { view: BudgetPricingView | undefined; warning?: string | null; /** The Estimator's sign-off matches the current quotation. */ signedOff?: boolean; /** The amount submitted for approval (ex VAT), when there is one: the estimate is then compared with it in words. */ submittedExVat?: number | null; /** Say plainly that this is a SECONDARY estimate (the page's primary amount is the submitted one). */ titled?: boolean }) {
   if (!view) return null;
   const { counts } = view;
   const unpriced = view.incomplete; // no total is available (an unpriced item, or any other open blocker)
   const subtotal = unpriced ? view.subtotalExVat : (view.estimatedTotalExVat as number);
-  const label = unpriced ? "Priced subtotal ex VAT" : counts.provisional > 0 ? "Provisional estimate ex VAT" : "Estimated total ex VAT";
+  const label = unpriced ? "Priced subtotal ex VAT" : counts.provisional > 0 ? (titled ? "Budget estimate, provisional (ex VAT)" : "Provisional estimate ex VAT") : titled ? "Budget estimate (ex VAT)" : "Estimated total ex VAT";
+  const gap = !unpriced && submittedExVat != null ? Math.round(((view.estimatedTotalExVat as number) - submittedExVat) * 100) / 100 : 0;
+  const compare = gap !== 0 && submittedExVat != null ? `The amount submitted is ${fmtZar(submittedExVat)} ex VAT. This estimate is ${fmtZar(Math.abs(gap))} ${gap > 0 ? "higher" : "lower"}${counts.provisional > 0 ? `: it prices ${counts.provisional} provisional line${counts.provisional === 1 ? "" : "s"} that the submitted amount does not include` : ""}.` : null;
   const explain = unpriced
     ? view.unpricedItems.length > 0
       ? `A total is not available: ${view.unpricedItems.length} item${view.unpricedItems.length === 1 ? " has" : "s have"} no price yet.`
@@ -28,6 +30,7 @@ export function PricingStatusSummary({ view, warning, signedOff = false }: { vie
         <p className="text-sm text-slate-700">{label}</p>
         <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight text-slate-900" data-testid="pricing-status-total">{fmtZar(subtotal)}</p>
         <p className="mt-1 text-sm text-slate-700">{explain}</p>
+        {compare && <p className="mt-1 text-sm font-medium text-slate-900" data-testid="estimate-vs-submitted">{compare}</p>}
         <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-800" data-testid="pricing-status-counts"><span><b className="tabular-nums">{counts.priced}</b> priced</span><span><b className="tabular-nums">{counts.provisional}</b> provisional</span><span><b className="tabular-nums">{counts.unpriced}</b> unpriced</span></p>
       </div>
       {(warning || unpriced || counts.provisional > 0) && (

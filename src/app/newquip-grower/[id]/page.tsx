@@ -91,6 +91,9 @@ import { PhaseHeader, InlineNext } from "./PhaseHeader";
 import { RoleStatusBar } from "./RoleStatusBar";
 import { Phase4Steps, type Phase4Item } from "./Phase4Steps";
 import { roleWorkflow } from "@/newquip/quote/role-workflow";
+import { firstCommercialBlocker } from "@/newquip/quote/handover-status";
+import { distinctDecisionBlockers } from "@/newquip/quote/decision-blockers";
+import type { HandoverView } from "@/newquip/quote/handover-status";
 import { phaseWorkflow } from "@/newquip/quote/phase-workflow";
 import { activationPreview } from "@/newquip/quote/estimator-workspace";
 import { nextActionText, phase1State, phase3State, phaseBadge, supportingDetailLabel, totalCaption } from "./phase-ux-model";
@@ -227,6 +230,7 @@ export default function QuoteEditorPage() {
   useEffect(() => { if (!urlSync) return; try { const u = new URL(window.location.href); u.searchParams.set("step", String(STAGE1_STEP_IDS.indexOf(urlSync) + 1)); window.history.replaceState(null, "", u.toString()); } catch { /* the address bar is a convenience */ } }, [urlSync]);
   // A RETURNED quotation (Rep draft, revision > 1): read the existing approval history ONCE, lazily and without blocking anything, to show the latest return reason inline. Unavailable or slow = the
   // banner keeps its fixed text. (No new action; the same read the Approval history disclosure makes.)
+  const [bundleHandover, setBundleHandover] = useState<HandoverView | undefined>(undefined); // the opening bundle's blockers: the status strip reads them at any stage until the delivery panel reports its own
   const [returnInfo, setReturnInfo] = useState<{ by: string; at: string; reason: string } | null>(null);
   // "none" = the history was read and holds no RETURN with a reason (the request was withdrawn / superseded instead, e.g. an Estimator price edit changed the total); "unavailable" = it could not be read.
   const [returnRead, setReturnRead] = useState<"pending" | "none" | "unavailable">("pending");
@@ -335,6 +339,7 @@ export default function QuoteEditorPage() {
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
       if (b.customer || b.budget || b.readiness || b.pricing) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: requestedAt, readAt: b.readAt, customer: b.customer, budget: b.budget, readiness: b.readiness, pricing: b.pricing };
+      setBundleHandover(b.documents?.ok ? b.documents.data?.handover : undefined);
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
   }, [id]);
@@ -839,12 +844,17 @@ export default function QuoteEditorPage() {
   // THE NEXT ACTION lives INSIDE the section of the role whose turn it is, beside its control (no separate banner). A role that is only looking gets none: the phase rail's status text says whose turn it is.
   const queueCount = startPreview ? startPreview.excluded.length : 0;
   // The status strip: where it is, who acts next, what you can do. On the two decision screens it also links straight to the action group (Approve / Return, Send to customer) so a phone reader need not scroll to it.
-  const roleBar = () => {
-    const w = roleWorkflow({ state: q.state, revision: q.revision, signedOff: phaseFlow.signedOff, phase4Text: phaseWorkflow(stagesView, phaseFlow)[3].statusText, projectLinked: !!q.project_id, roles: { rep: roles.has("rep"), estimator: roles.has("estimator"), manager: roles.has("manager") } });
+  // The shared source for stage, status and owner is roleWorkflow (the stored workflow state, the same for every login); only the action wording follows the viewer.
+  const bundleBlock = firstCommercialBlocker(bundleHandover);
+  const blockedNow = q.state === "MANAGER_APPROVED_FINAL" && !gate.emailSent && !gate.accepted && (gate.blocked ? (gate.blockedBy ?? bundleBlock) : gate.blocked === undefined ? bundleBlock : null);
+  const workflowNow = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => roleWorkflow({ state: q.state, revision: q.revision, signedOff: phaseFlow.signedOff, phase4Text: phaseWorkflow(stagesView, phaseFlow)[3].statusText, projectLinked: !!q.project_id, roles: { rep: roles.has("rep"), estimator: roles.has("estimator"), manager: roles.has("manager") },
+    blocked: blockedNow || null, returnReason: serverReturn ? returnNoticeText(serverReturn, fmtCents).detail : returnInfo?.reason ?? null, returnedBy: returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra?.managerVerifies ?? null, waitingNote: extra?.waitingNote ?? null });
+  const roleBar = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => {
+    const w = workflowNow(extra);
     const jump = !w.mine ? null
       : stage === 3 && phaseUx && roles.has("manager") && q.state === "ESTIMATOR_REVIEW" && s2Base.signoff === "current" ? { id: "decision-actions", label: "Go to Approve or Return" }
-      : stage === 4 && final && roles.has("rep") && /ready to send/i.test(phaseWorkflow(stagesView, phaseFlow)[3].statusText) ? { id: "delivery-actions", label: "Go to Send to customer" } : null;
-    return <RoleStatusBar w={w} jump={jump} />;
+      : stage === 4 && final && roles.has("rep") && /ready to send/i.test(phaseWorkflow(stagesView, phaseFlow)[3].statusText) && !blockedNow ? { id: "delivery-actions", label: "Go to Send to customer" } : null;
+    return <RoleStatusBar w={w} jump={jump} asNextAction={!!extra?.workspace} />;
   };
   const nextInline = (() => {
     const acting = uxChrome && !wsStage2 && (stage === 1 ? roles.has("rep") && q.state === "REP_DRAFT" : stage === 2 ? roles.has("estimator") && q.state === "ESTIMATOR_REVIEW" : stage === 3 ? roles.has("manager") && q.state === "ESTIMATOR_REVIEW" && s2Base.signoff === "current" : false);
@@ -902,8 +912,10 @@ export default function QuoteEditorPage() {
               {q.state === "ESTIMATOR_REVIEW" && (q.estimator_signoff_hash && q.estimator_signoff_hash === q.draft_hash ? (
                 <div className="rounded-lg border border-slate-300 bg-white p-3" role="status" data-testid="signoff-success">
                   <span className="flex min-w-0 flex-wrap items-center gap-2"><Status tone="success">Estimator sign-off complete</Status><span className="min-w-0 break-words text-sm text-slate-800">{q.estimator_signoff_by_email ?? "estimator"}{q.estimator_signoff_at ? `, ${formatSast(q.estimator_signoff_at)}` : ""}</span></span>
-                  <p className="mt-2 text-sm text-slate-900" data-testid="signoff-next-owner">Next responsible role: <b>Manager</b>. The Manager approves or returns it in Stage 3.</p>
-                  <Button type="button" className="mt-3 min-h-11" onClick={() => goStage(3)}>Open Manager approval (Stage 3)</Button>
+                  {!uxChrome && (<>
+                    <p className="mt-2 text-sm text-slate-900" data-testid="signoff-next-owner">Next responsible role: <b>Manager</b>. The Manager approves or returns it in Stage 3.</p>
+                    <Button type="button" className="mt-3 min-h-11" onClick={() => goStage(3)}>Open Manager approval (Stage 3)</Button>
+                  </>)}
                 </div>
               ) : (
                 <>
@@ -1007,7 +1019,8 @@ export default function QuoteEditorPage() {
           <EstimatorWorkspace quoteId={id} state={q.state} revision={q.revision} confirmedCents={q.customer_confirmed_cents} signedOff={signedNow} draft={draft} budget={budget} pageDirty={dirty} canEdit={s2Edit && !awaitingRepReconfirm}
             title={`${draft.siteName || "Quotation"} · ${draft.customerName || "Customer"}`} subtitle={`${cfg.rooms || 0} rooms · ${draft.quoteType === "project" ? "Project pricing" : "Day-to-day pricing"} · Revision ${q.revision} · Supplier pricing on`}
             siteName={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customerName={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis={`${draft.quoteType === "project" ? "Project" : "Day-to-day"} pricing`}
-            workflow={roleBar()}
+            workflow={roleBar}
+            statusText={workflowNow().status}
             phases={<PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} />}
             details={(
               <>
@@ -1303,7 +1316,7 @@ export default function QuoteEditorPage() {
       {!uxChrome && <StageNav compact={stage <= 2} hideNext={stage === 2} stages={stagesView} current={here} viewing={stage} onSelect={goStage} previewable={previewable} viewer={{ roles: view.viewer.roles, state: q.state, estimatorOpen: mappingOpen.length, signedOff: s2Base.signoff === "current" }} />}
       {uxChrome && !wsStage2 && (
         <PhaseHeader name={draft.siteName || "Quotation"} reference={`${q.quote_ref} rev ${q.revision}`} customer={draft.customerName || "Customer"} rooms={cfg.rooms || 0} basis="Project pricing"
-          status={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).text} tone={phaseBadge(stage as 1 | 2 | 3 | 4 | 5 | 6, { state: q.state, revision: q.revision, final, signedOffCurrent: s2Base.signoff === "current", repReady, viewerIsRep: roles.has("rep") }).tone}
+          status={workflowNow().status} tone={workflowNow().tone}
           figures={(() => { const cap = totalCaption({ final, awaitingLines, incomplete: !!budget?.incomplete, confirmed: q.customer_confirmed_cents != null && totalCents === q.customer_confirmed_cents }); return [
             // The BUDGET estimate is the primary price while the quotation is still being prepared; the older figure is labelled for what it is (the hand-off / verified-basis amount, which leaves provisional and unpriced lines out).
             ...(view.budgetPricing && !final ? [{ label: view.budgetPricing.incomplete ? "Priced subtotal" : view.budgetPricing.totalBasis === "provisional" ? "Provisional budget estimate (ex VAT)" : "Budget estimate (ex VAT)", value: rand(view.budgetPricing.estimatedTotalExVat ?? view.budgetPricing.subtotalExVat), note: view.budgetPricing.incomplete ? `Not a total: ${view.budgetPricing.unpricedItems.length > 0 ? `${view.budgetPricing.unpricedItems.length} unpriced` : "under review"}${view.budgetPricing.counts.provisional > 0 ? `, ${view.budgetPricing.counts.provisional} provisional` : ""}.` : view.budgetPricing.counts.provisional > 0 ? `${view.budgetPricing.counts.provisional} provisional line${view.budgetPricing.counts.provisional === 1 ? "" : "s"}, most likely to change.` : s2Base.signoff === "current" && q.state !== "REP_DRAFT" ? "Every line priced; signed off by the Estimator." : "Every line priced; the Estimator still verifies it.", tone: "warn" as const, testId: "phase-header-budget" }] : []),
@@ -1311,7 +1324,7 @@ export default function QuoteEditorPage() {
             { label: final ? "Rep-confirmed amount" : "Rep-confirmed", value: q.customer_confirmed_cents == null ? "none yet" : randCents(q.customer_confirmed_cents), note: q.customer_confirmed_cents != null && !final ? "Not an approved price." : undefined, testId: "phase-header-confirmed" },
             ...(budget && !budget.incomplete ? [{ label: "Total (inc VAT)", value: rand(budget.totals.totalIncTax) }] : []),
           ]; })()}
-          workflow={roleBar()}
+          strip={roleBar()}
           phases={<div data-testid="stage-nav"><PhaseStepper stages={stagesView} viewing={stage} onSelect={goStage} flow={phaseFlow} /></div>}
           details={<ApprovalHistory docType="QUOTE" docId={id} label="Show the approval history" />} />
       )}
@@ -1331,7 +1344,7 @@ export default function QuoteEditorPage() {
         return <><div ref={setCardSlot} className="mt-3 empty:hidden" data-testid="handover-slot" /><div className="mt-3"><Phase4Steps items={items} /></div></>;
       })()}
 
-      {!wsStage2 && !startUx && !(phaseUx && stage === 3) && pricingNotice}
+      {!wsStage2 && !startUx && !(phaseUx && stage === 3) && !readOnlyP1 && pricingNotice}
 
       {view.returnInfo?.destination === "ESTIMATOR" && !view.viewer.canViewCommercials && q.state === "ESTIMATOR_REVIEW" && stage === 1 && <p role="status" className="mt-3 text-sm text-slate-800" data-testid="rep-with-estimator">{returnNoticeText(view.returnInfo, fmtCents).headline}</p>}
       {/* D-21: the Estimator/Manager see WHY the Manager sent it back on whichever stage they land on (the notice is not tied to Stage 2); off Stage 2 it points to the review. */}
@@ -1339,8 +1352,14 @@ export default function QuoteEditorPage() {
       {stage > 1 && !startUx && !wsStage2 && !(phaseUx && stage >= 3) && (roles.has("estimator") || roles.has("manager")) && <div className="mt-3"><CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} /></div>}
       {gated1 && <p role="status" aria-live="polite" className="mt-4 text-sm text-slate-700" data-testid="stage1-shell">Preparing your quotation steps…</p>}
       {readOnlyP1 && (
-        <ReadOnlyPhase1 owner="the Rep" heading={repSubmitted ? (final ? "Approved" : s2Base.signoff === "current" ? "With the Manager" : "With the Estimator") : undefined} waitingNote={repSubmitted ? "Submitted revision " + q.revision + (totalCents != null ? ` at ${fmtCents(totalCents)} ex VAT` : "") + `. Next step: ${s2Base.signoff === "current" ? "the Manager approves it or returns it to you" : "the Estimator signs it off or returns it to you"}. It comes back to you only if it is returned, with the reason and what to correct; your action will then appear here.` : undefined} statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
+        <ReadOnlyPhase1 compact primary={{ label: q.customer_confirmed_cents != null && q.state !== "REP_DRAFT" ? (final ? "Approved amount (ex VAT)" : "Amount submitted for approval (ex VAT)") : "Total (ex VAT)", value: q.customer_confirmed_cents != null && q.state !== "REP_DRAFT" ? fmtCents(q.customer_confirmed_cents) : p1Totals.exVat == null ? "—" : fmtZar(p1Totals.exVat), note: `Revision ${q.revision}. The figures below are selling amounts only.` }} owner="the Rep" heading={repSubmitted ? (final ? "Approved" : s2Base.signoff === "current" ? "With the Manager" : "With the Estimator") : undefined} waitingNote={repSubmitted ? "Submitted revision " + q.revision + (totalCents != null ? ` at ${fmtCents(totalCents)} ex VAT` : "") + `. Next step: ${s2Base.signoff === "current" ? "the Manager approves it or returns it to you" : "the Estimator signs it off or returns it to you"}. It comes back to you only if it is returned, with the reason and what to correct; your action will then appear here.` : undefined} statusLine={p1StatusLine} customer={draft.customerName} contact={null} site={draft.siteName} rooms={cfg.rooms || 0} extras={p1Extras} lines={p1Lines} charges={p1Charges} totals={p1Totals}
           nextLabel={isEstimator && workspaceMode ? "Open Cost & Verify" : roles.has("manager") && q.state === "ESTIMATOR_REVIEW" ? "Open the approval decision" : null} onNext={() => goStage(isEstimator && workspaceMode ? 2 : 3)} moreDetail={repSummary} />
+      )}
+      {readOnlyP1 && view.budgetPricing && (
+        <details className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-1" data-testid="budget-estimate-secondary">
+          <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">Budget estimate, and how it compares with the submitted amount</summary>
+          <div className="pb-3"><PricingStatusSummary titled view={view.budgetPricing} submittedExVat={q.customer_confirmed_cents != null && q.state !== "REP_DRAFT" ? q.customer_confirmed_cents / 100 : null} signedOff={s2Base.signoff === "current" && q.state !== "REP_DRAFT"} warning={demoPresetQuantityKeys(draft).length > 0 ? DEMO_PRESET_QUANTITY_NOTICE : null} /></div>
+        </details>
       )}
       {stage === 1 && !readOnlyP1 && (
         <div hidden={gated1} inert={gated1}>
@@ -1669,7 +1688,7 @@ export default function QuoteEditorPage() {
               margin={canCommercials && !poc && budget ? (p2Status ? { value: fmtPctShown, note: p2Status.verified >= p2Status.required && p2Status.complete ? "Supplier costs independently verified" : "Indicative: supplier costs not yet independently verified" } : { value: "Not verified", note: "Supplier costing is not on for this quotation, so there is no verified margin. The price-list margin is indicative only and is not shown as a result." }) : null}
               signoff={{ by: q.estimator_signoff_by_email ?? null, at: q.estimator_signoff_at ? formatSast(q.estimator_signoff_at) : null, state: s2Base.signoff === "current" ? "current" : s2Base.signoff === "stale" ? "stale" : "none" }}
               evidence={(canCommercials && view.manualPriceEvidence ? view.manualPriceEvidence : []).map((e) => ({ label: e.label, recorded: e.state === "recorded" }))}
-              exceptions={[...new Set([...approveBlockers.map((b) => b.text), ...(commercial && !commercial.complete && commercial.headline ? [commercial.headline] : [])])]} />
+              exceptions={distinctDecisionBlockers([...approveBlockers.map((b) => b.text), ...(commercial && !commercial.complete && commercial.headline ? [commercial.headline] : [])])} />
           ) : (
             <>
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm" data-testid="stage3-owner">
@@ -1680,6 +1699,10 @@ export default function QuoteEditorPage() {
           {!poc && commercial && !commercial.complete && <Alert tone="warning"><span data-testid="s3-commercial">{commercial.headline}</span></Alert>}
             </>
           )}
+          {phaseUx && !(roles.has("manager") && q.state === "ESTIMATOR_REVIEW" && s2Base.signoff === "current") ? (
+            // No Manager decision to take now (waiting for the Estimator, or you are not a Manager): the status strip says who has it, so no empty or disabled approval box is shown.
+            final ? <Status tone="success">Manager approved — final</Status> : null
+          ) : (
           <div id="decision-actions" tabIndex={-1} className="scroll-mt-4 outline-none" data-testid="decision-actions"><Panel>
             <PanelTitle>Manager approval</PanelTitle>
             <p className="mt-1 text-xs text-slate-600">Only a Manager can decide.</p>
@@ -1725,6 +1748,7 @@ export default function QuoteEditorPage() {
             </div>
             <ActionFeedback state={firstActive("approve", "return-mgr", "return-est")} />
           </Panel></div>
+          )}
           <SupportingDetail wrap={phaseUx} label={supportingDetailLabel(canCommercials)}>
           {phaseUx && (roles.has("estimator") || roles.has("manager")) && <CommercialReadinessPanel quoteId={id} takeOpening={takeOpening} onApproved={() => setReadinessTick((n) => n + 1)} refreshKey={`${q.draft_hash}:${q.updated_at}`} />}
           {repSummary}
@@ -1802,14 +1826,14 @@ export default function QuoteEditorPage() {
           {final && q.accepted_baseline && (
             <p className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900" data-testid="stage6-next">
               {q.project_id ? "Project created. Next: run billing and fulfilment in the Project."
+                : gate.requires && !gate.accepted ? "Next: the customer's verified acceptance (Stage 5) is needed before the Project can be created. The Manager then creates it."
                 : !roles.has("manager") ? "Next: the Manager creates the Project from the accepted quotation."
-                : gate.requires && !gate.accepted ? "Next: the customer's verified acceptance (Stage 5) is needed before you can create the Project."
                 : "Next: create the Project from the accepted quotation (the button below)."}
             </p>
           )}
           {!final || !q.accepted_baseline ? <Alert tone="info">Project handover opens once the quotation is approved{gate.requires ? " and the customer has accepted the issued quotation" : ""}. The full Projects module is not duplicated here.</Alert> : (
                       <Panel>
-              <PanelTitle>Accepted commercial baseline (frozen)</PanelTitle>
+              <PanelTitle>{gate.requires && !gate.accepted ? "Approved commercial baseline (frozen). The customer has not accepted yet." : "Accepted commercial baseline (frozen)"}</PanelTitle>
               <dl className="mt-3 grid gap-x-8 gap-y-3 text-sm md:grid-cols-2 xl:grid-cols-4">
                 {[
                   ["Total contract value (ex VAT)", fmtCents(q.accepted_baseline.contractCents)],

@@ -95,3 +95,9 @@ export function handoverHeadline(i: HandoverHeadlineInput): HandoverHeadline {
   }
   return { text: "The final quotation can be generated", tone: "success", next: i.viewer.rep || i.viewer.manager ? "You can generate it now." : "The Rep or a Manager generates it." };
 }
+
+/** The first open commercial blocker (not the customer-snapshot ones the Rep fixes in Configure) with its owner: what the quote-level status strip says is blocking the send. */
+export function firstCommercialBlocker(h: Pick<HandoverView, "blockers"> | undefined | null): { owner: BlockerOwner; text: string } | null {
+  const b = (h?.blockers ?? []).find((x) => !x.id.startsWith("customer:"));
+  return b ? { owner: b.owner, text: b.text } : null;
+}

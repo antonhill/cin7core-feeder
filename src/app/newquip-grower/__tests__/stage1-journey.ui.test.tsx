@@ -587,7 +587,8 @@ describe("P1-1: the landing stage and entry step are role-aware (no ?stage=)", (
     expect(viewing()).toBe("1");
     expect(screen.queryByTestId("next-action")).toBeNull(); // no separate banner: on the submit step the instruction sits beside the confirmation and Submit control
     expect((await screen.findByTestId("confirm-instruction")).textContent).toBe("Tick to confirm the customer agreed to this total. Required before you can submit.");
-    expect(screen.getByTestId("phase-header-status").textContent).toMatch(/ready to submit/i);
+    expect(screen.getByTestId("phase-header-status").textContent).toBe("With the Rep"); // the same status for every login; the Rep's own next step is in the status strip
+    expect(screen.getByTestId("role-youcan").textContent).toMatch(/submit/i);
   }, 30000);
 
   it("an Estimator-only viewer on a Rep draft with Estimator-owned mapping lands on Stage 2; without such work as before (Stage 1)", async () => {

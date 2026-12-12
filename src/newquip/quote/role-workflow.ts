@@ -10,9 +10,25 @@ export interface RoleWorkflowInput {
   phase4Text: string;
   projectLinked: boolean;
   roles: { rep: boolean; estimator: boolean; manager: boolean };
+  /** An open commercial blocker on the approved quotation (from the Customer & Handover readiness view): who owns it and what it is. Only read once approved. */
+  blocked?: { owner: WorkflowOwner; text: string } | null;
+  /** The Estimator's specific current task, e.g. "Enter supplier cost for Bulk feed tank". Only the Estimator who owns the quote is shown it. */
+  estimatorTask?: string | null;
+  /** True when a Manager has supplier costs to verify independently (an existing Manager action in Cost & Verify). */
+  managerVerifies?: string | null;
+  /** The reason the quote was returned, when it came back to the Rep (from the approval history). */
+  returnReason?: string | null;
+  /** What a non-owner is waiting for, in the workspace's own words (for example "Waiting for the Rep to reconfirm the amount and resubmit"). Added to the waiting line of a quote that is with the Rep. */
+  waitingNote?: string | null;
+  /** Who returned it (an email or name), when known. */
+  returnedBy?: string | null;
 }
 export interface RoleWorkflow {
-  /** Where the quote is, in one line. */
+  /** The lifecycle stage, by name: the same for every login. */
+  stage: string;
+  /** The short status within that stage: the same for every login. */
+  status: string;
+  /** Where the quote is, in one line (stage and status). */
   where: string;
   tone: "neutral" | "warn" | "ok";
   /** Who needs to act next (null once nothing is waiting). */
@@ -36,25 +52,38 @@ const DO: Record<string, string> = {
 
 export function roleWorkflow(i: RoleWorkflowInput): RoleWorkflow {
   const has = (o: WorkflowOwner) => (o === "Rep" ? i.roles.rep : o === "Estimator" ? i.roles.estimator : i.roles.manager);
-  const make = (where: string, tone: RoleWorkflow["tone"], owner: WorkflowOwner | null, ownerLine: string, act: string, watch: string): RoleWorkflow => {
+  const make = (stage: string, status: string, tone: RoleWorkflow["tone"], owner: WorkflowOwner | null, ownerLine: string, act: string, watch: string): RoleWorkflow => {
     const mine = owner != null && has(owner);
-    return { where, tone, owner, ownerLine, mine, youCan: mine ? act : watch };
+    return { stage, status, where: `${stage} · ${status}`, tone, owner, ownerLine, mine, youCan: mine ? act : watch };
   };
   if (i.state === "REP_DRAFT") {
     const returned = i.revision > 1;
-    return make(returned ? `Returned to the Rep (revision ${i.revision})` : "With the Rep: being prepared", "warn", "Rep", "The Rep acts next.", returned ? DO.rep_returned : DO.rep_draft,
-      "Nothing for you to do yet: the Rep submits it to the Estimator.");
+    const why = returned && i.returnReason ? ` Reason given: “${i.returnReason}”` : "";
+    const by = returned && i.returnedBy ? ` Returned by ${i.returnedBy}.` : "";
+    return make("Configure & Submit", returned ? `Returned to the Rep (revision ${i.revision})` : "With the Rep", "warn", "Rep", `Next: the Rep.${by}`, returned ? `${DO.rep_returned}${why}` : DO.rep_draft,
+      i.waitingNote ? `Nothing needed from you. ${i.waitingNote}` : returned ? "Nothing needed from you. The Rep corrects it, reconfirms the amount and submits it again." : "Nothing needed from you. The Rep submits it to the Estimator.");
   }
   if (i.state === "ESTIMATOR_REVIEW") {
-    return i.signedOff
-      ? make("With the Manager: awaiting approval", "warn", "Manager", "The Manager acts next.", DO.manager_decide, "Nothing for you to do: the Manager approves or returns it.")
-      : make("With the Estimator: awaiting sign-off", "neutral", "Estimator", "The Estimator acts next.", DO.estimator, "Nothing for you to do: the Estimator signs it off or returns it. It comes back to you if you need to act.");
+    if (i.signedOff) {
+      return make("Approve or Return", "With the Manager", "warn", "Manager", "Next: the Manager.", DO.manager_decide, "Nothing needed from you. The Manager approves or returns it.");
+    }
+    const est = i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}.` : DO.estimator;
+    const w = make("Cost & Verify", "With the Estimator", "neutral", "Estimator", "Next: the Estimator.", est,
+      "Nothing needed from you. The Estimator signs it off or returns it; it comes back to you only if you need to act.");
+    if (!w.mine && i.roles.manager && i.managerVerifies) return { ...w, mine: true, youCan: i.managerVerifies };
+    if (!w.mine && i.roles.manager) return { ...w, youCan: "Waiting for Estimator sign-off." };
+    return w;
   }
   // Approved: Phase 4 wording, owned by the Rep until the quotation is accepted, then by the Manager for the Project.
-  if (i.projectLinked) return make("Project created", "ok", null, "Nothing is waiting.", "Billing and fulfilment continue in the Project.", "Billing and fulfilment continue in the Project.");
+  if (i.projectLinked) return make("Project handover", "Project created", "ok", null, "Nothing is waiting.", "Billing and fulfilment continue in the Project.", "Billing and fulfilment continue in the Project.");
   const t = i.phase4Text;
-  if (/ready to create project/i.test(t)) return make("Accepted: ready for the Project", "ok", "Manager", "The Manager acts next.", DO.manager_project, "Nothing for you to do: the Manager creates the Project.");
-  if (/awaiting customer response/i.test(t)) return make("Awaiting customer response", "neutral", "Rep", "The customer acts next.", DO.rep_response, "Nothing for you to do: the quotation is with the customer.");
-  if (/verify customer acceptance|needs evidence|customer response/i.test(t)) return make(t, "warn", "Rep", "The Rep acts next.", "Record or verify the customer's response.", "Nothing for you to do: the Rep records the customer's response.");
-  return make(t || "Approved", "ok", "Rep", "The Rep acts next.", /ready to send/i.test(t) ? "Check the final quotation and send it to the customer." : DO.rep_send, "Nothing for you to do: the Rep sends the final quotation.");
+  if (/ready to create project/i.test(t)) return make("Project handover", "Accepted · ready for the Project", "ok", "Manager", "Next: the Manager.", DO.manager_project, "Nothing needed from you. The Manager creates the Project.");
+  if (/awaiting customer response/i.test(t)) return make("Customer & Handover", "Sent · awaiting the customer's response", "neutral", "Rep", "Next: the customer; the Rep records the answer.", DO.rep_response, "Nothing needed from you. The quotation is with the customer.");
+  if (/verify customer acceptance|needs evidence|customer response/i.test(t)) return make("Customer acceptance", t, "warn", "Rep", "Next: the Rep.", "Record or verify the customer's response.", "Nothing needed from you. The Rep records the customer's response.");
+  if (i.blocked) {
+    const o = i.blocked.owner;
+    const youCan = has(o) ? `Resolve it: ${i.blocked.text}.` : o === "Manager" ? "Nothing needed from you. A Manager has to resolve it before it can be sent." : `Nothing needed from you. The ${o} has to resolve it before it can be sent.`;
+    return make("Customer & Handover", "Approved · cannot be sent yet", "warn", o, `Next: the ${o}.`, youCan, youCan);
+  }
+  return make("Customer & Handover", "Approved · ready to send", "ok", "Rep", "Next: the Rep.", /ready to send/i.test(t) ? "Check the final quotation and send it to the customer." : DO.rep_send, "Nothing needed from you. The Rep sends the final quotation.");
 }
