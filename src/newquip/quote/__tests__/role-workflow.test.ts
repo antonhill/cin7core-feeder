@@ -57,7 +57,7 @@ describe("roleWorkflow: the same status for every login, the action only for the
 });
 
 describe("roleWorkflow: Cost & Verify when supplier-cost verification is the first unmet gate", () => {
-  const verifyNext = { next: "verify_costs" as const, awaiting: 25 };
+  const verifyNext = { next: "verify_costs" as const, awaiting: 25, missing: 0 };
   const text = "Verify 25 supplier costs below. Someone else entered them, so you can check them independently.";
   it("names the Manager as the next owner, with the same stage, status and owner for every login", () => {
     const r = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: rep, costGate: verifyNext });
@@ -66,30 +66,52 @@ describe("roleWorkflow: Cost & Verify when supplier-cost verification is the fir
     for (const w of [r, e, m]) { expect(w.stage).toBe("Cost & Verify"); expect(w.status).toBe("Awaiting Manager verification"); expect(w.owner).toBe("Manager"); expect(w.ownerLine).toBe("Next: the Manager."); }
     expect(m.mine).toBe(true); expect(m.youCan).toBe(text); expect(m.youCan).toMatch(/^Verify 25 supplier costs/);
     expect(e.mine).toBe(false); expect(e.youCan).toMatch(/a Manager verifies 25 supplier costs, then you sign off/);
-    expect(r.mine).toBe(false); expect(r.youCan).toMatch(/^Nothing needed from you/); expect(r.youCan).not.toMatch(/\d/);
+    expect(r.mine).toBe(false); expect(r.youCan).toBe("Nothing needed from you. A Manager verifies 25 supplier costs; the Estimator then signs off."); expect(r.youCan).not.toMatch(/[A-Z]{2,}\d|R ?\d/); // counts only: no SKU, supplier or amount
   });
   it("never contradicts the work: the Manager is never told the Estimator acts next while 'Verify N supplier costs' is on offer", () => {
     const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: verifyNext, managerVerifies: text });
     expect(m.ownerLine).not.toMatch(/Estimator/); expect(m.status).not.toMatch(/With the Estimator/);
   });
   it("shows both open tasks and their owners when the Estimator still has work of their own", () => {
-    const g = { next: "open_task" as const, awaiting: 25 };
+    const g = { next: "open_task" as const, awaiting: 25, missing: 0 };
     const e = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: est, costGate: g, estimatorTask: "Enter the supplier cost for the cup drinker" });
     const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: g, estimatorTask: "Enter the supplier cost for the cup drinker", managerVerifies: text });
     const r = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: rep, costGate: g });
-    for (const w of [e, m, r]) { expect(w.status).toBe("Two tasks open: Estimator and Manager"); expect(w.ownerLine).toBe("Next: the Estimator (finish the pricing) and the Manager (verify the supplier costs)."); }
+    for (const w of [e, m, r]) { expect(w.status).toBe("Two tasks open: Estimator and Manager"); expect(w.ownerLine).toBe("Next: the Estimator (finish the pricing) and the Manager (verify 25 supplier costs)."); }
     expect(e.mine).toBe(true); expect(e.youCan).toMatch(/Enter the supplier cost for the cup drinker\. Separately, a Manager verifies 25 supplier costs/);
     expect(m.mine).toBe(true); expect(m.youCan).toMatch(/^Verify 25 supplier costs below/);
     expect(r.mine).toBe(false);
   });
   it("is unchanged when nothing awaits verification, or when the quotation is already signed off", () => {
-    const e = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: est, costGate: { next: "sign_off", awaiting: 0 } });
+    const e = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: est, costGate: { next: "sign_off", awaiting: 0, missing: 0 } });
     expect(e.status).toBe("With the Estimator"); expect(e.owner).toBe("Estimator");
     const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", signedOff: true, roles: mgr, costGate: verifyNext });
     expect(m.status).toBe("With the Manager");
   });
   it("never counts the optional unused entries (they are not in the gate's count)", () => {
-    const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: { next: "verify_costs", awaiting: 1 } });
+    const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: { next: "verify_costs", awaiting: 1, missing: 0 } });
     expect(m.youCan).toMatch(/^Verify 1 supplier cost\./);
+  });
+  it("a cost not entered yet is the Estimator's, a cost entered but unverified the Manager's: both shown, with the same counts for every login", () => {
+    const g = { next: "open_task" as const, awaiting: 24, missing: 1 };
+    const line = "Next: the Estimator (enter 1 supplier cost) and the Manager (verify 24 supplier costs).";
+    const e = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: est, costGate: g, estimatorTask: "Enter the supplier cost for emergency windows" });
+    const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: g, managerVerifies: "Verify 24 supplier costs below. Someone else entered them, so you can check them independently." });
+    const r = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: rep, costGate: g });
+    for (const w of [e, m, r]) { expect(w.status).toBe("Two tasks open: Estimator and Manager"); expect(w.ownerLine).toBe(line); }
+    expect(e.mine).toBe(true); expect(e.youCan).toBe("Enter the supplier cost for emergency windows. Separately, a Manager verifies 24 supplier costs; sign-off waits for both.");
+    expect(m.mine).toBe(true); expect(m.youCan).toMatch(/^Verify 24 supplier costs below/); expect(m.youCan).toMatch(/The Estimator is still to enter 1 supplier cost/);
+    expect(r.mine).toBe(false); expect(r.youCan).toMatch(/^Nothing needed from you\. The Estimator will enter 1 supplier cost and a Manager verifies 24 supplier costs/);
+  });
+  it("only a missing cost: the Estimator's alone, nothing for the Manager to verify yet", () => {
+    const g = { next: "open_task" as const, awaiting: 0, missing: 1 };
+    const e = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: est, costGate: g, estimatorTask: "Enter the supplier cost for emergency windows" });
+    const m = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: g });
+    for (const w of [e, m]) { expect(w.status).toBe("With the Estimator"); expect(w.ownerLine).toBe("Next: the Estimator (enter 1 supplier cost)."); }
+    expect(e.mine).toBe(true); expect(m.mine).toBe(false); expect(m.youCan).toMatch(/^Nothing to verify yet/);
+  });
+  it("after the missing cost is entered it moves to the Manager's queue (25 to verify, none missing)", () => {
+    const w = roleWorkflow({ ...base, state: "ESTIMATOR_REVIEW", roles: mgr, costGate: { next: "verify_costs", awaiting: 25, missing: 0 }, managerVerifies: "Verify 25 supplier costs below." });
+    expect(w.status).toBe("Awaiting Manager verification"); expect(w.owner).toBe("Manager");
   });
 });

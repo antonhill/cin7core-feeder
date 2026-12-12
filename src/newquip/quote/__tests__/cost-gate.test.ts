@@ -17,9 +17,9 @@ describe("costGateOf: the same answer for every login, counts only", () => {
   it("everything entered, amount confirmed, costs unverified: verification is next (the Manager's), counting only the costs a current line uses", () => {
     view.current = { rows: [row("S1", "unverified"), row("OLD", "unverified", false)], costs: { required: 1, verified: 0 }, totals: { margin: null } };
     const g = costGateOf(input());
-    expect(g).toEqual({ next: "verify_costs", awaiting: 1 });
+    expect(g).toEqual({ next: "verify_costs", awaiting: 1, missing: 0 });
     expect(verificationIsNext(g)).toBe(true); expect(verificationAlongside(g)).toBe(false);
-    expect(Object.keys(g!).sort()).toEqual(["awaiting", "next"]); // no cost, SKU or rate
+    expect(Object.keys(g!).sort()).toEqual(["awaiting", "missing", "next"]); // no cost, SKU or rate
   });
   it("25 required of 31 on the record: 25 awaiting, the 6 unused are never counted", () => {
     view.current = { rows: [], costs: { required: 25, verified: 0 }, totals: { margin: null } };
@@ -30,12 +30,20 @@ describe("costGateOf: the same answer for every login, counts only", () => {
   it("the amount differs from the Rep's confirmation: the Estimator returns it first, so verification is alongside, not next", () => {
     view.current = { rows: [row("S1", "unverified")], costs: { required: 1, verified: 0 }, totals: { margin: null } };
     const g = costGateOf(input({ confirmedCents: 5_000 }));
-    expect(g).toEqual({ next: "return_to_rep", awaiting: 1 });
+    expect(g).toEqual({ next: "return_to_rep", awaiting: 1, missing: 0 });
     expect(verificationIsNext(g)).toBe(false); expect(verificationAlongside(g)).toBe(true);
   });
   it("is absent outside Estimator review or without supplier pricing", () => {
     expect(costGateOf(input({ state: "REP_DRAFT" }))).toBeNull();
     expect(costGateOf(input({ pricing: undefined }))).toBeNull();
     expect(costGateOf(input({ state: "MANAGER_APPROVED_FINAL" }))).toBeNull();
+  });
+  it("a required cost that was never entered is the Estimator's (missing), apart from the 24 entered ones the Manager verifies", () => {
+    const rows = [row("NEW", "missing"), ...Array.from({ length: 24 }, (_, i) => row(`S${i}`, "unverified")), row("OLD", "unverified", false)];
+    view.current = { rows, costs: { required: 25, verified: 0 }, totals: { margin: null } };
+    const manual = line({ itemKey: "feeder", label: "Manual line", pricedBy: "estimator_resolution", sku: "NEW" });
+    const g = costGateOf(input({ budget: budget([manual]) }));
+    expect(g).toMatchObject({ awaiting: 24, missing: 1, next: "open_task" });
+    expect(verificationIsNext(g)).toBe(false); expect(verificationAlongside(g)).toBe(true);
   });
 });

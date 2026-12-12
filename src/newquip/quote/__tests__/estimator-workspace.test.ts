@@ -270,3 +270,49 @@ describe("the blocked-by list and the next action come from the same facts", () 
     expect(w.next.kind).toBe("return_to_rep");
   });
 });
+
+describe("a required supplier cost that was never entered is an Estimator task; entered but unverified is a Manager's", () => {
+  const manualLine = (sku: string, key = "emergency_windows") => ({ ...line({ itemKey: key as BridgeLine["itemKey"], label: "Emergency windows", pricedBy: "estimator_resolution", sku, quantity: 16, unitPrice: 6500, revenueExTax: 104_000 }) });
+  const used = (sku: string, costState: SkuRow["costState"]): SkuRow => ({ sku, costState, status: costState === "missing" ? "no_input" : "priced", usedBy: ["Emergency windows"], quantity: 1 } as unknown as SkuRow);
+  const build = (rows: SkuRow[], verified: number, extra: Partial<WorkspaceFacts> = {}) => {
+    extra = { canReview: true, ...extra };
+    const required = rows.filter((r) => r.usedBy.length > 0).length;
+    const budget = { lines: [manualLine("ERT003")], totals: { subtotalExTax: 104_000 }, incomplete: false, charges: [] } as unknown as BudgetQuote;
+    const view = { rows, costs: { required, verified }, totals: { margin: null }, manualEvidence: [] } as unknown as PricingWorkspaceView;
+    return buildWorkspace({ budget, view, facts: facts({ confirmedCents: 10_400_000, ...extra }) });
+  };
+  const verifiedRows = Array.from({ length: 23 }, (_, i) => used(`V${i}`, "verified"));
+  const entered = Array.from({ length: 24 }, (_, i) => used(`U${i}`, "unverified"));
+  it("shows the Estimator one actionable cost-entry task for the missing cost and the Manager 24 to verify", () => {
+    const ws = build([used("ERT003", "missing"), ...entered], 0);
+    expect(ws.costSplit).toEqual({ required: 25, verified: 0, missing: 1, awaiting: 24 });
+    expect(ws.tasks).toHaveLength(1);
+    expect(ws.tasks[0]).toMatchObject({ id: "emergency_windows", kind: "cost", manualCost: true, skus: ["ERT003"], action: "Enter cost", group: "cost" });
+    expect(ws.next.kind).toBe("open_task"); // the Estimator's task comes first; sign-off is not offered
+    expect(ws.summary.blockers[0]).toMatch(/1 task open/);
+  });
+  it("entering it moves it into the verification queue: 25 to verify, no task, and verification is the next step", () => {
+    const ws = build([used("ERT003", "unverified"), ...entered], 0);
+    expect(ws.costSplit).toEqual({ required: 25, verified: 0, missing: 0, awaiting: 25 });
+    expect(ws.tasks).toHaveLength(0);
+    expect(ws.next).toMatchObject({ kind: "verify_costs", headline: "Verify 25 supplier costs" });
+    expect(build([used("ERT003", "unverified"), ...entered], 0, { canReview: false }).next.kind).toBe("wait_manager");
+  });
+  it("sign-off appears only when every required cost is verified; verified costs leave the outstanding work", () => {
+    expect(build([used("ERT003", "verified"), ...entered.slice(0, 1), ...verifiedRows], 24).next.kind).toBe("verify_costs"); // one still unverified
+    const all = build([used("ERT003", "verified"), ...entered.map((r) => ({ ...r, costState: "verified" as const })), ...verifiedRows.slice(0, 0)], 25);
+    expect(all.costSplit).toMatchObject({ missing: 0, awaiting: 0, verified: 25 });
+    expect(all.next.kind).toBe("sign_off");
+  });
+  it("older entries no current line uses are outside every count and never a task", () => {
+    const old = { sku: "PREVIEW-OLD", costState: "unverified", status: "priced", usedBy: [], quantity: 0 } as unknown as SkuRow;
+    const ws = build([used("ERT003", "missing"), old, ...entered], 0);
+    expect(ws.costSplit).toMatchObject({ required: 25, missing: 1, awaiting: 24 });
+    expect(ws.tasks.flatMap((t) => t.skus)).not.toContain("PREVIEW-OLD");
+  });
+  it("asks for a SKU once however many manual lines use it", () => {
+    const budget = { lines: [manualLine("ERT003", "emergency_windows"), manualLine("ERT003", "cup_drinker")], totals: { subtotalExTax: 208_000 }, incomplete: false, charges: [] } as unknown as BudgetQuote;
+    const view = { rows: [used("ERT003", "missing")], costs: { required: 1, verified: 0 }, totals: { margin: null }, manualEvidence: [] } as unknown as PricingWorkspaceView;
+    expect(buildWorkspace({ budget, view, facts: facts({ confirmedCents: 20_800_000 }) }).tasks).toHaveLength(1);
+  });
+});

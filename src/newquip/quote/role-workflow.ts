@@ -72,22 +72,29 @@ export function roleWorkflow(i: RoleWorkflowInput): RoleWorkflow {
       return make("Approve or Return", "With the Manager", "warn", "Manager", "Next: the Manager.", DO.manager_decide, "Nothing needed from you. The Manager approves or returns it.");
     }
     const g = i.costGate;
-    const staff = i.roles.estimator || i.roles.manager;
-    const n = g?.awaiting ?? 0;
-    const costs = staff ? `${n} supplier cost${n === 1 ? "" : "s"}` : "the supplier costs";
+    const n = g?.awaiting ?? 0, m = g?.missing ?? 0;
+    const plural = (k: number) => `${k} supplier cost${k === 1 ? "" : "s"}`;
+    // Counts only (never a SKU, supplier or amount), so every login, a Rep included, reads the same numbers.
     // Supplier-cost verification gates sign-off (an unverified cost makes costing incomplete), so when it is the first unmet gate the MANAGER acts next and the Estimator signs off afterwards.
     if (verificationIsNext(g)) {
-      const w = make("Cost & Verify", "Awaiting Manager verification", "warn", "Manager", "Next: the Manager.", i.managerVerifies ?? `Verify ${costs}. Costs you entered yourself need a different reviewer.`,
-        i.roles.estimator ? `Nothing needed from you yet: a Manager verifies ${costs}, then you sign off or return it.` : `Nothing needed from you. A Manager verifies ${costs}; the Estimator then signs off.`);
+      return make("Cost & Verify", "Awaiting Manager verification", "warn", "Manager", "Next: the Manager.", i.managerVerifies ?? `Verify ${plural(n)}. Costs you entered yourself need a different reviewer.`,
+        i.roles.estimator ? `Nothing needed from you yet: a Manager verifies ${plural(n)}, then you sign off or return it.` : `Nothing needed from you. A Manager verifies ${plural(n)}; the Estimator then signs off.`);
+    }
+    // Two owners at once: a cost the Estimator has not entered yet, or other Estimator work, AND costs entered but waiting for a Manager. Sign-off waits for both.
+    if (verificationAlongside(g)) {
+      const mine = m > 0 ? `enter ${plural(m)}` : "finish the pricing";
+      const task = i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}` : `${mine.charAt(0).toUpperCase()}${mine.slice(1)}`;
+      const w = make("Cost & Verify", "Two tasks open: Estimator and Manager", "warn", "Estimator", `Next: the Estimator (${mine}) and the Manager (verify ${plural(n)}).`,
+        `${task}. Separately, a Manager verifies ${plural(n)}; sign-off waits for both.`, `Nothing needed from you. The Estimator will ${mine} and a Manager verifies ${plural(n)}; then the Estimator signs off.`);
+      if (!w.mine && i.roles.manager && i.managerVerifies) return { ...w, mine: true, youCan: `${i.managerVerifies} The Estimator is still to ${mine}; sign-off waits for both.` };
+      if (!w.mine && i.roles.manager) return { ...w, youCan: `Verify ${plural(n)}. The Estimator is still to ${mine}; sign-off waits for both.` };
       return w;
     }
-    // The Estimator still has work of their own AND costs are waiting for a Manager: both tasks are open, each with its owner. Sign-off waits for both.
-    if (verificationAlongside(g)) {
-      const task = i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}` : "Finish the pricing in Cost & Verify";
-      const w = make("Cost & Verify", "Two tasks open: Estimator and Manager", "warn", "Estimator", "Next: the Estimator (finish the pricing) and the Manager (verify the supplier costs).",
-        `${task}. Separately, a Manager verifies ${costs}; sign-off waits for both.`, "Nothing needed from you. The Estimator finishes the pricing and a Manager verifies the supplier costs; then the Estimator signs off.");
-      if (!w.mine && i.roles.manager && i.managerVerifies) return { ...w, mine: true, youCan: `${i.managerVerifies} The Estimator is finishing the pricing; sign-off waits for both.` };
-      if (!w.mine && i.roles.manager) return { ...w, youCan: `Verify ${costs}. The Estimator is finishing the pricing; sign-off waits for both.` };
+    // Only a cost the Estimator has not entered is outstanding: the Estimator's alone (nothing to verify until it exists).
+    if (g && m > 0 && n === 0 && (g.next === "open_task" || g.next === "price_from_cin7")) {
+      const w = make("Cost & Verify", "With the Estimator", "neutral", "Estimator", `Next: the Estimator (enter ${plural(m)}).`, i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}.` : `Enter ${plural(m)}.`,
+        `Nothing needed from you. The Estimator enters ${plural(m)}; a Manager then verifies ${m === 1 ? "it" : "them"}.`);
+      if (!w.mine && i.roles.manager) return { ...w, youCan: `Nothing to verify yet: the Estimator is entering ${plural(m)}, then a Manager verifies ${m === 1 ? "it" : "them"}.` };
       return w;
     }
     const est = i.estimatorTask ? `${i.estimatorTask.replace(/\.$/, "")}.` : DO.estimator;

@@ -11,8 +11,10 @@ import { buildWorkspace, type NextActionKind } from "./estimator-workspace";
 export interface CostGate {
   /** The workspace's next action (the first unmet gate). "verify_costs" / "wait_manager" mean verification is what stands between the quotation and sign-off. */
   next: NextActionKind;
-  /** Required supplier costs (used by a current line) that are not yet independently verified. Optional entries no current line uses are not counted. */
+  /** Required supplier costs (used by a current line) that are ENTERED but not yet independently verified: the Manager's to verify. Optional entries no current line uses are never counted. */
   awaiting: number;
+  /** Required supplier costs a current line uses that have NOT been entered yet: the Estimator's to enter. */
+  missing: number;
 }
 
 export function costGateOf(i: {
@@ -27,10 +29,10 @@ export function costGateOf(i: {
     // canEdit / canReview only change the WORDING of the next action (an Estimator button versus a read-only line), never which gate is first, so the same answer holds for every viewer.
     facts: { state: i.state, revision: i.revision, confirmedCents: i.confirmedCents, signedOff: i.signedOff, canEdit: true, canReview: true, confirmedPackages: i.confirmedPackages, confirmedMappings: i.confirmedMappings, ...(i.priceResolutionReasons ? { priceResolutionReasons: i.priceResolutionReasons } : {}) },
   });
-  return { next: ws.next.kind, awaiting: Math.max(0, view.costs.required - view.costs.verified) };
+  return { next: ws.next.kind, awaiting: ws.costSplit.awaiting, missing: ws.costSplit.missing };
 }
 
 /** True when supplier-cost verification is the first thing standing in the way: the Manager acts next and the Estimator signs off afterwards. */
-export const verificationIsNext = (g: CostGate | null | undefined): boolean => !!g && g.awaiting > 0 && (g.next === "verify_costs" || g.next === "wait_manager");
+export const verificationIsNext = (g: CostGate | null | undefined): boolean => !!g && g.awaiting > 0 && g.missing === 0 && (g.next === "verify_costs" || g.next === "wait_manager");
 /** True when the Estimator still has work of their own AND costs are waiting for a Manager: both tasks are open, each with its own owner. */
-export const verificationAlongside = (g: CostGate | null | undefined): boolean => !!g && g.awaiting > 0 && (g.next === "open_task" || g.next === "price_from_cin7" || g.next === "record_evidence" || g.next === "return_to_rep");
+export const verificationAlongside = (g: CostGate | null | undefined): boolean => !!g && g.awaiting > 0 && (g.missing > 0 || g.next === "open_task" || g.next === "price_from_cin7" || g.next === "record_evidence" || g.next === "return_to_rep");

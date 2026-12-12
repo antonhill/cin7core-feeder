@@ -129,7 +129,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   // ── navigation with an unsaved-editor guard ──
   const go = (to: Open | "list") => { if (dirty) { setPendingNav(to); return; } setOpen(to === "list" ? null : to); setNote(null); };
   const hasChoices = (id: string) => manualSelectionSkusFor(id as GrowerItemKey, templateRevisionOf(p.draft)).length > 0;
-  const openTask = (t: WorkspaceTask) => go({ id: t.id, kind: t.kind !== "m75" && t.kind !== "budget_basis" && hasChoices(t.id) ? "product" : t.kind });
+  const openTask = (t: WorkspaceTask) => go({ id: t.id, kind: t.manualCost ? "cost" : t.kind !== "m75" && t.kind !== "budget_basis" && hasChoices(t.id) ? "product" : t.kind });
   const openLine = (id: string) => { const l = lineOf(id); if (!l) return; const tg = targetOf(l); go({ id, kind: tg.kind === "complete_manual" ? "manual" : tg.kind !== "m75" && tg.kind !== "budget_basis" && hasChoices(id) ? "product" : tg.kind }); };
 
   // ── saves ──
@@ -272,6 +272,11 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
     }
     if (cur.kind === "product") {
       return <DoorEditor templateRevision={templateRevisionOf(p.draft)} key={`door-${cur.id}`} itemKey={cur.id} label={line.label} qty={qty} chosenSaved={chosenSaved} canEdit={canEdit} saveMapping={saveMapping} costForm={costForm} onSaved={() => setNote("Product saved.")} />;
+    }
+    // A manually priced line whose supplier cost(s) were never entered: one cost-entry form per missing SKU (the price itself is untouched).
+    const missingTask = taskById(cur.id);
+    if (missingTask?.manualCost) {
+      return <div className="flex flex-col gap-3" data-testid="manual-cost-forms">{missingTask.skus.map((sku, k) => costForm(sku, line.label, (line.components ?? []).filter((c) => c.sku === sku).reduce((a, c) => a + (c.quantity ?? 0), 0) || qty, undefined, undefined, k === 0 ? queueNode : undefined))}</div>;
     }
     return costForm(line.sku ?? tg.skus[0] ?? cur.id, line.label, qty, undefined, undefined, queueNode);
   })();
@@ -425,6 +430,7 @@ function VerifyBlock({ quoteId, bundle, onDone }: { quoteId: string; bundle: Wor
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const verifiable = new Set(bundle.verification.verifiableSkus);
+  const missingCosts = v.rows.filter((r) => r.usedBy.length > 0 && r.costState === "missing").length; // required by a current line but not entered: the Estimator's task, not something to verify
   const attestable = new Set(bundle.rateAttestation.attestableCurrencies);
   if (v.rows.length === 0 || !(bundle.verification.canReview || bundle.rateAttestation.canReview)) return null; // only a reviewer sees the verification block; everyone else reads the counts in the summary
   async function verify() {
@@ -445,7 +451,7 @@ function VerifyBlock({ quoteId, bundle, onDone }: { quoteId: string; bundle: Wor
   }
   return (
     <section id="ws-verify" aria-labelledby="ws-verify-h" className="rounded-xl border border-slate-200 bg-white p-5" data-testid="verify-block">
-      <h2 id="ws-verify-h" className="text-lg font-bold">Independent verification <span className="font-normal text-slate-700">· {v.costs.verified} of {v.costs.required} supplier costs verified</span></h2>
+      <h2 id="ws-verify-h" className="text-lg font-bold">Independent verification <span className="font-normal text-slate-700" data-testid="verify-counts">· {v.costs.verified} of {v.costs.required - missingCosts} supplier costs verified{missingCosts > 0 ? ` · ${missingCosts} not entered yet (Estimator)` : ""}</span></h2>
       <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[32rem] text-sm"><thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="py-1 pr-2">SKU</th><th scope="col" className="px-2 text-right">COST</th><th scope="col" className="px-2">STATE</th><th scope="col" className="px-2">ENTERED BY</th><th scope="col" className="px-2">VERIFY</th></tr></thead>
         <tbody>{v.rows.map((r) => <tr key={r.sku} data-testid="pricing-row" className="border-t border-slate-200"><td className="py-1.5 pr-2">{r.sku}</td><td className="px-2 text-right tabular-nums">{r.nativeUnitCostE7 == null ? "—" : `${r.currency} ${costText(r.nativeUnitCostE7)}`}</td><td className="px-2">{r.costStateText}{r.usedBy.length === 0 && <span className="block text-xs text-slate-700" data-testid="unused-cost">Not used by any current line. Optional.</span>}</td><td className="px-2 text-slate-700">{r.enteredBy ?? "—"}</td>
           <td className="px-2">{verifiable.has(r.sku) ? <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" aria-label={`Verify ${r.sku} cost`} checked={picked.includes(r.sku)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.sku] : p.filter((x) => x !== r.sku)))} />Verify</label> : <span className="text-slate-700">{r.costState === "verified" ? "Verified" : r.costState === "missing" ? "—" : "Not by you"}</span>}</td></tr>)}</tbody></table></div>
