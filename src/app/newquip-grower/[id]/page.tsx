@@ -231,7 +231,7 @@ export default function QuoteEditorPage() {
   useEffect(() => { if (!urlSync) return; try { const u = new URL(window.location.href); u.searchParams.set("step", String(STAGE1_STEP_IDS.indexOf(urlSync) + 1)); window.history.replaceState(null, "", u.toString()); } catch { /* the address bar is a convenience */ } }, [urlSync]);
   // A RETURNED quotation (Rep draft, revision > 1): read the existing approval history ONCE, lazily and without blocking anything, to show the latest return reason inline. Unavailable or slow = the
   // banner keeps its fixed text. (No new action; the same read the Approval history disclosure makes.)
-  const [bundleVerify, setBundleVerify] = useState<string | null>(null); // the Manager's required-verification sentence from the opening bundle, so every stage says the same thing as the Cost & Verify screen
+  const [bundleVerifyCounts, setBundleVerifyCounts] = useState<{ required: number; optional: number } | null>(null); // the Manager's required-verification sentence from the opening bundle, so every stage says the same thing as the Cost & Verify screen
   const [bundleHandover, setBundleHandover] = useState<HandoverView | undefined>(undefined); // the opening bundle's blockers: the status strip reads them at any stage until the delivery panel reports its own
   const [returnInfo, setReturnInfo] = useState<{ by: string; at: string; reason: string } | null>(null);
   // "none" = the history was read and holds no RETURN with a reason (the request was withdrawn / superseded instead, e.g. an Estimator price edit changed the total); "unavailable" = it could not be read.
@@ -341,7 +341,7 @@ export default function QuoteEditorPage() {
       const b = r.data, qq = b.quote.quote;
       if (b.delivery || b.documents) { const seed: BundleSeed = { key: seedKeyOf(qq, b.quote.viewer), at: Date.now(), readAt: b.readAt, delivery: b.delivery, documents: b.documents, gateUsed: false }; bundleSeed.current = seed; setPanelSeed(seed); }
       if (b.customer || b.budget || b.readiness || b.pricing) openingReads.current = { key: seedKeyOf(qq, b.quote.viewer), at: requestedAt, readAt: b.readAt, customer: b.customer, budget: b.budget, readiness: b.readiness, pricing: b.pricing };
-      setBundleVerify(b.pricing?.ok && b.pricing.data ? managerVerifyText(managerVerifyCounts(b.pricing.data.verification.canReview, b.pricing.data.verification.verifiableSkus, b.pricing.data.view.rows)) : null);
+      setBundleVerifyCounts(b.pricing?.ok && b.pricing.data ? managerVerifyCounts(b.pricing.data.verification.canReview, b.pricing.data.verification.verifiableSkus, b.pricing.data.view.rows) : null);
       setBundleHandover(b.documents?.ok ? b.documents.data?.handover : undefined);
       adopt(b.quote); setError(null);
     }).catch(() => setError("Unknown error"));
@@ -850,9 +850,12 @@ export default function QuoteEditorPage() {
   // The shared source for stage, status and owner is roleWorkflow (the stored workflow state, the same for every login); only the action wording follows the viewer.
   const bundleBlock = firstCommercialBlocker(bundleHandover);
   const blockedNow = q.state === "MANAGER_APPROVED_FINAL" && !gate.emailSent && !gate.accepted && (gate.blocked ? (gate.blockedBy ?? bundleBlock) : gate.blocked === undefined ? bundleBlock : null);
+  // The Manager's verification sentence for stages that do not mount the workspace. The opening bundle only supplies the optional-entry count and an upper bound: the number still to verify is capped by the
+  // server's fresh cost gate, so after the required costs are verified this stops offering "Verify N" at once instead of repeating what the page read on opening.
+  const bundleVerify = bundleVerifyCounts ? managerVerifyText({ required: view?.costGate ? Math.min(bundleVerifyCounts.required, view.costGate.awaiting) : bundleVerifyCounts.required, optional: bundleVerifyCounts.optional }) : null;
   const workflowNow = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => roleWorkflow({ state: q.state, revision: q.revision, signedOff: phaseFlow.signedOff, phase4Text: phaseWorkflow(stagesView, phaseFlow)[3].statusText, projectLinked: !!q.project_id, roles: { rep: roles.has("rep"), estimator: roles.has("estimator"), manager: roles.has("manager") },
     blocked: blockedNow || null, returnReason: serverReturn ? (serverReturn.kind === "AMOUNT_CHANGED" && serverReturn.previousCents != null && serverReturn.newCents != null ? `The total changed from ${fmtCents(serverReturn.previousCents)} to ${fmtCents(serverReturn.newCents)}; the customer’s confirmation was withdrawn` : serverReturn.reason) : returnInfo?.reason ?? null,
-    returnedBy: serverReturn ? (serverReturn.byEmail ? `${serverReturn.byEmail}${serverReturn.byRole ? ` (${serverReturn.byRole})` : ""}` : null) : returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra?.managerVerifies ?? bundleVerify, costGate: view?.costGate ?? null, waitingNote: extra?.waitingNote ?? null });
+    returnedBy: serverReturn ? (serverReturn.byEmail ? `${serverReturn.byEmail}${serverReturn.byRole ? ` (${serverReturn.byRole})` : ""}` : null) : returnInfo?.by ?? null, estimatorTask: extra?.estimatorTask ?? null, managerVerifies: extra && "managerVerifies" in extra ? extra.managerVerifies : bundleVerify, costGate: view?.costGate ?? null, waitingNote: extra?.waitingNote ?? null });
   const roleBar = (extra?: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => {
     const w = workflowNow(extra);
     const jump = !w.mine ? null
