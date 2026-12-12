@@ -171,7 +171,7 @@ export function StepPanel({ railId, stepId, number, title, current, showAll, loc
   const heading = useRef<HTMLHeadingElement>(null);
   const was = useRef(current);
   useEffect(() => {
-    if (current && !was.current) heading.current?.focus();
+    if (current && !was.current) heading.current?.focus({ preventScroll: true });
     was.current = current;
   }, [current]);
   return (
