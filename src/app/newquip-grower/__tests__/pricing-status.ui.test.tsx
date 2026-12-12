@@ -20,8 +20,9 @@ describe("PricingStatusSummary", () => {
     render(<PricingStatusSummary view={base()} />);
     const box = screen.getByTestId("pricing-status");
     expect(box.getAttribute("data-state")).toBe("incomplete");
-    expect(box.className).toMatch(/amber/); expect(box.className).not.toMatch(/red/);
-    expect(screen.getByTestId("pricing-status-headline").textContent).toMatch(/Priced subtotal .* A total is not available: 1 item has no price yet/);
+    expect(box.querySelector('[class*="amber"]')).not.toBeNull(); expect(box.querySelector('[class*="red"]')).toBeNull();
+    expect(screen.getByTestId("pricing-status-headline").textContent).toMatch(/Priced subtotal ex VAT.*A total is not available: 1 item has no price yet/);
+    expect(screen.getByTestId("pricing-status-counts").textContent).toBe("1 priced1 provisional1 unpriced");
     expect(box.querySelector("details")).not.toBeNull();
     expect(screen.getByTestId("provisional-lines").textContent).toContain("Grower cup drinker");
     expect(screen.getByTestId("unpriced-lines").textContent).toContain("PVC SST door");
@@ -29,19 +30,19 @@ describe("PricingStatusSummary", () => {
   it("complete with provisional lines: a PROVISIONAL ESTIMATE incl. VAT, still amber", () => {
     render(<PricingStatusSummary view={base({ lines: base().lines.filter((l) => l.state !== "unpriced"), counts: { priced: 1, provisional: 1, unpriced: 0 }, unpricedItems: [], estimatedTotalExVat: 2804312.88, estimatedTotalIncVat: 3224959.81, totalBasis: "provisional", incomplete: false })} />);
     expect(screen.getByTestId("pricing-status").getAttribute("data-state")).toBe("provisional");
-    expect(screen.getByTestId("pricing-status-headline").textContent).toMatch(/Provisional estimate .* 1 line is provisional and most likely to change/);
+    expect(screen.getByTestId("pricing-status-headline").textContent).toMatch(/Provisional estimate ex VAT.*1 line is provisional and most likely to change/);
   });
-  it("fully priced: green, says the Estimator still verifies", () => {
+  it("fully priced: no coloured box, says the Estimator still verifies", () => {
     render(<PricingStatusSummary view={base({ lines: [base().lines[0]], counts: { priced: 1, provisional: 0, unpriced: 0 }, unpricedItems: [], estimatedTotalExVat: 2373230.88, estimatedTotalIncVat: 2729215.51, totalBasis: "budget", incomplete: false })} />);
-    expect(screen.getByTestId("pricing-status").className).toMatch(/emerald/);
-    expect(screen.getByTestId("pricing-status-headline").textContent).toMatch(/Estimator still verifies/);
+    expect(screen.getByTestId("pricing-status").querySelector('[class*="amber"], [class*="emerald"]')).toBeNull();
+    expect(screen.getByTestId("pricing-status-headline").textContent).toMatch(/Estimated total ex VAT.*Estimator still verifies/);
   });
   it("incomplete for a reason OTHER than an unpriced line (e.g. a missing override reason): a subtotal, 'under review', never a total or R0.00 inc VAT", () => {
     render(<PricingStatusSummary view={base({ lines: base().lines.filter((l) => l.state !== "unpriced"), counts: { priced: 1, provisional: 1, unpriced: 0 }, unpricedItems: [], incomplete: true })} />);
     const h = screen.getByTestId("pricing-status-headline").textContent ?? "";
-    expect(h).toMatch(/Priced subtotal .* still under review/);
+    expect(h).toMatch(/Priced subtotal ex VAT.*still under review/);
     expect(h).not.toMatch(/Estimated total|Provisional estimate|inc VAT/);
-    expect(screen.getByTestId("pricing-status").className).toMatch(/amber/);
+    expect(screen.getByTestId("pricing-status").querySelector('[class*="amber"]')).not.toBeNull();
   });
   it("shows nothing for a missing view and never shows an internal term", () => {
     const { container } = render(<PricingStatusSummary view={undefined} />); expect(container.textContent).toBe("");

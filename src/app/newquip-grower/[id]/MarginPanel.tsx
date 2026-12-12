@@ -26,7 +26,7 @@ const Cells = ({ m }: { m: MarginFigures }) => (
   </>
 );
 const Head = ({ first }: { first: string }) => (
-  <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-slate-600">
+  <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800">
     <th scope="col" className="py-2 pr-3">{first}</th><th scope="col" className="py-2 pr-3 text-right">Selling</th><th scope="col" className="py-2 pr-3 text-right">Est. cost</th><th scope="col" className="py-2 pr-3 text-right">Gross profit</th><th scope="col" className="py-2 pr-3 text-right">Margin</th><th scope="col" className="py-2 text-right">Markup</th>
   </tr></thead>
 );
@@ -75,7 +75,7 @@ export function MarginPanel({ budget, draft, final, frozen, editable, edit }: {
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-sm">
               <Head first="Section" />
-              <tbody>{sheet.sections.map((s) => <tr key={s.section} className="border-b border-slate-100"><td className="py-2 pr-3">{s.section} <span className="text-xs text-slate-600">({s.lineCount})</span></td><Cells m={s} /></tr>)}</tbody>
+              <tbody>{sheet.sections.map((s) => <tr key={s.section} className="border-b border-slate-200"><td className="py-2 pr-3">{s.section} <span className="text-xs text-slate-600">({s.lineCount})</span></td><Cells m={s} /></tr>)}</tbody>
             </table>
           </div>
 
@@ -85,7 +85,7 @@ export function MarginPanel({ budget, draft, final, frozen, editable, edit }: {
               <tbody>
                 {sheet.lines.map((l) => (
                   <Fragment key={l.itemKey}>
-                    <tr className="border-b border-slate-100 align-top">
+                    <tr className="border-b border-slate-200 align-top">
                       <td className="py-2 pr-3">{l.label} {l.costBasis && <Status tone={l.costBasis === "OVERRIDE" ? "warning" : "neutral"}>{statusText(l.costBasis)}</Status>}
                         {l.overrideReason && <div className="text-xs text-slate-600">Override: {l.overrideReason}</div>}</td>
                       <Cells m={l} />

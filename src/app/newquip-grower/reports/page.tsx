@@ -22,7 +22,7 @@ export default async function ReportsHome() {
       <ul className="grid gap-3 sm:grid-cols-2">
         {visible.map((r) => (
           <li key={r.kind}>
-            <Link href={r.href} className="block h-full rounded-lg border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <Link href={r.href} className="block h-full rounded-lg border border-slate-200 bg-white p-4 shadow-sm hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <span className="text-base font-semibold text-slate-900">{r.label}</span>
               <span className="mt-1 block text-sm text-slate-600">{r.blurb}</span>
             </Link>

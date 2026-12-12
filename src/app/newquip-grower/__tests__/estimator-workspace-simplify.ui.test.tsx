@@ -54,7 +54,8 @@ describe("final simplification: one compact header, one status per line, a compa
     const h = await screen.findByTestId("workspace-header");
     expect(h.textContent).toMatch(/Test12/);
     expect(screen.getByTestId("header-ref").textContent).toBe("NQ-Q-0033 rev 2");
-    expect(h.textContent).toMatch(/Spark · 12 rooms · Project pricing/);
+    expect(screen.getByTestId("header-facts").textContent).toMatch(/12 roomsProject pricing/);
+    expect(h.textContent).toMatch(/Spark/);
     expect(screen.getByTestId("header-stage").textContent).toBe("ESTIMATOR REVIEW");
     expect(screen.getByTestId("header-total-label").textContent).toBe("PARTIAL TOTAL, EX VAT");
     expect(screen.getByTestId("header-confirmed").textContent).toBe("R\u00a05\u00a0132\u00a0000,00");
@@ -117,7 +118,7 @@ describe("final simplification: one compact header, one status per line, a compa
     const t = await screen.findByTestId("summary-total");
     expect(t.className).toMatch(/whitespace-nowrap/);
     expect(t.className).toMatch(/tabular-nums/);
-    expect(t.parentElement!.className).toMatch(/gap-3/);
+    expect(t.closest("div")!.className).toMatch(/gap-4/); // the aligned row keeps its label apart
     expect(screen.getByTestId("header-total").className).toMatch(/tabular-nums/);
   });
 });
@@ -164,7 +165,7 @@ describe("the itemised cost review is on the workspace", () => {
   it("lists every costed product with cost, FX, freight, landed, total, selling, margin and verification; missing values are named, and no uplift is invented", async () => {
     mount({}, { view: { rows, costs: { required: 2, verified: 0 }, totals: { margin: null }, currencies: [] } as never });
     const box = await screen.findByTestId("cost-review");
-    expect(within(box).getByTestId("cost-review-counts").textContent).toBe("0 verified · 1 needs verification · 0 provisional · 1 missing cost");
+    expect(within(box).getByTestId("cost-review-counts").textContent).toBe("Verified0Needs verification1Provisional0Missing cost1");
     expect(within(box).getByTestId("status-legend").textContent).toMatch(/Verified[\s\S]*Needs verification[\s\S]*Missing cost[\s\S]*Provisional/); // explained ONCE
     expect(box.textContent!.match(/independently verified/g)?.length ?? 0).toBeLessThanOrEqual(2); // not repeated in every row
     const slat = within(box).getByTestId("cost-review-NQ1161");

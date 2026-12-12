@@ -22,7 +22,7 @@ export function AlternativeProductChoice({ itemKey, standardSku, value, onChange
             <input type="radio" className="size-4" name={`alt-${itemKey}`} checked={chosen === a.sku} onChange={() => onChange(a.sku)} />
             <span>{a.label}</span>
           </label>
-          {chosen === a.sku && <p className="ml-6 rounded bg-amber-50 px-2 py-1 text-amber-950" data-testid={`alternative-caution-${a.sku}`}>{a.caution}</p>}
+          {chosen === a.sku && <p className="ml-6 rounded bg-amber-50 px-2 py-1 text-amber-900" data-testid={`alternative-caution-${a.sku}`}>{a.caution}</p>}
         </div>
       ))}
     </fieldset>

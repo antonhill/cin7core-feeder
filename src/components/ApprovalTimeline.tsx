@@ -7,7 +7,7 @@ import type { ApprovalEventRow } from "@/lib/approvals/types";
 import { isDemoActorName } from "@/lib/demo-mode/config";
 
 // The append-only approval history as a readable timeline. Every time is the exact SAST timestamp; nothing here can edit history.
-const LABEL: Record<string, string> = {
+export const APPROVAL_ACTION_LABEL: Record<string, string> = {
   SUBMITTED: "Submitted", RESUBMITTED: "Resubmitted", ASSIGNED: "Assigned", REASSIGNED: "Reassigned", VIEWED: "First viewed by the approver", APPROVED: "Approved", OVERRIDE_APPROVED: "Approved (administrator override)",
   RETURNED: "Returned for changes", REJECTED: "Rejected", WITHDRAWN: "Withdrawn", SUPERSEDED: "Superseded by a newer revision", REMINDER_SENT: "Reminder sent",
 };
@@ -21,7 +21,7 @@ export function ApprovalTimeline({ events, empty = "No approval activity yet." }
         <li key={e.id} className="text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium tabular-nums text-slate-900">{formatSast(e.created_at)}</span>
-            <Status tone={TONE[e.action] ?? "neutral"}>{LABEL[e.action] ?? e.action}</Status>
+            <Status tone={TONE[e.action] ?? "neutral"}>{APPROVAL_ACTION_LABEL[e.action] ?? e.action}</Status>
             {isDemoActorName(e.actor_name) && <Status tone="danger">DEMO / IMPERSONATED</Status>}
             <span className="text-xs text-slate-700">revision {e.revision}{e.stage ? ` · ${e.stage === "ESTIMATOR" ? "estimator stage" : "manager stage"}` : ""}{e.destination ? ` · returned to ${e.destination === "ESTIMATOR" ? "the estimator" : "the preparer"}` : ""} · {e.actor_name ?? e.actor_email}</span>
           </div>

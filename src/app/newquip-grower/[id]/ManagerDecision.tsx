@@ -1,5 +1,6 @@
 "use client";
 
+import { Section, ValueRows } from "@/components/ui/Section";
 import type { ReactNode } from "react";
 import { rand } from "./phase-ux-format";
 
@@ -8,12 +9,12 @@ import { rand } from "./phase-ux-format";
 // the margin is only passed to roles that may see it.
 export interface DecisionEvidence { label: string; recorded: boolean }
 
-function Fact({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
-  return <div className="min-w-0 flex-[1_1_13rem] rounded-lg border border-slate-200 bg-white px-4 py-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-600">{label}</p><div className="mt-1 text-sm text-slate-900" data-testid={testId}>{children}</div></div>;
-}
-
-export function ManagerDecision({ decider, statusLine, totals, verification, margin, signoff, evidence, exceptions, afterFacts, children }: {
+export function ManagerDecision({ decider, statusLine, totals, verification, margin, signoff, evidence, exceptions, afterFacts, children, confirmed, onOpenWork }: {
   decider: string; statusLine: string;
+  /** The amount the Rep confirmed with the customer, as text (null = none yet). */
+  confirmed?: string | null;
+  /** Opens the work that is blocking the decision (permitted for the Manager: it is read-only for them). */
+  onOpenWork?: () => void;
   totals: { exVat: number | null; vat: number | null; incVat: number | null };
   verification: { required: number; verified: number } | null;
   margin: { value: string; note: string } | null;
@@ -21,36 +22,52 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
   evidence: DecisionEvidence[]; exceptions: string[]; afterFacts?: ReactNode; children?: ReactNode;
 }) {
   const evidenceOpen = evidence.filter((e) => !e.recorded).length;
+  const signoffText = signoff.state === "current" ? `Signed off by ${signoff.by ?? "Estimator"}${signoff.at ? `, ${signoff.at}` : ""}` : signoff.state === "stale" ? "Out of date: the quotation changed after sign-off." : "Not signed off yet.";
+  const verificationText = verification == null ? "Not applicable to this quotation" : `${verification.verified} of ${verification.required} verified. ${verification.verified >= verification.required ? "All verified independently." : "Needs independent verification."}`;
+  const ready = signoff.state === "current" && exceptions.length === 0;
+  const waitingOn = signoff.state === "current" ? "Manager" : "Estimator";
   return (
     <div className="mt-4 space-y-4" data-testid="manager-decision">
-      <section className="rounded-xl border border-slate-200 bg-white px-5 py-4" aria-label="Decision status">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">Commercial approval</p>
-        <p className="mt-1 text-base font-semibold text-slate-900" role="status" aria-live="polite" data-testid="decision-status">{statusLine}</p>
-        <p className="sr-only">Decision owner: {decider}.</p>
-      </section>
+      {ready ? (
+        <div className="flex items-start gap-3 rounded-xl border border-green-300 bg-green-50 px-4 py-3" data-testid="decision-banner" data-ready="true">
+          <span aria-hidden className="mt-0.5 text-xl text-green-700">✓</span>
+          <div><h2 className="text-lg font-bold text-slate-900">Ready for decision</h2><p className="text-sm text-slate-900" role="status" aria-live="polite" data-testid="decision-status">Estimator sign-off recorded. No blocking items.</p></div>
+        </div>
+      ) : (
+        // The status strip under the header already says who has it and what you can do: only the way into the work remains visible here (the status sentence stays for screen readers).
+        <div data-testid="decision-banner" data-ready="false">
+          <p className="sr-only" role="status" aria-live="polite" data-testid="decision-status">{statusLine}</p>
+          {onOpenWork && signoff.state !== "current" && <button type="button" onClick={onOpenWork} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-testid="decision-open-work">Open Cost &amp; Verify (read-only)</button>}
+        </div>
+      )}
+      <p className="sr-only">Decision owner: {decider}.</p>
 
-      <div className="flex flex-wrap gap-3" data-testid="decision-facts">
-        <Fact label="Selling total" testId="decision-totals">
-          <p className="text-lg font-bold tabular-nums">{totals.exVat == null ? "—" : rand(totals.exVat)} <span className="text-xs font-medium text-slate-700">ex VAT</span></p>
-          <p className="tabular-nums text-slate-800">VAT {totals.vat == null ? "—" : rand(totals.vat)} · inc VAT {totals.incVat == null ? "—" : rand(totals.incVat)}</p>
-        </Fact>
-        <Fact label="Supplier-cost verification" testId="decision-verification">
-          {verification == null ? <span className="text-slate-700">Not applicable to this quotation</span>
-            : <><p className="text-lg font-bold tabular-nums">{verification.verified} of {verification.required} verified</p><p className="text-slate-800">{verification.verified >= verification.required ? "All verified independently." : "Needs independent verification."}</p></>}
-        </Fact>
-        {margin && <Fact label="Commercial margin" testId="decision-margin"><p className="text-lg font-bold tabular-nums">{margin.value}</p><p className="text-slate-800">{margin.note}</p></Fact>}
-        <Fact label="Estimator sign-off" testId="decision-signoff">
-          {signoff.state === "current" ? <><p className="font-semibold text-emerald-900">Signed off</p><p className="text-slate-800">{signoff.by ?? "Estimator"}{signoff.at ? ` · ${signoff.at}` : ""}</p></>
-            : signoff.state === "stale" ? <p className="font-semibold text-amber-900">Out of date: the quotation changed after sign-off.</p>
-            : <p className="font-semibold text-amber-900">Not signed off yet.</p>}
-        </Fact>
+      {!ready && (
+        <Section title={<>Blocking the decision {exceptions.length === 0 ? <span className="font-medium text-slate-700">· waiting for sign-off</span> : <span className="text-amber-900">· {exceptions.length}</span>}</>} testId="decision-open" headingLevel={3}>
+          {exceptions.length > 0 && <ul className="space-y-1 text-sm text-slate-900">{exceptions.map((e) => <li key={e} className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="min-w-0 break-words">{e}</span><span className="text-xs font-semibold text-slate-700">Owner: {waitingOn}</span></li>)}</ul>}
+          {exceptions.length === 0 && <p className="text-sm text-slate-700">Nothing else is blocking. The Estimator has not signed off yet.</p>}
+        </Section>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2" data-testid="decision-facts">
+        <Section title="Quotation summary" testId="decision-totals" headingLevel={3}>
+          <ValueRows rows={[
+            { label: "Quote total (ex VAT)", value: totals.exVat == null ? "—" : rand(totals.exVat), strong: true },
+            { label: "Customer-confirmed amount", value: <span data-testid="decision-confirmed">{confirmed ?? "none yet"}</span> },
+            { label: "VAT", value: totals.vat == null ? "—" : rand(totals.vat) },
+            { label: "Total inc VAT", value: totals.incVat == null ? "—" : rand(totals.incVat), strong: true },
+            { label: "Estimator sign-off", value: <span data-testid="decision-signoff">{signoff.state === "current" ? "Recorded" : signoffText}</span>, tone: signoff.state === "current" ? "plain" : "warn" },
+          ]} />
+        </Section>
+        <Section title="Approval readiness" headingLevel={3}>
+          {ready && <p className="rounded-md bg-green-50 px-3 py-2 text-sm font-medium text-green-900" data-testid="decision-all-clear">✓ All approval checks are complete.</p>}
+          <ValueRows rows={[
+            { label: "Supplier-cost verification", value: <span data-testid="decision-verification">{verificationText}</span>, tone: verification != null && verification.verified < verification.required ? "warn" : "plain" },
+            ...(margin ? [{ label: "Commercial margin", value: <span data-testid="decision-margin">{margin.value}<span className="block text-xs font-normal text-slate-700">{margin.note}</span></span> }] : []),
+            ...(evidence.length > 0 ? [{ label: "Pricing evidence", value: <span data-testid="decision-evidence">{evidence.length - evidenceOpen} of {evidence.length} recorded</span>, tone: evidenceOpen > 0 ? "warn" as const : "plain" as const }] : []),
+          ]} />
+        </Section>
       </div>
-
-      <section className="rounded-xl border border-slate-200 bg-white px-5 py-4" aria-labelledby="decision-open" data-testid="decision-open">
-        <h3 id="decision-open" className="text-base font-bold text-slate-900">Outstanding {exceptions.length === 0 ? <span className="text-emerald-800">· nothing open</span> : <span className="text-amber-900">· {exceptions.length}</span>}</h3>
-        {exceptions.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-900">{exceptions.map((e) => <li key={e}>{e}</li>)}</ul>}
-        {evidence.length > 0 && <p className="mt-2 text-sm text-slate-700" data-testid="decision-evidence">Pricing evidence: {evidence.length - evidenceOpen} of {evidence.length} recorded.</p>}
-      </section>
 
       {afterFacts}
       {children}
@@ -61,5 +78,5 @@ export function ManagerDecision({ decider, statusLine, totals, verification, mar
 // The Manager's supporting detail (the Rep's submission, per-line pricing evidence, the Estimator's result with exceptions and overrides) stays available, collapsed, under the decision facts.
 export function SupportingDetail({ wrap, label, children }: { wrap: boolean; label: string; children: ReactNode }) {
   if (!wrap) return <>{children}</>;
-  return <details className="rounded-xl border border-slate-200 bg-white px-5 py-2" data-testid="decision-supporting"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900">{label}</summary><div className="space-y-3 pb-3">{children}</div></details>;
+  return <details className="rounded-xl border border-slate-200 bg-white px-4 py-1" data-testid="decision-supporting"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{label}</summary><div className="space-y-3 pb-3">{children}</div></details>;
 }

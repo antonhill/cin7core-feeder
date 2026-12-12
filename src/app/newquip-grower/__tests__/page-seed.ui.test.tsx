@@ -35,7 +35,7 @@ function Host({ initial, keyNow = KEY, panel = "delivery" }: { initial: BundleSe
 }
 // the page passes a STABLE onGate (applyGate is a useCallback); an unstable one would re-run the panels' load effect on every render, seed or no seed
 const GATE = vi.fn();
-const sendButton = () => screen.findByRole("button", { name: /Send quotation to customer/ });
+const sendButton = () => screen.findByRole("button", { name: /Send to customer/ });
 
 beforeEach(() => {
   delivery.mockReset().mockResolvedValue({ ok: true, data: VIEW });

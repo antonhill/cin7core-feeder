@@ -17,8 +17,10 @@ import { applyEstimatorPricingAction, attestEstimatorRatesAction, getEstimatorPr
 import { AutoSummary, PricingExceptions, ReadyForVerification } from "./AutoPricingSections";
 import type { IndicativeComparison } from "@/newquip/pricing/comparison";
 import { DOOR_SIZES, isDoorSize } from "@/newquip/grower/door-sizes";
-import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, Rail, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
-import { CompleteGroup, EvidenceOpenRow, NextActionBar, OpenRow, ReadinessChecks, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
+import { BudgetBasisConfirm, M75PriceForm, ManualPriceForm, PackageConfirm, ProductChoice, SkuCostForm, type SaveResult } from "./WorkspaceEditors";
+import { Section } from "@/components/ui/Section";
+import { managerVerifyCounts, managerVerifyText } from "@/newquip/quote/verify-wording";
+import { ApprovalReadiness, CompleteGroup, EvidenceOpenRow, NextTaskHeading, TaskDetail, OpenRow, ReadinessList, RepItems, SummaryPanel, WorkspaceHeader } from "./WorkspaceParts";
 
 // NewQuip Phase 2: the ESTIMATOR WORKSPACE. It replaces the stacked Line decisions / Product mappings / Cin7 cost capture / Margin detail / Cost overrides / supplier-pricing forms for a quotation
 // whose supplier pricing is ON. Everything it shows comes from the existing bridge and pricing model; every save goes through the existing server actions (supplier pricing: one revision merged
@@ -50,6 +52,11 @@ export interface EstimatorWorkspaceProps {
   details?: ReactNode;
   /** One compact phase stepper line (the phase navigation), shown under the header. */
   phases?: ReactNode;
+  /** Where it is, who acts next and what the signed-in person can do now. */
+  /** Renders the shared status strip; the workspace adds its own specific task (Estimator) or verification (Manager) wording. */
+  workflow?: (extra: { estimatorTask?: string | null; managerVerifies?: string | null; waitingNote?: string | null; workspace?: boolean }) => ReactNode;
+  /** The shared status label for the header pill (the same for every login). */
+  statusText?: string;
   /** Changes whenever the saved quotation changed elsewhere (re-reads the pricing). */
   refreshKey: string;
   /** Saves the page's CURRENT draft with one change applied, through the existing draft save (server rules, sign-off withdrawal and concurrency unchanged). */
@@ -65,6 +72,12 @@ export interface EstimatorWorkspaceProps {
   onMarkReviewed: () => void;
   /** Reports whether an editor holds unsaved typed values (the page uses it to guard its own buttons that leave the workspace). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The sign-off block (what blocks sign-off, who owns it, Return/Sign off). Shown after the open tasks and BEFORE the long cost review, so it never sits below the full table. */
+  signoff?: ReactNode;
+  /** Page-level extras (pricing notice, commercial readiness, record, audit and budget row) shown inside the ONE Supporting details. */
+  supporting?: ReactNode;
+  /** Page notices (errors, pending automatic pricing, long-running status) shown directly BELOW the shared header. */
+  belowHeader?: ReactNode;
 }
 
 type Open = { id: string; kind: TaskKind } | null;
@@ -116,7 +129,7 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   // ── navigation with an unsaved-editor guard ──
   const go = (to: Open | "list") => { if (dirty) { setPendingNav(to); return; } setOpen(to === "list" ? null : to); setNote(null); };
   const hasChoices = (id: string) => manualSelectionSkusFor(id as GrowerItemKey, templateRevisionOf(p.draft)).length > 0;
-  const openTask = (t: WorkspaceTask) => go({ id: t.id, kind: t.kind !== "m75" && t.kind !== "budget_basis" && hasChoices(t.id) ? "product" : t.kind });
+  const openTask = (t: WorkspaceTask) => go({ id: t.id, kind: t.manualCost ? "cost" : t.kind !== "m75" && t.kind !== "budget_basis" && hasChoices(t.id) ? "product" : t.kind });
   const openLine = (id: string) => { const l = lineOf(id); if (!l) return; const tg = targetOf(l); go({ id, kind: tg.kind === "complete_manual" ? "manual" : tg.kind !== "m75" && tg.kind !== "budget_basis" && hasChoices(id) ? "product" : tg.kind }); };
 
   // ── saves ──
@@ -201,7 +214,6 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   const doneLines = ws.complete.filter((c) => !needsEvidence(c) && !(autoLayout && c.autoReady));
   const openRows = ws.tasks.length + evidenceRows.length;
   const taskById = (id: string) => ws.tasks.find((t) => t.id === id);
-  const rail = ws.tasks.map((t) => ({ id: t.id, n: t.n, label: t.label }));
   const onNext = ((): (() => void) | null => {
     switch (ws.next.kind) {
       case "open_task": { const t = taskById(ws.next.taskId ?? ""); return t ? () => openTask(t) : null; }
@@ -215,49 +227,89 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
   })();
   const nextForBar = ws.next.kind === "sign_off" && p.reviewNeeded ? { ...ws.next, headline: "Mark the final review, then sign off", detail: "This is not a sign-off.", button: "Mark reviewed" } : ws.next;
 
+
+  const cur: Open = open ?? (() => { const f = needTasks[0]; return canEdit && f ? { id: f.id, kind: (f.kind !== "m75" && f.kind !== "budget_basis" && hasChoices(f.id) ? "product" : f.kind) as TaskKind } : null; })();
+  const queueNode = (
+          <Section id="ws-needs" testId="needs-you" bodyClassName="" title={<>{autoLayout ? "Needs confirmation" : "Open tasks"} <span className="font-semibold text-amber-900">· {needTasks.length + evidenceRows.length} item{needTasks.length + evidenceRows.length === 1 ? "" : "s"}</span></>}>
+            {needTasks.length + evidenceRows.length === 0 ? <p className="px-5 py-4 text-sm text-slate-800" data-testid="no-tasks">{autoLayout ? "Nothing to confirm." : "No open tasks."}</p> : (
+              <ol>
+                {needTasks.map((t, i) => <OpenRow key={t.id} n={t.n} id={t.id} label={t.label} meta={t.meta} why={t.why} status={taskStatusWord(t)} action={t.action} active={cur ? cur.id === t.id : i === 0 && ws.next.kind !== "price_from_cin7"} onAct={() => openTask(t)} canEdit={canEdit} />)}
+                {evidenceRows.map((c, k) => <EvidenceOpenRow key={c.id} n={needTasks.length + k + 1} line={c} canEdit={canEdit} onRecord={recordEvidence} />)}
+              </ol>
+            )}
+          </Section>
+  );
   // ── the editor for the open task ──
   const editor = (() => {
-    if (!open) return null;
-    const line = lineOf(open.id);
+    if (!cur) return null;
+    const line = lineOf(cur.id);
     if (!line) return <p className="text-sm text-slate-700">That line is no longer on the quotation.</p>;
     const tg = targetOf(line);
     const qty = line.quantity ?? 0;
-    const chosenSaved = p.draft.estimator.confirmedMappings[open.id as GrowerItemKey];
-    const manualHere = p.draft.estimator.priceResolutions[open.id as GrowerItemKey];
-    const costForm = (sku: string, label: string, q: number, before?: () => Promise<SaveResult>, saveLabel?: string) => <SkuCostForm key={sku} quoteId={p.quoteId} sku={sku} label={label} quantity={q} bundle={bundle} canEdit={canEdit} save={(k, e) => saveSku(k, e, before)} onDirty={setDirty} saveLabel={saveLabel} />;
+    const chosenSaved = p.draft.estimator.confirmedMappings[cur.id as GrowerItemKey];
+    const manualHere = p.draft.estimator.priceResolutions[cur.id as GrowerItemKey];
+    const costForm = (sku: string, label: string, q: number, before?: () => Promise<SaveResult>, saveLabel?: string, lead?: ReactNode) => <SkuCostForm key={sku} quoteId={p.quoteId} sku={sku} label={label} quantity={q} bundle={bundle} canEdit={canEdit} save={(k, e) => saveSku(k, e, before)} onDirty={setDirty} saveLabel={saveLabel} lead={lead} currentTotal={money(s.totalExVat)} />;
     // The editor is chosen by the kind the task was OPENED with (stable): a save that changes the line's status never swaps the editor, so typed values are never rebuilt away.
-    if (open.kind === "m75") return <M75PriceForm key={`m75-${open.id}`} itemKey={open.id} label={line.label} quantity={qty} existing={p.draft.estimator.unitPrices[open.id as GrowerItemKey]} canEdit={canEdit} save={saveM75} onDirty={setDirty} onSaved={() => setNote("M75 price saved.")} />;
-    if (open.kind === "manual") {
+    if (cur.kind === "m75") return <M75PriceForm key={`m75-${cur.id}`} itemKey={cur.id} label={line.label} quantity={qty} existing={p.draft.estimator.unitPrices[cur.id as GrowerItemKey]} canEdit={canEdit} save={saveM75} onDirty={setDirty} onSaved={() => setNote("M75 price saved.")} />;
+    if (cur.kind === "manual") {
       const parts = line.components && line.components.length > 0 ? (
         <section className="rounded-xl border border-slate-200 bg-white p-5" data-testid="manual-parts"><h3 className="mb-2 text-[15px] font-bold">Why a product cannot be mapped yet <span className="font-normal text-slate-600">· read-only</span></h3>
-          <ul className="text-sm">{line.components.map((c) => <li key={c.id} className="flex justify-between border-t border-slate-100 py-1.5 first:border-0"><span>{c.description}</span><span className="text-amber-900">{c.sku ? c.sku : "No SKU or contradictory sources"}</span></li>)}</ul>
+          <ul className="text-sm">{line.components.map((c) => <li key={c.id} className="flex justify-between border-t border-slate-200 py-1.5 first:border-0"><span>{c.description}</span><span className="text-amber-900">{c.sku ? c.sku : "No SKU or contradictory sources"}</span></li>)}</ul>
           <p className="mt-2 text-xs text-slate-700">No substitute product is used. NewQuip must settle the codes.</p></section>
       ) : undefined;
-      return <ManualPriceForm key={`manual-${open.id}`} itemKey={open.id} label={line.label} quantity={qty} existing={manualHere} canEdit={canEdit} parts={parts} save={saveManual} onDirty={setDirty} onSaved={() => setNote("Saved as a provisional manual price.")} remove={removeManual} />;
+      return <ManualPriceForm key={`manual-${cur.id}`} itemKey={cur.id} label={line.label} quantity={qty} existing={manualHere} canEdit={canEdit} parts={parts} save={saveManual} onDirty={setDirty} onSaved={() => setNote("Saved as a provisional manual price.")} remove={removeManual} />;
     }
-    if (open.kind === "budget_basis") {
-      const confirmed = p.draft.estimator.confirmedPackages.includes(open.id as GrowerItemKey);
-      const size = open.id === "pvc_door" ? doorSizeLabelOf(p.draft.config.doorSize) : null;
-      const kind = line.budgetBasis?.kind ?? (open.id === "control_panel" ? "fixed_selling_price" : "bom_cost_markup");
-      const panel = open.id === "control_panel" ? `Control panel for CL1 and/or BF (${[p.draft.config.optionalEquipment?.controller ? "CL1" : null, p.draft.config.optionalEquipment?.silo_weighing ? "BF" : null].filter(Boolean).join(" + ") || "none selected"})` : null;
-      return <BudgetBasisConfirm key={`bb-${open.id}`} label={line.label} quantity={qty} unitPrice={line.status === "priced" ? line.unitPrice : null} basisKind={kind} plain={line.provisional?.plain ?? line.budgetBasis?.plain ?? "Provisional: a documented Budget basis, not an approved NewQuip price."} detail={line.budgetBasis?.detail ?? line.reason} configuration={size ? `PVC door ${size} (chosen by the Rep)` : panel} confirmed={confirmed} canEdit={canEdit} busy={busyBasis} onConfirm={(yes) => { setBusyBasis(true); void saveConfirmed(open.id, yes).finally(() => setBusyBasis(false)); }} onChooseProduct={hasChoices(open.id) ? () => go({ id: open.id, kind: "product" }) : undefined} />;
+    if (cur.kind === "budget_basis") {
+      const confirmed = p.draft.estimator.confirmedPackages.includes(cur.id as GrowerItemKey);
+      const size = cur.id === "pvc_door" ? doorSizeLabelOf(p.draft.config.doorSize) : null;
+      const kind = line.budgetBasis?.kind ?? (cur.id === "control_panel" ? "fixed_selling_price" : "bom_cost_markup");
+      const panel = cur.id === "control_panel" ? `Control panel for CL1 and/or BF (${[p.draft.config.optionalEquipment?.controller ? "CL1" : null, p.draft.config.optionalEquipment?.silo_weighing ? "BF" : null].filter(Boolean).join(" + ") || "none selected"})` : null;
+      return <BudgetBasisConfirm key={`bb-${cur.id}`} label={line.label} quantity={qty} unitPrice={line.status === "priced" ? line.unitPrice : null} basisKind={kind} plain={line.provisional?.plain ?? line.budgetBasis?.plain ?? "Provisional: a documented Budget basis, not an approved NewQuip price."} detail={line.budgetBasis?.detail ?? line.reason} configuration={size ? `PVC door ${size} (chosen by the Rep)` : panel} confirmed={confirmed} canEdit={canEdit} busy={busyBasis} onConfirm={(yes) => { setBusyBasis(true); void saveConfirmed(cur.id, yes).finally(() => setBusyBasis(false)); }} onChooseProduct={hasChoices(cur.id) ? () => go({ id: cur.id, kind: "product" }) : undefined} />;
     }
-    if (open.kind === "package") {
-      const confirmed = p.draft.estimator.confirmedPackages.includes(open.id as GrowerItemKey);
-      return <PackageEditor templateRevision={templateRevisionOf(p.draft)} key={`pkg-${open.id}`} line={line} confirmed={confirmed} bundle={bundle} canEdit={canEdit} onConfirm={(yes) => saveConfirmed(open.id, yes)} costForm={costForm} onManual={() => go({ id: open.id, kind: "manual" })} />;
+    if (cur.kind === "package") {
+      const confirmed = p.draft.estimator.confirmedPackages.includes(cur.id as GrowerItemKey);
+      return <PackageEditor templateRevision={templateRevisionOf(p.draft)} key={`pkg-${cur.id}`} line={line} confirmed={confirmed} bundle={bundle} canEdit={canEdit} onConfirm={(yes) => saveConfirmed(cur.id, yes)} costForm={costForm} onManual={() => go({ id: cur.id, kind: "manual" })} />;
     }
-    if (open.kind === "product") {
-      return <DoorEditor templateRevision={templateRevisionOf(p.draft)} key={`door-${open.id}`} itemKey={open.id} label={line.label} qty={qty} chosenSaved={chosenSaved} canEdit={canEdit} saveMapping={saveMapping} costForm={costForm} onSaved={() => setNote("Product saved.")} />;
+    if (cur.kind === "product") {
+      return <DoorEditor templateRevision={templateRevisionOf(p.draft)} key={`door-${cur.id}`} itemKey={cur.id} label={line.label} qty={qty} chosenSaved={chosenSaved} canEdit={canEdit} saveMapping={saveMapping} costForm={costForm} onSaved={() => setNote("Product saved.")} />;
     }
-    return costForm(line.sku ?? tg.skus[0] ?? open.id, line.label, qty);
+    // A manually priced line whose supplier cost(s) were never entered: one cost-entry form per missing SKU (the price itself is untouched).
+    const missingTask = taskById(cur.id);
+    if (missingTask?.manualCost) {
+      return <div className="flex flex-col gap-3" data-testid="manual-cost-forms">{missingTask.skus.map((sku, k) => costForm(sku, line.label, (line.components ?? []).filter((c) => c.sku === sku).reduce((a, c) => a + (c.quantity ?? 0), 0) || qty, undefined, undefined, k === 0 ? queueNode : undefined))}</div>;
+    }
+    return costForm(line.sku ?? tg.skus[0] ?? cur.id, line.label, qty, undefined, undefined, queueNode);
   })();
 
-  return (
-    <div className="mt-4 flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
-      {/* 1 · ONE compact header */}
-      <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW"} summary={s} outstanding={openRows} phases={p.phases} details={p.details} />
+  const plainSku = !!cur && !!editor && cur.kind !== "m75" && cur.kind !== "manual" && cur.kind !== "budget_basis" && cur.kind !== "package" && cur.kind !== "product";
+  const curTask = cur ? taskById(cur.id) : undefined;
+  // THE TASK, stated once. The shared status strip under the header carries it (the Estimator's "Your action"); below it only the supporting line and the button remain, so nothing is said twice.
+  const headingInfo: { headline: string; detail: string | null; button: string | null } = (() => {
+    if (cur && lineOf(cur.id) && (curTask || ws.next.kind !== "open_task")) {
+      const lbl = (lineOf(cur.id)?.label ?? cur.id).toLowerCase();
+      const h = curTask ? (curTask.kind === "m75" ? "Enter the M75 system price" : curTask.kind === "cost" ? `Enter the supplier cost for ${lbl}` : curTask.kind === "product" ? `Choose and price ${lbl}` : curTask.kind === "manual" ? `Quote a manual price for ${lbl}` : `Confirm and cost ${lbl}`) : `Edit ${lbl}`;
+      return { headline: h, detail: `${openRows} item${openRows === 1 ? "" : "s"} to do. The effect on the total is shown beside the form before you save.`, button: null };
+    }
+    return { headline: nextForBar.headline, detail: nextForBar.detail ?? null, button: nextForBar.button ?? null };
+  })();
+  const waitingKinds = ["wait_manager_approval", "wait_manager", "wait_rep", "wait_rep_items", "verify_costs", "approved", "read_only"];
+  const verifyCounts = managerVerifyCounts(bundle.verification.canReview, bundle.verification.verifiableSkus, bundle.view.rows);
+  const managerVerifies = managerVerifyText(verifyCounts);
+  const taskText = waitingKinds.includes(ws.next.kind) && ws.next.kind !== "verify_costs" && !(cur && lineOf(cur.id) && curTask) ? `Nothing needed from you yet: ${headingInfo.headline.replace(/^Next: /, "").replace(/\.$/, "").replace(/^./, (c) => c.toLowerCase())}` : headingInfo.headline;
+  // Without the page's status strip (a direct use of the workspace) the task is stated here, as before; with it, only the supporting line and the button remain.
+  const heading = !p.workflow
+    ? <NextTaskHeading headline={headingInfo.headline} detail={headingInfo.detail} button={headingInfo.button} onAction={onNext} />
+    : <TaskDetail detail={headingInfo.detail} button={headingInfo.button} onAction={onNext} />;
+  const work = cur && editor ? (
+    plainSku ? <div className="min-w-0" data-testid="work-area"><h3 className="sr-only" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{editor}{curTask && <div className="mt-2"><ReadinessList value={curTask.indicators} /></div>}</div>
+      : <div className="flex min-w-0 flex-col gap-3" data-testid="work-area">{queueNode}<div className="min-w-0"><h3 className="text-2xl font-bold" data-testid="editor-title">{lineOf(cur.id)?.label ?? cur.id}</h3>{curTask && <div className="mb-3 mt-1"><ReadinessList value={curTask.indicators} /></div>}{editor}</div></div>
+  ) : <div className="min-w-0" data-testid="work-area">{queueNode}</div>;
 
-      <NextActionBar next={nextForBar.kind === "open_task" ? { ...nextForBar, detail: "" } : nextForBar} onAction={onNext} />
+  return (
+    <div className="flex min-w-0 flex-col gap-4" data-testid="estimator-workspace">
+      {/* 1 · ONE slim header: quotation, customer, stage, Details and history */}
+      <WorkspaceHeader name={p.siteName ?? p.title} reference={p.reference ?? ""} customer={p.customerName ?? ""} rooms={p.rooms ?? 0} basis={p.basis ?? ""} stageLabel={p.statusText ?? (p.state === "REP_DRAFT" ? "WITH THE REP" : "ESTIMATOR REVIEW")} summary={s} outstanding={openRows} phases={p.phases} details={p.details} strip={p.workflow?.({ estimatorTask: taskText, managerVerifies, waitingNote: p.state === "REP_DRAFT" ? headingInfo.headline : null, workspace: true })} />
+
       {refreshing && <Alert tone="info"><span role="status" data-testid="refreshing-note">Saved. Refreshing…</span></Alert>}
       {note && <Alert tone="info"><span role="status" data-testid="pricing-note">{note}</span></Alert>}
       {loadError && <Alert tone="warning"><span data-testid="workspace-refresh-error">{loadError}</span> <button type="button" className="font-semibold underline" onClick={() => void load()}>Reload</button></Alert>}
@@ -267,41 +319,43 @@ export function EstimatorWorkspace(p: EstimatorWorkspaceProps) {
           <Button size="sm" variant="destructive" onClick={() => { const to = pendingNav; setPendingNav(null); setDirty(false); setOpen(to === "list" ? null : to); setNote(null); }}>Discard and continue</Button></div></Alert>
       )}
 
-      {open && editor ? (
-        <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" onClick={() => go("list")} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">← Back to tasks</button><span className="text-sm text-slate-700">{p.title} · {openRows} task{openRows === 1 ? "" : "s"} open · partial total {money(s.totalExVat)}</span></div>
-          <div className="flex min-w-0 flex-col gap-5 sm:flex-row">
-            <Rail tasks={rail} activeId={open.id} onSelect={(id) => { const t = taskById(id); if (t) openTask(t); }} />
-            <div className="min-w-0 flex-1"><h3 className="text-2xl font-bold" data-testid="editor-title">{lineOf(open.id)?.label ?? open.id}</h3>{taskById(open.id) && <div className="mb-3 mt-1"><ReadinessList value={taskById(open.id)!.indicators} /></div>}{editor}</div>
-          </div>
-        </div>
-      ) : (
-        <div className="flex min-w-0 flex-wrap items-start gap-5">
-          <div className="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">
-            {autoLayout && <AutoSummary auto={{ ...ws.auto, needConfirmation: needTasks.length + evidenceRows.length }} />}
-            {autoLayout && <ReadyForVerification auto={ws.auto} />}
-            <section aria-labelledby="ws-needs" className="overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid="needs-you">
-              <div className="border-b border-slate-200 px-4 py-2.5 sm:px-5"><h2 id="ws-needs" className="text-base font-bold">{autoLayout ? "Needs confirmation" : "Open tasks"} <span className="text-amber-900">· {needTasks.length + evidenceRows.length} item{needTasks.length + evidenceRows.length === 1 ? "" : "s"}</span></h2></div>
-              {needTasks.length + evidenceRows.length === 0 ? <p className="px-5 py-4 text-sm text-emerald-900" data-testid="no-tasks">{autoLayout ? "Nothing to confirm." : "No open tasks."}</p> : (
-                <ol>
-                  {needTasks.map((t, i) => <OpenRow key={t.id} n={t.n} id={t.id} label={t.label} meta={t.meta} why={t.why} status={taskStatusWord(t)} action={t.action} active={i === 0 && ws.next.kind !== "price_from_cin7"} onAct={() => openTask(t)} canEdit={canEdit} />)}
-                  {evidenceRows.map((c, k) => <EvidenceOpenRow key={c.id} n={needTasks.length + k + 1} line={c} canEdit={canEdit} onRecord={recordEvidence} />)}
-                </ol>
-              )}
-            </section>
-            {autoLayout && <PricingExceptions auto={ws.auto} canEdit={canEdit} busy={pricingBusy} onOpen={(id) => { const t = taskById(id); if (t) openTask(t); }} onPrice={() => { void priceFromCin7(); }} />}
-            <RepItems items={ws.repItems} />
-            <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
-            <CostReview bundle={bundle} budget={p.budget} />
-                      </div>
-          <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:max-w-sm lg:self-start lg:overflow-y-auto"><SummaryPanel s={s} /><ReadinessChecks s={s} /></div>
-        </div>
-      )}
 
-      {p.reviewNeeded && ws.next.kind === "sign_off" && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm" data-testid="final-review"><h3 className="font-bold">Final review</h3><p className="mt-1 text-slate-800">Check the commercial summary. Marking it reviewed is not a sign-off.</p><Button className="mt-2 min-h-11" onClick={p.onMarkReviewed}>Mark reviewed</Button></section>
+      {p.belowHeader}
+
+      {/* 2 · ONE next-task heading */}
+      {heading}
+
+      {/* 3 · the active work: the queue and the selected form together (the pricing impact sits beside them) */}
+      {work}
+
+      {/* A Manager who can verify supplier costs now finds that action here, beside the facts, not in Supporting details */}
+      {managerVerifies && <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />}
+
+      {/* 4 · Review and sign off */}
+      {p.signoff}
+
+      {/* 5 · ONE collapsed Supporting details */}
+      <details className="rounded-xl border border-slate-200 bg-white" data-testid="supporting-details">
+        <summary className="min-h-11 cursor-pointer px-4 py-3 text-base font-bold text-slate-900">Supporting details</summary>
+        <div className="flex min-w-0 flex-col gap-4 px-4 pb-4">
+          {/* Estimator result beside Approval readiness on a wide screen; the readiness card falls below the result on a narrow one. */}
+          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+            <SummaryPanel s={s} signedOff={p.signedOff} estimatedCost={p.budget.totals.estimatedCost ?? null} />
+            <ApprovalReadiness s={s} nextAction={null} />
+          </div>
+          {autoLayout && <AutoSummary auto={{ ...ws.auto, needConfirmation: needTasks.length + evidenceRows.length }} />}
+          {autoLayout && <ReadyForVerification auto={ws.auto} />}
+          {autoLayout && <PricingExceptions auto={ws.auto} canEdit={canEdit} busy={pricingBusy} onOpen={(id) => { const t = taskById(id); if (t) openTask(t); }} onPrice={() => { void priceFromCin7(); }} />}
+          <RepItems items={ws.repItems} />
+          {p.reviewNeeded && ws.next.kind === "sign_off" && (
+        <section id="ws-final-review" className="rounded-xl border border-slate-200 bg-white p-4 text-sm" data-testid="final-review"><h3 className="font-bold">Final review</h3><p className="mt-1 text-slate-800">Check the commercial summary. Marking it reviewed is not a sign-off.</p><Button className="mt-2 min-h-11" onClick={p.onMarkReviewed}>Mark reviewed</Button></section>
       )}
-      <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />
+          <CompleteGroup lines={doneLines} charges={p.budget.charges} onEdit={openLine} canEdit={canEdit} onRecordEvidence={recordEvidence} />
+          <CostReview bundle={bundle} budget={p.budget} />
+          {!managerVerifies && <VerifyBlock quoteId={p.quoteId} bundle={bundle} onDone={async (msg) => { setNote(msg); await load(); p.reload(); }} />}
+          {p.supporting}
+        </div>
+      </details>
     </div>
   );
 }
@@ -326,14 +380,14 @@ function PackageEditor({ templateRevision, line, confirmed, bundle, canEdit, onC
     <div className="flex min-w-0 flex-col gap-4" data-testid="package-editor">
       <PackageConfirm templateRevision={templateRevision} itemKey={line.itemKey} confirmed={local} canEdit={canEdit} busy={busy} lineComponents={comps} onConfirm={(yes) => { setLocal(yes); void saveConfirm(yes); }} />
       {err && <Alert tone="warning"><span data-testid="package-error">{err}</span></Alert>}
-      <p className="text-sm text-slate-800">Cannot price it this way? <button type="button" className="font-semibold text-blue-800 underline" onClick={onManual}>Quote a manual price for the whole {line.label.toLowerCase()}</button>. Needs a reason and evidence; provisional.</p>
+      <p className="text-sm text-slate-800">Cannot price it this way? <button type="button" className="font-semibold text-primary underline" onClick={onManual}>Quote a manual price for the whole {line.label.toLowerCase()}</button>. Needs a reason and evidence; provisional.</p>
       {local && (
         <section className="rounded-xl border border-slate-200 bg-white p-5" data-testid="component-table"><h3 className="mb-3 text-[15px] font-bold">B. Cost each component <span className="font-normal text-slate-600">· {costed} of {comps.length} costed · the {line.label.toLowerCase()} is priced only when all are</span></h3>
-          <div className="overflow-x-auto"><table className="w-full min-w-[30rem] text-sm"><thead><tr className="text-left text-xs text-slate-700"><th scope="col" className="py-1.5 pr-2">COMPONENT</th><th scope="col" className="px-2">SKU</th><th scope="col" className="px-2 text-right">QTY PER / TOTAL</th><th scope="col" className="px-2">COST</th></tr></thead>
-            <tbody>{rows.map(({ c, r }) => <tr key={c.id} className={`border-t border-slate-100 ${active === c.sku ? "bg-sky-50" : ""}`}><td className="py-2 pr-2">{c.description}</td><td className="px-2">{c.sku}</td><td className="px-2 text-right tabular-nums">{c.qtyPerUnit ?? "—"} / {c.quantity ?? "—"}</td><td className="px-2">{canEdit || r ? <button type="button" className="font-semibold text-blue-800 underline" onClick={() => setActive(c.sku)} aria-label={`${r && r.costState !== "missing" ? "Edit" : "Enter"} cost for ${c.description}`}>{r && r.costState !== "missing" ? `${r.currency ?? ""} ${r.nativeUnitCostE7 != null ? r.nativeUnitCostE7 / 1e7 : ""}` : "Enter cost"}</button> : "—"}</td></tr>)}</tbody></table></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[30rem] text-sm"><thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="py-1.5 pr-2">COMPONENT</th><th scope="col" className="px-2">SKU</th><th scope="col" className="px-2 text-right">QTY PER / TOTAL</th><th scope="col" className="px-2">COST</th></tr></thead>
+            <tbody>{rows.map(({ c, r }) => <tr key={c.id} className={`border-t border-slate-200 ${active === c.sku ? "bg-slate-50" : ""}`}><td className="py-2 pr-2">{c.description}</td><td className="px-2">{c.sku}</td><td className="px-2 text-right tabular-nums">{c.qtyPerUnit ?? "—"} / {c.quantity ?? "—"}</td><td className="px-2">{canEdit || r ? <button type="button" className="font-semibold text-primary underline" onClick={() => setActive(c.sku)} aria-label={`${r && r.costState !== "missing" ? "Edit" : "Enter"} cost for ${c.description}`}>{r && r.costState !== "missing" ? `${r.currency ?? ""} ${r.nativeUnitCostE7 != null ? r.nativeUnitCostE7 / 1e7 : ""}` : "Enter cost"}</button> : "—"}</td></tr>)}</tbody></table></div>
         </section>
       )}
-      {local && act?.sku && <section className="rounded-xl border-2 border-blue-700 p-3" data-testid="component-editor"><h3 className="mb-2 px-2 text-[15px] font-bold">Component: {act.description} ({act.sku})</h3>{costForm(act.sku, act.description, act.quantity ?? line.quantity ?? 0)}</section>}
+      {local && act?.sku && <section className="rounded-xl border-2 border-primary p-3" data-testid="component-editor"><h3 className="mb-2 px-2 text-[15px] font-bold">Component: {act.description} ({act.sku})</h3>{costForm(act.sku, act.description, act.quantity ?? line.quantity ?? 0)}</section>}
     </div>
   );
 }
@@ -376,6 +430,7 @@ function VerifyBlock({ quoteId, bundle, onDone }: { quoteId: string; bundle: Wor
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const verifiable = new Set(bundle.verification.verifiableSkus);
+  const missingCosts = v.rows.filter((r) => r.usedBy.length > 0 && r.costState === "missing").length; // required by a current line but not entered: the Estimator's task, not something to verify
   const attestable = new Set(bundle.rateAttestation.attestableCurrencies);
   if (v.rows.length === 0 || !(bundle.verification.canReview || bundle.rateAttestation.canReview)) return null; // only a reviewer sees the verification block; everyone else reads the counts in the summary
   async function verify() {
@@ -396,9 +451,9 @@ function VerifyBlock({ quoteId, bundle, onDone }: { quoteId: string; bundle: Wor
   }
   return (
     <section id="ws-verify" aria-labelledby="ws-verify-h" className="rounded-xl border border-slate-200 bg-white p-5" data-testid="verify-block">
-      <h2 id="ws-verify-h" className="text-lg font-bold">Independent verification <span className="font-normal text-slate-700">· {v.costs.verified} of {v.costs.required} supplier costs verified</span></h2>
-      <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[32rem] text-sm"><thead><tr className="text-left text-xs text-slate-700"><th scope="col" className="py-1 pr-2">SKU</th><th scope="col" className="px-2">COST</th><th scope="col" className="px-2">STATE</th><th scope="col" className="px-2">ENTERED BY</th><th scope="col" className="px-2">VERIFY</th></tr></thead>
-        <tbody>{v.rows.map((r) => <tr key={r.sku} data-testid="pricing-row" className="border-t border-slate-100"><td className="py-1.5 pr-2">{r.sku}</td><td className="px-2 tabular-nums">{r.nativeUnitCostE7 == null ? "—" : `${r.currency} ${costText(r.nativeUnitCostE7)}`}</td><td className="px-2">{r.costStateText}</td><td className="px-2 text-slate-700">{r.enteredBy ?? "—"}</td>
+      <h2 id="ws-verify-h" className="text-lg font-bold">Independent verification <span className="font-normal text-slate-700" data-testid="verify-counts">· {v.costs.verified} of {v.costs.required - missingCosts} supplier costs verified{missingCosts > 0 ? ` · ${missingCosts} not entered yet (Estimator)` : ""}</span></h2>
+      <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[32rem] text-sm"><thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="py-1 pr-2">SKU</th><th scope="col" className="px-2 text-right">COST</th><th scope="col" className="px-2">STATE</th><th scope="col" className="px-2">ENTERED BY</th><th scope="col" className="px-2">VERIFY</th></tr></thead>
+        <tbody>{v.rows.map((r) => <tr key={r.sku} data-testid="pricing-row" className="border-t border-slate-200"><td className="py-1.5 pr-2">{r.sku}</td><td className="px-2 text-right tabular-nums">{r.nativeUnitCostE7 == null ? "—" : `${r.currency} ${costText(r.nativeUnitCostE7)}`}</td><td className="px-2">{r.costStateText}{r.usedBy.length === 0 && <span className="block text-xs text-slate-700" data-testid="unused-cost">No current line prices from it. Not in the count; the costing check may still list it.</span>}</td><td className="px-2 text-slate-700">{r.enteredBy ?? "—"}</td>
           <td className="px-2">{verifiable.has(r.sku) ? <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" aria-label={`Verify ${r.sku} cost`} checked={picked.includes(r.sku)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.sku] : p.filter((x) => x !== r.sku)))} />Verify</label> : <span className="text-slate-700">{r.costState === "verified" ? "Verified" : r.costState === "missing" ? "—" : "Not by you"}</span>}</td></tr>)}</tbody></table></div>
       {bundle.verification.canReview && verifiable.size > 0 && (
         <div className="mt-3 flex flex-wrap items-end gap-3"><div className="min-w-[16rem] flex-1"><Input label="Evidence checked (for example the supplier quote reference)" value={evidence} onChange={(e) => setEvidence(e.target.value)} /></div><Button className="min-h-11" data-testid="verify-save" loading={busy} disabled={busy || picked.length === 0 || evidence.trim().length < 3} onClick={verify}>Verify {picked.length || ""} selected cost{picked.length === 1 ? "" : "s"}</Button></div>

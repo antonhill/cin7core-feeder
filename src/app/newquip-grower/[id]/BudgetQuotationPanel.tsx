@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { Status } from "@/components/ui/Status";
 import { completeBudgetPricingAction, getBudgetStatusAction, sendBudgetQuotationAction, type BudgetStatus } from "../budget-actions";
 import { sharedMountRead } from "@/lib/shared-mount-read";
@@ -56,6 +56,8 @@ export function BudgetQuotationPanel({ quoteId, takeOpening, canAct, dirty, refr
   const incomplete = (st?.unpricedCount ?? 0) > 0; // an incomplete Budget can be neither previewed nor sent
   const why = dirty ? "Save your changes first: the budget quotation is built from the saved draft." : !st?.canSend ? (st?.blockedReason ?? "Not available.") : incomplete ? "Every selected item must be priced before a Budget Quotation can be sent." : !recipient ? "Enter the customer's email address." : null;
 
+  const statusText = pricing ? "Reading supplier prices" : !st ? "Checking pricing" : incomplete ? `${st.unpricedCount} item${st.unpricedCount === 1 ? "" : "s"} not priced` : dirty ? "Unsaved changes" : "Ready to preview";
+
   const send = async () => {
     if (!st) return; setBusy(true); setErr(null); setNote(null);
     const r = await sendBudgetQuotationAction(quoteId, { to: recipient, message: msg, idempotencyKey: key, expectedDraftHash: st.draftHash, acknowledgeIncomplete: false });
@@ -65,8 +67,11 @@ export function BudgetQuotationPanel({ quoteId, takeOpening, canAct, dirty, refr
   };
 
   return (
-    <Panel>
-      <div className="flex flex-wrap items-center gap-2"><PanelTitle>Budget quotation</PanelTitle><Status tone="warning">Provisional</Status>{st?.testMode && <Status tone="danger">UAT - TEST ONLY</Status>}</div>
+    <Section title="Budget quotation" testId="budget-quotation" className="h-full" actions={<>
+        {pricing ? <span className="inline-flex min-h-11 items-center rounded-md bg-slate-400 px-4 text-sm font-semibold text-white" data-testid="preview-budget-quotation-wait" aria-disabled="true">Preview Budget Quotation (pricing in progress)</span> : !st || incomplete ? <span className="inline-flex min-h-11 items-center rounded-md bg-slate-400 px-4 text-sm font-semibold text-white" data-testid="preview-budget-quotation-blocked" aria-disabled="true">{st ? "Preview Budget Quotation (not available: pricing incomplete)" : "Preview Budget Quotation (checking pricing…)"}</span> : <a className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover" data-testid="preview-budget-quotation" href={`/api/newquip-budget-preview/${quoteId}`} target="_blank" rel="noreferrer">Preview Budget Quotation</a>}
+      {canAct && <Button className="min-h-11" variant="secondary" data-testid="send-budget-quotation" disabled={busy || !st} onClick={() => setOpen((o) => !o)}>Send Budget Quotation</Button>}
+    </>}>
+      <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium text-slate-900" data-testid="budget-status-text">{statusText}</span><Status tone="warning">Provisional</Status>{st?.testMode && <Status tone="danger">UAT - TEST ONLY</Status>}</div>
       <p className="mt-1 text-sm text-slate-800">Provisional PDF of the <strong>saved</strong> draft. Not the final quotation; cannot be accepted.</p>
       {dirty && <div className="mt-2" data-testid="budget-unsaved"><Alert tone="warning">You have unsaved changes. The budget quotation shows the last SAVED draft, not what is on screen. Save first.</Alert></div>}
       {st && !st.complete && !embedded && <div className="mt-2" data-testid="budget-incomplete"><Alert tone="warning"><p className="font-semibold">{st.unpricedCount} item{st.unpricedCount === 1 ? "" : "s"} not priced.</p><p className="mt-1 text-sm">A Budget Quotation cannot be previewed or sent until every item is priced: {st.unpricedItems.join("; ")}. Complete the missing selections on the Equipment step (for example the PVC door size) or try again once supplier pricing has finished.</p></Alert></div>}
@@ -76,10 +81,6 @@ export function BudgetQuotationPanel({ quoteId, takeOpening, canAct, dirty, refr
       {pricing && <div className="mt-2" data-testid="budget-pricing-progress"><Alert tone="info"><span role="status">Reading the supplier prices for your equipment from Cin7. This takes up to a minute; the Budget completes by itself.</span></Alert></div>}
       {err && <div className="mt-2"><Alert tone="danger">{err}</Alert></div>}
       {note && <div className="mt-2" data-testid="budget-sent"><Alert tone="success">{note}</Alert></div>}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        {pricing ? <span className="inline-flex min-h-11 items-center rounded-md bg-slate-400 px-4 text-sm font-semibold text-white" data-testid="preview-budget-quotation-wait" aria-disabled="true">Preview Budget Quotation (pricing in progress)</span> : !st || incomplete ? <span className="inline-flex min-h-11 items-center rounded-md bg-slate-400 px-4 text-sm font-semibold text-white" data-testid="preview-budget-quotation-blocked" aria-disabled="true">{st ? "Preview Budget Quotation (not available: pricing incomplete)" : "Preview Budget Quotation (checking pricing…)"}</span> : <a className="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-sm font-semibold text-white" data-testid="preview-budget-quotation" href={`/api/newquip-budget-preview/${quoteId}`} target="_blank" rel="noreferrer">Preview Budget Quotation</a>}
-        {canAct && <Button className="min-h-11" variant="secondary" data-testid="send-budget-quotation" disabled={busy || !st} onClick={() => setOpen((o) => !o)}>Send Budget Quotation</Button>}
-      </div>
       {open && st && (
         <div className="mt-3 space-y-3 rounded-md border border-slate-300 p-3 text-sm" data-testid="budget-send-review">
           <p className="font-semibold text-amber-900">{BUDGET_DISCLAIMER}</p>
@@ -98,6 +99,6 @@ export function BudgetQuotationPanel({ quoteId, takeOpening, canAct, dirty, refr
           {why && <p className="text-xs text-slate-700" data-testid="budget-send-why">{why}</p>}
         </div>
       )}
-    </Panel>
+    </Section>
   );
 }

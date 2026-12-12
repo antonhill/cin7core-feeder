@@ -247,7 +247,7 @@ describe("UX-006i2 Stage 2: Rep, Manager and observer inspect it read-only", () 
     expect(screen.queryByRole("button", { name: "Next incomplete step" })).toBeNull();
     expect(screen.getByTestId("all-steps-complete").textContent).toBe("Nothing is left for you in this stage.");
     expect(screen.queryByRole("button", { name: /Sign off for Manager approval/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Return to rep" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Return to Rep" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull(); // no Save bar for a viewer who cannot edit here
     expect(panel("mapping")!.closest("fieldset")!.disabled).toBe(true);
     expect(screen.getByTestId("signoff-not-yours").textContent).toMatch(/Only an Estimator can sign off or return it here/);
@@ -454,7 +454,7 @@ describe("UX-006i2 Stage 2: Sign-off or return (only the actions valid for the a
     const ret = screen.getByTestId("return-section");
     expect(screen.getByTestId("return-next-owner").textContent).toMatch(/Next responsible role: Rep\. The quotation comes back as a new revision/);
     expect(ret.textContent).toMatch(/Say what the Rep must correct/);
-    const button = within(ret).getByRole("button", { name: "Return to rep" }) as HTMLButtonElement;
+    const button = within(screen.getByTestId("signoff-panel")).getByRole("button", { name: "Return to Rep" }) as HTMLButtonElement; // beside Sign off: one consistent place
     expect(button.disabled).toBe(true);
     expect(document.getElementById("return-rep-why")!.textContent).toMatch(/reason/i);
   }, 30000);
@@ -469,7 +469,7 @@ describe("UX-006i2 Stage 2: Sign-off or return (only the actions valid for the a
       return actions.getGrowerQuoteAction(id);
     }) as never);
     fireEvent.change(screen.getByLabelText(/Return to rep — reason/), { target: { value: "Delivery charge is wrong" } });
-    const button = screen.getByRole("button", { name: "Return to rep" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Return to Rep" }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() => expect(spy).toHaveBeenCalledWith(id, "Delivery charge is wrong"), { timeout: 8000 });
@@ -486,11 +486,11 @@ describe("UX-006i2 Stage 2: Sign-off or return (only the actions valid for the a
     fireEvent.click(await waitFor(() => { const b = screen.getByRole("button", { name: /Sign off for Manager approval/ }) as HTMLButtonElement; expect(b.disabled).toBe(false); return b; }, { timeout: 8000 }));
     const ok = await screen.findByTestId("signoff-success", {}, { timeout: 8000 });
     expect(ok.textContent).toContain("Estimator sign-off complete");
-    expect(screen.getByTestId("signoff-next-owner").textContent).toMatch(/Next responsible role: Manager/);
+    expect(screen.getByTestId("signoff-next-owner").textContent).toMatch(/Next responsible role: Manager/); // (no status strip on this legacy layout)
     expect(screen.getByTestId("next-manager-cue").textContent).toBe("Next: Manager approval (Stage 3).");
     expect(document.querySelector('[data-testid="stage-nav"] [data-stage][aria-current="step"]')!.getAttribute("data-stage")).toBe("2");
     expect(screen.queryByRole("button", { name: /Sign off for Manager approval/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Return to rep" })).toBeNull(); // the Manager owns the next decision
+    expect(screen.queryByRole("button", { name: "Return to Rep" })).toBeNull(); // the Manager owns the next decision
     fireEvent.click(within(ok).getByRole("button", { name: "Open Manager approval (Stage 3)" }));
     expect(document.querySelector('[data-testid="stage-nav"] [data-stage][aria-current="step"]')!.getAttribute("data-stage")).toBe("3");
     expect(screen.getByTestId("stage3-workspace")).toBeTruthy();
@@ -864,12 +864,12 @@ describe("UX-006i2 round 2: sign-off waits for the review mark, one margin story
   it("Sign off is visible but DISABLED with the visible reason until the review is marked; Return to the Rep is never gated; marking enables it", async () => {
     await open({ roles: ["ESTIMATOR"], commercials: true, step: "4", ...SUBMITTED , draftOver: COSTED });
     expect(signBtn().disabled).toBe(true);
-    expect(document.getElementById("signoff-why")!.textContent).toBe("Mark the costing reviewed first (Final review).");
+    expect(document.getElementById("signoff-why")!.textContent!.replace(/\s*(Open it|Return it)$/, "")).toBe("Mark the costing reviewed first (Final review).");
     expect(signBtn().getAttribute("aria-describedby")).toBe("signoff-why");
     expect(rail().querySelector('[data-step="signoff"]')!.textContent).toContain("Sign-off waits for the final review mark; Return is open");
     expect(status("signoff")).not.toBe("Locked"); // the step is open; only the sign-off action waits
     fireEvent.change(screen.getByLabelText(/Return to rep — reason/), { target: { value: "Wrong delivery charge" } });
-    expect((screen.getByRole("button", { name: "Return to rep" }) as HTMLButtonElement).disabled).toBe(false); // never gated by the mark
+    expect((screen.getByRole("button", { name: "Return to Rep" }) as HTMLButtonElement).disabled).toBe(false); // never gated by the mark
     fireEvent.click(rail().querySelector('[data-step="final"]')!);
     fireEvent.click(screen.getByRole("button", { name: /Mark reviewed/ }));
     expect(signBtn().disabled).toBe(false);
@@ -888,7 +888,7 @@ describe("UX-006i2 round 2: sign-off waits for the review mark, one margin story
     fireEvent.click(screen.getByRole("button", { name: /Mark reviewed/ }));
     expect(signBtn().disabled).toBe(true);
     const list = screen.getByTestId("signoff-blockers");
-    expect(list.textContent).toMatch(/^Costing is incomplete: .*Complete it \(or record an authorised incomplete-cost exception\) before signing off\.$/);
+    expect(list.textContent!.replace(/\s*(Open it|Return it|Go to the queue)$/, "")).toMatch(/^Costing is incomplete: .*Complete it \(or record an authorised incomplete-cost exception\) before signing off\.$/);
     expect(within(list).getAllByRole("listitem").length).toBe(1); // the review mark is done: only the server's reason remains
     expect(signBtn().getAttribute("aria-describedby")).toBe("signoff-why");
     expect(screen.queryByTestId("signoff-costs-consequence")).toBeNull();
@@ -896,7 +896,7 @@ describe("UX-006i2 round 2: sign-off waits for the review mark, one margin story
 
   it("every sign-off refusal is listed up front, in the server's order: READY, costing, amount = total, then the review mark", async () => {
     await open({ roles: ["ESTIMATOR"], commercials: true, step: "4", state: "ESTIMATOR_REVIEW", row: { customer_confirmed_cents: 100, customer_confirmed_by: "A", customer_confirmed_at: "2026-11-02T08:00:00Z" } });
-    const items = within(screen.getByTestId("signoff-blockers")).getAllByRole("listitem").map((l) => l.textContent!);
+    const items = within(screen.getByTestId("signoff-blockers")).getAllByRole("listitem").map((l) => l.textContent!.replace(/\s*(Open it|Return it|Go to the queue)$/, ""));
     expect(items[0]).toMatch(/^Costing is incomplete:/);
     expect(items[1]).toMatch(/^The total changed from what the customer confirmed \(.* -> .*\)\. Return to the Rep to reconfirm\.$/);
     expect(items[2]).toBe("Mark the costing reviewed first (Final review).");
@@ -950,7 +950,7 @@ describe("UX-006 corrections: incompleteness is visible, the Estimator's items a
     expect((screen.getByRole("button", { name: "Sign off for Manager approval" }) as HTMLButtonElement).disabled).toBe(true);
     expect(document.getElementById("signoff-why")!.textContent).toMatch(/must be READY/);
     fireEvent.change(screen.getByLabelText(/Return to rep — reason/), { target: { value: "Reconfirm" } });
-    expect((screen.getByRole("button", { name: "Return to rep" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Return to Rep" }) as HTMLButtonElement).disabled).toBe(false);
   }, 60000);
 
   it("Final review lists exactly what is open, with its owner, under 'Not commercially ready'", async () => {
@@ -967,7 +967,7 @@ describe("UX-006 corrections: incompleteness is visible, the Estimator's items a
     expect(screen.getByTestId("total-changed").textContent).toMatch(/The total changed from what the customer confirmed \(R.*1,00 -> R.*\)\. Return to the Rep to reconfirm\./);
     fireEvent.click(rail().querySelector('[data-step="signoff"]')!);
     fireEvent.change(screen.getByLabelText(/Return to rep — reason/), { target: { value: "Reconfirm the price" } });
-    expect((screen.getByRole("button", { name: "Return to rep" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Return to Rep" }) as HTMLButtonElement).disabled).toBe(false);
   }, 60000);
 
   it("the first action of step 1 (Confirm source-backed mappings) comes BEFORE the readiness list and the line table, and exists once", async () => {
@@ -1023,8 +1023,9 @@ describe("UX-006 acceptance directive: the Estimator's current work is immediate
   it("ONE compact bar: the Rep summary is a one-line disclosure, the nav's next-action row is not repeated, the rail is dense with one-line notes, and Save sits in the same toolbar as Show all / Next incomplete", async () => {
     await open({ roles: ["ESTIMATOR"], commercials: true, ...SUBMITTED });
     const sum = screen.getByTestId("rep-summary");
-    expect(sum.querySelectorAll(":scope > details").length).toBe(1);
-    expect(sum.querySelector("details > summary")!.textContent).toMatch(/Submitted by the Rep.*Customer.*Site.*Submitted total.*Customer price confirmation.*Details/);
+    expect(sum.querySelectorAll("details").length).toBe(1);
+    expect(sum.textContent).toMatch(/Submitted by the Rep.*Customer.*Site.*Submitted total.*Customer confirmation/); // the headline facts are a visible label/value grid
+    expect(sum.querySelector("details > summary")!.textContent).toMatch(/Revision.*Details/); // the Details control sits beside the revision
     expect(screen.queryByTestId("next-action")).toBeNull(); // the owner line says it once
     expect(rail().querySelectorAll("li button .truncate").length).toBeGreaterThan(0); // notes are one line (full text in the tooltip)
     // i1's rail toolbar: "Show all steps" / "Next incomplete" (moreActions) and Save (actions) share ONE row inside the rail's nav, the last two before the step cards end.

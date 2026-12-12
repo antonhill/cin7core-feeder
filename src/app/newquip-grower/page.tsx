@@ -11,7 +11,6 @@ import { Status } from "@/components/ui/Status";
 import type { BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { stageLabelOf, waitingOn, type QuoteState } from "@/newquip/quote/workflow";
 import { createGrowerQuoteAction, getGrowerViewerAction, listGrowerQuotesAction, pocDemonstrationAvailableAction } from "./actions";
 import { QuoteListSkeleton } from "./QuoteSkeleton";
@@ -24,6 +23,8 @@ import { fmtCents } from "./fields";
 // NewQuip Grower POC — quotes list. READ-ONLY with respect to Cin7 and Xero: quotes live in the Toolbox database only.
 
 const STATE_TONE: Record<QuoteState, BadgeTone> = { REP_DRAFT: "neutral", ESTIMATOR_REVIEW: "info", MANAGER_APPROVED_FINAL: "success" };
+// Each cell stacks into a labelled block under 640px; the label comes from data-label.
+const cell = "px-3 py-2 text-slate-800 max-sm:block max-sm:px-0 max-sm:py-1 max-sm:before:block max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-slate-600 max-sm:before:content-[attr(data-label)]";
 type Row = NonNullable<Awaited<ReturnType<typeof listGrowerQuotesAction>>["data"]>[number];
 
 export default function NewquipGrowerPage() {
@@ -81,23 +82,26 @@ export default function NewquipGrowerPage() {
         ) : rows.length === 0 ? (
           <p className="mt-4 text-sm text-slate-600">No quotes yet. Start a Grower quote to walk the whole flow.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <Table>
-              <THead><TR><TH>Quote</TH><TH>Customer</TH><TH>Site</TH><TH>Stage</TH><TH>Waiting on / next</TH><TH align="right">Contract (ex VAT)</TH><TH>Project</TH></TR></THead>
-              <TBody>
+          <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white max-sm:overflow-visible max-sm:border-0">
+            <table className="w-full table-fixed border-collapse text-left text-sm max-sm:block sm:min-w-[64rem]" aria-label="Quotes">
+              <colgroup className="max-sm:hidden"><col style={{ width: "9rem" }} /><col /><col style={{ width: "10rem" }} /><col style={{ width: "10rem" }} /><col style={{ width: "13rem" }} /><col style={{ width: "10rem" }} /><col style={{ width: "7rem" }} /></colgroup>
+              <thead className="bg-slate-100 text-xs font-semibold text-slate-800 max-sm:sr-only">
+                <tr><th scope="col" className="px-3 py-2">Quote</th><th scope="col" className="px-3 py-2">Customer</th><th scope="col" className="px-3 py-2">Site</th><th scope="col" className="px-3 py-2">Stage</th><th scope="col" className="px-3 py-2">Waiting on / next</th><th scope="col" className="border-l border-slate-200 px-3 py-2 text-right">Contract (ex VAT)</th><th scope="col" className="px-3 py-2">Project</th></tr>
+              </thead>
+              <tbody className="max-sm:block">
                 {rows.map((q) => (
-                  <TR key={q.id}>
-                    <TD className="whitespace-nowrap"><Link className="inline-flex min-h-11 items-center font-medium text-indigo-700 hover:underline" href={`/newquip-grower/${q.id}`}>{q.quote_ref}</Link> <span className="text-xs text-slate-600">rev {q.revision}</span></TD>
-                    <TD className="min-w-40">{q.customer_name || "—"}</TD>
-                    <TD>{q.site_name || "—"}</TD>
-                    <TD><Status tone={STATE_TONE[q.state]}>{stageLabelOf(q)}</Status></TD>
-                    <TD className="text-sm text-slate-800" data-testid="waiting-on">{waitingOn(q)}</TD>
-                    <TD align="right" className="tabular-nums whitespace-nowrap">{fmtCents(q.contract_cents)}</TD>
-                    <TD>{q.project_id ? <Link className="inline-flex min-h-11 items-center text-indigo-700 hover:underline" href={`/projects/${q.project_id}`}>Open project</Link> : "—"}</TD>
-                  </TR>
+                  <tr key={q.id} className="border-b border-slate-200 align-top hover:bg-slate-50 max-sm:mb-3 max-sm:block max-sm:rounded-md max-sm:border max-sm:bg-white max-sm:px-3 max-sm:py-2">
+                    <td data-label="Quote" className={`${cell} whitespace-nowrap`}><Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline" href={`/newquip-grower/${q.id}`}>{q.quote_ref}</Link> <span className="text-xs text-slate-600">rev {q.revision}</span></td>
+                    <td data-label="Customer" className={cell}>{q.customer_name || "—"}</td>
+                    <td data-label="Site" className={cell}>{q.site_name || "—"}</td>
+                    <td data-label="Stage" className={cell}><Status tone={STATE_TONE[q.state]}>{stageLabelOf(q)}</Status></td>
+                    <td data-label="Waiting on / next" className={`${cell} text-slate-800`} data-testid="waiting-on">{waitingOn(q)}</td>
+                    <td data-label="Contract (ex VAT)" className={`${cell} whitespace-nowrap border-l border-slate-200 tabular-nums sm:text-right max-sm:border-l-0`}>{fmtCents(q.contract_cents)}</td>
+                    <td data-label="Project" className={cell}>{q.project_id ? <Link className="inline-flex min-h-11 items-center text-primary hover:underline" href={`/projects/${q.project_id}`}>Open project</Link> : "—"}</td>
+                  </tr>
                 ))}
-              </TBody>
-            </Table>
+              </tbody>
+            </table>
           </div>
         )}
       </Panel>

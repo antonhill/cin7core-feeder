@@ -38,7 +38,7 @@ export default async function GuideLessonPage({ params }: { params: Promise<{ sl
         {toc.length > 2 && (
           <nav aria-label="On this page" className="mb-5 rounded-lg bg-slate-50 p-3 text-sm">
             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-700">On this page</p>
-            <ul className="columns-1 gap-6 sm:columns-2">{toc.map((t) => <li key={t.id}><a href={`#${t.id}`} className="text-indigo-800 hover:underline">{t.text}</a></li>)}</ul>
+            <ul className="columns-1 gap-6 sm:columns-2">{toc.map((t) => <li key={t.id}><a href={`#${t.id}`} className="text-primary hover:underline">{t.text}</a></li>)}</ul>
           </nav>
         )}
         <GuideBlocks blocks={lesson.blocks} />

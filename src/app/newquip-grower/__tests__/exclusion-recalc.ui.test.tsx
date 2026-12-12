@@ -295,7 +295,7 @@ describe("D3-C Solution Builder: visible selected / excluded states and a stable
     await waitFor(() => expect(screen.getByText("All changes saved")).toBeTruthy(), { timeout: 15000 });
     await sleep(300);
     fireEvent.click(box(/Silo weighing/));
-    await waitFor(() => expect(box(/Silo weighing/).closest("label")!.textContent).toMatch(/✓ Included/), { timeout: 15000 });
+    await waitFor(() => expect(box(/Silo weighing/).closest("label")!.textContent).toMatch(/Included/), { timeout: 15000 });
   }, 30000);
 
   it("when the live recalculation FAILS the bar says so in text, marks the total out of date, and does not call it a preview", async () => {

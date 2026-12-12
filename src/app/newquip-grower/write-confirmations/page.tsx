@@ -7,6 +7,7 @@ import { ModuleHeader } from "@/app/ModuleHeader";
 import { SOLUTION_BUILDER_MODULE } from "@/app/module-nav";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DetailList } from "@/components/ui/DetailList";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { confirmProductionWriteAction, getWriteConfirmationOverviewAction, previewProductionWriteAction, type WriteConfirmIssued, type WriteConfirmOverview } from "../write-confirmation-actions";
 import type { WritePreview } from "@/lib/cin7-control/confirmation-service";
@@ -49,13 +50,20 @@ export default function WriteConfirmationsPage() {
             <label className="mt-3 block text-sm font-medium text-slate-900" htmlFor="wc-quote">Quotation</label>
             <select id="wc-quote" className="mt-1 w-full rounded border border-slate-300 p-2 text-sm" value={sel} onChange={(e) => { setSel(e.target.value); setPreview(null); setIssued(null); }}>
               <option value="">Choose a quotation…</option>
-              {ov.quotes.map((q) => <option key={q.id} value={q.id}>{(q.customer_name ?? "No customer")} · {(q.location ?? "no location")} · {q.status}</option>)}
+              {ov.quotes.map((q) => <option key={q.id} value={q.id}>{(q.customer_name ?? "No customer")}, {(q.location ?? "no location")}, {q.status}</option>)}
             </select>
             <div className="mt-2"><Button onClick={review} disabled={busy || !sel}>Review</Button></div>
             {preview && (
               <div className="mt-4 space-y-2 text-sm" data-testid="wc-preview">
-                <p><b>{preview.summary.customer ?? "No customer"}</b> · {preview.summary.location ?? "no location"} · {preview.summary.lineCount} line{preview.summary.lineCount === 1 ? "" : "s"} · total excluding tax {preview.summary.totalExTax.toLocaleString("en-ZA", { minimumFractionDigits: 2 })}</p>
-                <p className="text-slate-600">Content fingerprint {preview.payloadHash.slice(0, 12)}…</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <DetailList rows={[
+                    { label: "Customer", value: preview.summary.customer ?? "No customer" },
+                    { label: "Location", value: preview.summary.location ?? "No location" },
+                    { label: "Lines", value: String(preview.summary.lineCount) },
+                    { label: "Total excluding tax", value: <span className="tabular-nums">{preview.summary.totalExTax.toLocaleString("en-ZA", { minimumFractionDigits: 2 })}</span> },
+                    { label: "Content fingerprint", value: <span className="font-mono text-xs font-normal">{preview.payloadHash.slice(0, 12)}…</span> },
+                  ]} />
+                </div>
                 <Alert tone={ready ? "success" : "warning"}>{preview.control.message}</Alert>
                 {ready && (<>
                   <label className="block font-medium text-slate-900" htmlFor="wc-reason">Reason for this Production write</label>
@@ -73,8 +81,13 @@ export default function WriteConfirmationsPage() {
           <Panel>
             <PanelTitle>Recent confirmations</PanelTitle>
             {ov.recent.length === 0 ? <p className="mt-1 text-sm text-slate-600">None yet.</p> : (
-              <ul className="mt-2 divide-y text-sm">
-                {ov.recent.map((c) => <li key={c.id} className="py-2">{new Date(c.created_at).toLocaleString("en-ZA")} · {c.confirmed_by_email} · {c.consumed_at ? `used by ${c.consumed_by_email}` : `unused, expires ${new Date(c.expires_at).toLocaleTimeString("en-ZA")}`} · {c.reason}</li>)}
+              <ul className="mt-2 space-y-3 text-sm">
+                {ov.recent.map((c) => <li key={c.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><DetailList labelWidth="8rem" rows={[
+                  { label: "Confirmed", value: new Date(c.created_at).toLocaleString("en-ZA") },
+                  { label: "Confirmed by", value: c.confirmed_by_email },
+                  { label: "Status", value: c.consumed_at ? `Used by ${c.consumed_by_email}` : `Unused, expires ${new Date(c.expires_at).toLocaleTimeString("en-ZA")}` },
+                  { label: "Reason", value: c.reason },
+                ]} /></li>)}
               </ul>
             )}
           </Panel>

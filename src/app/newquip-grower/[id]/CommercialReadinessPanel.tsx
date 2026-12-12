@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { Status } from "@/components/ui/Status";
 import type { BadgeTone } from "@/components/ui/Badge";
 import { formatSast } from "@/lib/approvals/time";
@@ -20,7 +20,7 @@ function Rows({ quiet, children }: { quiet: boolean; children: React.ReactNode }
   return <details data-testid="commercial-readiness-quiet"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium text-slate-900">Nothing needs action. Show details</summary>{children}</details>;
 }
 
-export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: { quoteId: string; refreshKey: string; takeOpening?: TakeOpeningRead }) {
+export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening, onApproved, full = false }: { quoteId: string; /** Show every row (completed and Not applicable too) with no "nothing needs action" fold: the checklist as it sits under Supporting details. */ full?: boolean; refreshKey: string; takeOpening?: TakeOpeningRead; /** Called after an approval was saved, so the rest of the page (e.g. Generate final quotation) re-reads at once. */ onApproved?: () => void }) {
   const [view, setView] = useState<ReadinessPanelView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,22 +37,21 @@ export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: {
     setBusy(true); setErr(null);
     try {
       const r = await approveCommercialReadinessAction(quoteId, open.map((x) => ({ key: x.key, values: x.values })));
-      if (r.ok && r.data) setView(r.data); else { await load(); setErr(r.error ?? "Nothing was approved."); }
+      if (r.ok && r.data) { setView(r.data); onApproved?.(); } else { await load(); setErr(r.error ?? "Nothing was approved."); }
     } catch { setErr("We could not confirm the approval. Reload before trying again."); }
     finally { setBusy(false); }
   };
 
   return (
-    <Panel>
-      <PanelTitle>Commercial readiness</PanelTitle>
+    <Section title="Commercial readiness" testId="commercial-readiness-section">
       {err && <Alert tone="danger">{err}</Alert>}
       {view && (
         <>
           {view.demonstration && <p className="mt-1 text-xs text-slate-600">Demonstration wording</p>}
-          <Rows quiet={view.rows.every((r) => r.status === "approved" || r.status === "not_applicable")}>
-          <ul className="mt-2 divide-y text-sm" data-testid="commercial-readiness">
+          <Rows quiet={!full && view.rows.every((r) => r.status === "approved" || r.status === "not_applicable")}>
+          <ul className="divide-y divide-slate-200 text-sm" data-testid="commercial-readiness">
             {view.rows.map((r) => (
-              <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 py-1">
+              <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{r.label}</span>
                 <span className="flex items-center gap-2">
                   {r.approvedBy && <span className="text-xs text-slate-600">{r.approvedBy}, {formatSast(r.approvedAt)}</span>}
@@ -65,6 +64,6 @@ export function CommercialReadinessPanel({ quoteId, refreshKey, takeOpening }: {
           {view.canApprove && open.length > 0 && <Button type="button" className="mt-2 min-h-11" loading={busy} disabled={busy} onClick={() => void approve()}>Approve {open.length} provisional</Button>}
         </>
       )}
-    </Panel>
+    </Section>
   );
 }

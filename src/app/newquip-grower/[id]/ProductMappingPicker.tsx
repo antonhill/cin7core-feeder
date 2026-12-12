@@ -59,7 +59,7 @@ export function ProductMappingPicker({ label, value, onChange, disabled }: { lab
               ))}
             </ul>
           )}
-          {results.length > 0 && note && <p className="border-t border-slate-100 p-2 text-xs text-slate-600">{note}</p>}
+          {results.length > 0 && note && <p className="border-t border-slate-200 p-2 text-xs text-slate-600">{note}</p>}
         </div>
       )}
     </div>

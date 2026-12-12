@@ -22,7 +22,7 @@ export default async function GuidePathPage({ params }: { params: Promise<{ role
           {lessons.map((l, i) => (
             <li key={l.slug}>
               <Link href={`/newquip-grower/guide/${l.slug}`} className="flex min-h-11 gap-3 rounded-md border border-slate-200 p-3 hover:bg-slate-50">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-700 text-xs font-semibold text-white" aria-hidden>{i + 1}</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-white" aria-hidden>{i + 1}</span>
                 <span><span className="block text-sm font-semibold text-slate-900">{l.title}</span><span className="block text-xs text-slate-600">{SECTION_LABEL[l.section]}. {l.summary}</span></span>
               </Link>
             </li>

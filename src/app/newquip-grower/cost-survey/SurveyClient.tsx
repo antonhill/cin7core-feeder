@@ -40,7 +40,7 @@ export function SurveyClient() {
     <main className="mx-auto max-w-6xl p-4 text-slate-900">
       <h1 className="text-xl font-semibold">NewQuip cost-source survey (read-only)</h1>
       <p className="mt-1 text-sm text-slate-800">Reads Cin7 product and supplier data for the mapped SKUs. Writes nothing to Cin7, the database or any quotation. Internal: contains supplier costs.</p>
-      <button type="button" onClick={run} disabled={state === "running"} className="mt-3 min-h-11 rounded-lg bg-slate-900 px-4 text-white disabled:opacity-60" data-testid="run-survey">Run survey</button>
+      <button type="button" onClick={run} disabled={state === "running"} className="mt-3 min-h-11 rounded-lg bg-primary px-4 text-white disabled:opacity-60" data-testid="run-survey">Run survey</button>
       {progress && <p role="status" className="mt-2 text-sm">{progress}</p>}
       {state === "done" && (
         <>

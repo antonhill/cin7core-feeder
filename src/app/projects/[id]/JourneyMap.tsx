@@ -21,7 +21,7 @@ function StationRow({ s, onOpenTab }: { s: JourneyStation; onOpenTab: (tab: Over
         <Status tone={s.unknown ? "neutral" : s.soft ? "warning" : TONE[s.status]}>{s.unknown ? s.statusLabel ?? JOURNEY_UNKNOWN_LABEL : s.statusLabel ?? JOURNEY_STATUS_LABEL[s.status]}</Status>
         {s.informational && <span className="text-xs italic text-slate-600">(informational)</span>}
         {s.link && (
-          <button type="button" aria-label={`${s.link.label}: ${s.label}`} className="ml-auto inline-flex min-h-11 min-w-11 items-center rounded-md px-1 text-xs font-medium text-indigo-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700 min-[701px]:min-h-8" onClick={() => onOpenTab(s.link!.tab)}>
+          <button type="button" aria-label={`${s.link.label}: ${s.label}`} className="ml-auto inline-flex min-h-11 min-w-11 items-center rounded-md px-1 text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary min-[701px]:min-h-8" onClick={() => onOpenTab(s.link!.tab)}>
             {s.link.label}
           </button>
         )}
@@ -56,7 +56,7 @@ function Lane({ lane, open, onToggle, onOpenTab, id }: { lane: JourneyLane; open
           <p className="text-xs text-slate-700" data-testid={`journey-summary-${lane.id}`}>{summaryText(lane)}</p>
         </div>
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}
-          className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
+          className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           {lane.title} stations<span aria-hidden className="ml-1.5">{open ? "\u25B4" : "\u25BE"}</span>
         </button>
       </div>
@@ -84,7 +84,7 @@ export function JourneyMap({ journey, onOpenTab }: { journey: Journey; onOpenTab
       </div>
       <div className="min-[701px]:hidden">
         <button type="button" aria-expanded={setupOpen} aria-controls="journey-setup-group" onClick={() => toggle("setup")}
-          className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
+          className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           Key and setup<span aria-hidden className="ml-1.5">{setupOpen ? "\u25B4" : "\u25BE"}</span>
         </button>
       </div>

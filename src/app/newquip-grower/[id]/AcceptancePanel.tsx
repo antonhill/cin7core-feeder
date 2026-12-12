@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailList } from "@/components/ui/DetailList";
 import { sastDate } from "@/lib/newquip-portal/validity";
 import { AuditDetails } from "./AuditDetails";
 import { splitEvidence } from "../technical-text";
@@ -10,7 +11,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Status } from "@/components/ui/Status";
 import type { BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { formatSast } from "@/lib/approvals/time";
 import { seedFresh, type BundleSeed } from "./bundle-seed";
 import { getQuoteDeliveryAction, recordCustomerResponseAction, reviewCustomerResponseAction, revokeResponseLinksAction, type DeliveryView, type ResponseRow } from "../delivery-actions";
@@ -34,7 +35,7 @@ const busyLabel = (b: string): string => b === "revoke" ? OP.revokeLinks : b ===
 // While an emailed acceptance awaits verification, recording by hand is secondary: collapsed, with the same form and rules inside.
 function RecordSection({ secondary, children }: { secondary: boolean; children: React.ReactNode }) {
   const title = "Record a response";
-  if (!secondary) return <><h3 className="mt-5 text-sm font-semibold text-slate-800">{title}</h3>{children}</>;
+  if (!secondary) return <><h3 className="mt-5 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">{title}</h3>{children}</>;
   return <details className="mt-5" data-testid="record-secondary"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-800">{title}</summary>{children}</details>;
 }
 
@@ -76,8 +77,8 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
   };
   const upload = (form: FormData) => postFormToOwnRoute("/api/newquip-quote-responses", form);
 
-  if (!d) return <Panel><PanelTitle>Customer response</PanelTitle>{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={OP.loadCustomerResponse} />}</Panel>;
-  if (!d.available) return <Panel><PanelTitle>Customer response</PanelTitle><Alert tone="info">Customer responses are not available yet.</Alert></Panel>;
+  if (!d) return <Section title={"Customer response"} headingLevel={3} className="mt-4">{err ? <p className="mt-2 text-sm text-slate-600">{err}</p> : <PendingNotice label={OP.loadCustomerResponse} />}</Section>;
+  if (!d.available) return <Section title={"Customer response"} headingLevel={3} className="mt-4"><Alert tone="info">Customer responses are not available yet.</Alert></Section>;
 
   const statusTone: BadgeTone = d.status === "CUSTOMER_ACCEPTED" ? "success" : d.status === "ACCEPTANCE_PENDING_VERIFICATION" ? "warning" : d.status === "CUSTOMER_DECLINED" || d.status === "CHANGES_REQUESTED" || d.status === "ACCEPTANCE_REJECTED" ? "danger" : "neutral";
   const needsFile = response === "ACCEPTED" && d.portal;
@@ -119,8 +120,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
 
   const pending = d.responses.filter((r) => r.standing === "PENDING_VERIFICATION" && r.documentId === d.latestDocumentId);
   return (
-    <Panel>
-      <div className="flex flex-wrap items-center gap-2"><PanelTitle>Customer response</PanelTitle><Status tone={statusTone}>{d.statusLabel}</Status></div>
+    <Section title={"Customer response"} actions={<Status tone={statusTone}>{d.statusLabel}</Status>} headingLevel={3} className="mt-4">
       <p className="mt-1 text-xs text-slate-600">Manager approval is not customer acceptance. An emailed acceptance counts only once verified here.</p>
       {err && <Alert tone="danger">{err}</Alert>}
       {note && <Alert tone="success">{note}</Alert>}
@@ -144,7 +144,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
       {pending.map((r) => (
         <div key={r.id} className="mt-3 space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="pending-acceptance">
           <p className="font-semibold text-slate-900">The customer accepted by email: verification required</p>
-          <p>{r.contact}{r.company ? `, ${r.company}` : ""} · {r.contactEmail ?? "no email"} · {formatSast(r.at)}</p>
+          <DetailList labelWidth="7rem" rows={[{ label: "Contact", value: `${r.contact}${r.company ? `, ${r.company}` : ""}` }, { label: "Email", value: r.contactEmail ?? "no email" }, { label: "Received", value: formatSast(r.at) }]} />
           <p className="text-slate-700">They confirmed they are authorised to accept for the customer and accepted this exact revision. Check that they really can bind the customer (for example contact them on a known number) before verifying. Nothing is created until you open Project Handover.</p>
           {d.canReview ? (
             <div className="flex flex-wrap items-end gap-2">
@@ -168,11 +168,11 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
           </div>
           <fieldset className="space-y-1.5" disabled={!!busy}>
             <legend className="text-sm font-medium text-slate-700">Who responded</legend>
-            {d.deliveryContact && <label className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm ${choice === "delivery" ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500" : "border-slate-300"}`}><input type="radio" name="resp-contact" checked={choice === "delivery"} onChange={() => setChoice("delivery")} /> The contact who received the quotation: <b>{d.deliveryContact.name}</b> &lt;{d.deliveryContact.email}&gt;</label>}
+            {d.deliveryContact && <label className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm ${choice === "delivery" ? "border-primary bg-slate-50 ring-2 ring-primary" : "border-slate-300"}`}><input type="radio" name="resp-contact" checked={choice === "delivery"} onChange={() => setChoice("delivery")} /> The contact who received the quotation: <b>{d.deliveryContact.name}</b> &lt;{d.deliveryContact.email}&gt;</label>}
             {d.responseContacts.filter((c) => c.name !== d.deliveryContact?.name || c.email !== d.deliveryContact?.email).map((c) => (
-              <label key={c.index} className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm ${choice === c.index ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500" : "border-slate-300"}`}><input type="radio" name="resp-contact" checked={choice === c.index} onChange={() => setChoice(c.index)} /> Another contact of this customer: <b>{c.name}</b>{c.email ? ` <${c.email}>` : ""}</label>
+              <label key={c.index} className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm ${choice === c.index ? "border-primary bg-slate-50 ring-2 ring-primary" : "border-slate-300"}`}><input type="radio" name="resp-contact" checked={choice === c.index} onChange={() => setChoice(c.index)} /> Another contact of this customer: <b>{c.name}</b>{c.email ? ` <${c.email}>` : ""}</label>
             ))}
-            <label className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm ${choice === "alt" ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500" : "border-slate-300"}`}><input type="radio" name="resp-contact" checked={choice === "alt"} onChange={() => setChoice("alt")} /> Someone not listed (exception)</label>
+            <label className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 text-sm ${choice === "alt" ? "border-primary bg-slate-50 ring-2 ring-primary" : "border-slate-300"}`}><input type="radio" name="resp-contact" checked={choice === "alt"} onChange={() => setChoice("alt")} /> Someone not listed (exception)</label>
             {choice === "alt" && (
               <div className="flex flex-wrap items-end gap-2 pl-6">
                 <input className={inputCls} aria-label="Name" placeholder="Name" value={alt.name} onChange={(e) => setAlt({ ...alt, name: e.target.value })} />
@@ -199,7 +199,7 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
       ) : <p className="mt-2 text-sm text-slate-600">{d.accepted ? "Accepted: this acceptance is final." : "A response can be recorded once the quotation has been issued. Only a Rep or Manager can record it."}</p>}
       </RecordSection>
 
-      <h3 className="mt-5 text-sm font-semibold text-slate-800">Response history</h3>
+      <h3 className="mt-5 border-t border-slate-200 pt-3 text-sm font-bold text-slate-900">Response history</h3>
       {d.responses.length === 0 ? <p className="mt-2 text-sm text-slate-600">No response has been received yet.</p> : (
         <ul className="mt-2 divide-y rounded-md border border-slate-200 text-sm" data-testid="response-history">
           {d.responses.map((r) => (
@@ -208,13 +208,23 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
                 <b>{RESPONSE_LABEL[r.response]}</b> <Status tone={STANDING_TONE[r.standing]}>{STANDING_LABEL[r.standing]}</Status>
                 <span className="text-xs text-slate-600">{r.origin === "CUSTOMER_LINK" ? "via the customer's emailed link" : "recorded by staff"}</span>
               </div>
-              <div>{r.contact}{r.company ? `, ${r.company}` : ""}{r.contactEmail ? ` <${r.contactEmail}>` : ""}{r.contactSource ? ` · ${r.contactSource === "DELIVERY_CONTACT" ? "contact who received the quotation" : r.contactSource === "CIN7_CONTACT" ? "Cin7 contact" : r.contactSource === "ALTERNATIVE" ? "alternative contact" : "details given by the customer"}` : ""} · {r.respondedOn} · {r.origin === "CUSTOMER_LINK" ? "received" : "recorded by"} {r.recordedBy} · {formatSast(r.at)}</div>
-              {r.exceptionReason && <div className="text-xs text-amber-800">Exception reason: {r.exceptionReason}</div>}
-              <div className="text-slate-700">Evidence: {splitEvidence(r.evidence).plain}{r.note ? ` · ${splitEvidence(r.note).plain}` : ""}{r.origin === "CUSTOMER_LINK" && r.response === "ACCEPTED" ? ` · authority confirmed: ${r.authorityConfirmed ? "yes" : "no"}` : ""}</div>
-              {r.review && <div className="text-xs text-slate-600">{r.review.decision === "VERIFIED" ? "Verified" : "Rejected"} by {r.review.by} · {formatSast(r.review.at)}{r.review.note ? ` · ${r.review.note}` : ""}</div>}
+              <DetailList labelWidth="9rem" rows={[
+                { label: "Contact", value: `${r.contact}${r.company ? `, ${r.company}` : ""}${r.contactEmail ? ` <${r.contactEmail}>` : ""}` },
+                { label: "Contact source", value: r.contactSource ? (r.contactSource === "DELIVERY_CONTACT" ? "Contact who received the quotation" : r.contactSource === "CIN7_CONTACT" ? "Cin7 contact" : r.contactSource === "ALTERNATIVE" ? "Alternative contact" : "Details given by the customer") : null },
+                { label: "Responded on", value: r.respondedOn },
+                { label: r.origin === "CUSTOMER_LINK" ? "Received by" : "Recorded by", value: r.recordedBy },
+                { label: "Recorded at", value: formatSast(r.at) },
+              ]} />
+              {r.exceptionReason && <div className="text-xs text-amber-900">Exception reason: {r.exceptionReason}</div>}
+              <DetailList labelWidth="9rem" className="text-slate-700" rows={[
+                { label: "Evidence", value: splitEvidence(r.evidence).plain },
+                { label: "Note", value: r.note ? splitEvidence(r.note).plain : null },
+                { label: "Authority confirmed", value: r.origin === "CUSTOMER_LINK" && r.response === "ACCEPTED" ? (r.authorityConfirmed ? "Yes" : "No") : null },
+              ]} />
+              {r.review && <DetailList className="text-xs" labelWidth="9rem" rows={[{ label: r.review.decision === "VERIFIED" ? "Verified by" : "Rejected by", value: r.review.by }, { label: "Reviewed", value: formatSast(r.review.at) }, { label: "Review note", value: r.review.note || null }]} />}
               {r.files.length > 0 && (
                 <ul className="list-disc pl-5 text-xs">
-                  {r.files.map((x) => <li key={x.id}><a className="text-indigo-700 underline" href={`/api/newquip-response-evidence/${x.id}`}>{x.fileName}</a> · {kb(x.bytes)} · uploaded by {x.uploadedBy}</li>)}
+                  {r.files.map((x) => <li key={x.id}><a className="text-primary underline" href={`/api/newquip-response-evidence/${x.id}`}>{x.fileName}</a> <span className="text-slate-700">({kb(x.bytes)}, uploaded by {x.uploadedBy})</span></li>)}
                 </ul>
               )}
               {(splitEvidence(r.evidence).technical || splitEvidence(r.note).technical || r.files.length > 0) && (
@@ -235,6 +245,6 @@ export function AcceptancePanel({ quoteId, onGate, seed, onSeedUsed }: { quoteId
         </ul>
       )}
       {(d.status === "CHANGES_REQUESTED" || d.status === "CUSTOMER_DECLINED" || d.status === "ACCEPTANCE_REJECTED") && <Alert tone="warning">Changes after approval follow the normal revision rules: an approved quotation is frozen, so prepare a revised quotation and take it through Estimator and Manager approval again.</Alert>}
-    </Panel>
+    </Section>
   );
 }

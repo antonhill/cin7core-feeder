@@ -52,10 +52,10 @@ describe("StepRail a11y and behaviour", () => {
     expect(screen.getByTestId("step-status-d").textContent).toBe("Not available");
     expect(list.textContent).toContain("Fix the thing");
   });
-  it("shows a check for a complete step and the number otherwise", () => {
+  it("shows the number on every step (a complete step is a filled circle and its status text says Complete)", () => {
     view();
     const icons = Array.from(document.querySelectorAll("li > button > span[aria-hidden]")).map((e) => e.textContent);
-    expect(icons).toEqual(["✓", "2", "3", "4"]);
+    expect(icons).toEqual(["1", "2", "3", "4"]);
   });
   it("selecting a step calls onSelect with its id (no completion required)", () => {
     const onSelect = vi.fn();
@@ -214,7 +214,7 @@ describe("StepRail groups", () => {
     view();
     expect(document.querySelectorAll('[aria-current="step"]').length).toBe(1);
     expect(document.querySelector('[aria-current="step"]')!.textContent).toContain("Check lines");
-    expect(Array.from(document.querySelectorAll("li > button > span[aria-hidden]")).map((e) => e.textContent)).toEqual(["✓", "✓", "3", "4"]);
+    expect(Array.from(document.querySelectorAll("li > button > span[aria-hidden]")).map((e) => e.textContent)).toEqual(["1", "2", "3", "4"]);
   });
   it("mobile summary shows per-group counts and the attention count", () => {
     view();
@@ -340,5 +340,27 @@ describe("locked steps (wizard contract)", () => {
     expect(screen.getByTestId("panel-blocked-b").textContent).toContain("Rep: finish Alpha first.");
     expect(screen.getByLabelText("inner").closest("[hidden]")).not.toBeNull();
     expect(screen.getByLabelText("inner").closest("[inert]")).not.toBeNull();
+  });
+});
+
+describe("StepRail nested variant (the in-card stepper)", () => {
+  it("shows the card title and 'Step n of N', 44px circle buttons with the current step marked, a check once complete, and the same data-step / aria-current / locked contract", () => {
+    const onSelect = vi.fn();
+    render(<StepRail variant="nested" title="Configure & Submit" id="n" ariaLabel="Steps" steps={[...steps.slice(0, 3), { id: "d", label: "Delta", status: "unavailable", locked: true, blockedBy: ["Rep: finish Charlie."] }]} currentId="c" onSelect={onSelect} />);
+    expect(screen.getByRole("heading", { name: "Configure & Submit" })).toBeTruthy();
+    expect(screen.getByTestId("step-rail-position").textContent).toBe("Step 3 of 4");
+    expect(screen.queryByTestId("step-rail-toggle")).toBeNull();
+    const cur = document.querySelector('[data-step="c"]') as HTMLElement;
+    expect(cur.getAttribute("aria-current")).toBe("step");
+    expect(cur.className).toContain("size-11");
+    expect(document.querySelector('[data-step="a"] svg')).not.toBeNull(); // complete = check icon
+    fireEvent.click(document.querySelector('[data-step="b"]')!);
+    expect(onSelect).toHaveBeenCalledWith("b");
+    const locked = document.querySelector('[data-step="d"]') as HTMLElement;
+    expect(locked.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(locked);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("step-blocked-d").textContent).toBe("Rep: finish Charlie.");
+    expect(screen.getByTestId("step-status-a").textContent).toBe("Complete");
   });
 });

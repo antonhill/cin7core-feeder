@@ -105,7 +105,7 @@ describe("Phase 2 (supplier pricing ON): the Estimator workspace replaces the st
     expect(screen.getByTestId("needs-you")).toBeTruthy(); // mapping, package confirmation, supplier costs, pricing exceptions as tasks
     await screen.findByTestId("cost-review"); // itemised cost review with margin and verification
     expect(screen.getByTestId("status-legend")).toBeTruthy();
-    expect(screen.getByTestId("commercial-summary").textContent).toMatch(/Blocking sign-off|Ready/); // readiness: what blocks sign-off
+    expect(screen.getByTestId("approval-readiness").textContent).toMatch(/Blocking sign-off|Ready/); // readiness: what blocks sign-off
     const so = document.getElementById("ws-signoff")!;
     expect(so).toBeTruthy(); // sign-off
     expect(within(so).getByTestId("return-section")).toBeTruthy(); // return to the Rep
@@ -128,7 +128,7 @@ describe("Phase 2 (supplier pricing ON): the Estimator workspace replaces the st
     await openWs(verified());
     await screen.findByTestId("commercial-summary");
     fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/ })[0]);
-    const cost = await screen.findByLabelText("Unit cost (up to 7 decimals)");
+    const cost = await screen.findByLabelText("Unit cost");
     fireEvent.change(cost, { target: { value: "123" } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const ws = screen.getByTestId("estimator-workspace");
@@ -201,30 +201,31 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
   it("a submitted project quotation with supplier pricing OFF opens the Estimator on ONE first task (start supplier costing) in the workspace layout: no four-step wizard, no stacked technical panels", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
     const panel = screen.getByTestId("activation-panel");
-    expect(panel.textContent).toMatch(/Start supplier costing/);
-    expect(panel.textContent).toMatch(/recorded as a revision/);
-    expect(screen.getByTestId("activation-preview").textContent).toMatch(/What changes when supplier pricing is on/); // the financial impact is shown BEFORE any cost is saved
+    expect(panel.textContent).toMatch(/Supplier costs to enter/);
+    expect(screen.getByTestId("cost-queue").querySelectorAll("li").length).toBeGreaterThan(0); // the queue of items that need a supplier cost
+    expect(screen.getByTestId("activation-preview").textContent).toMatch(/Before you save/); // the financial impact is shown BEFORE any cost is saved
+    expect(screen.getByTestId("activation-preview").textContent).toMatch(/Estimated partial total before new costs/);
+    expect(screen.getByTestId("reconfirm-note").textContent).toMatch(/Rep must reconfirm/);
     expect(screen.getAllByTestId("phase-header")).toHaveLength(1);
     expect(screen.getAllByTestId("next-action")).toHaveLength(1);
-    expect(screen.getByTestId("next-action-headline").textContent).toMatch(/Enter the supplier cost for/);
+    expect(screen.getByTestId("next-action-headline").textContent).toMatch(/Enter supplier cost for/);
     for (const gone of ["step-rail", "disc-supplier-pricing", "disc-cost-capture", "disc-margin", "quote-summary-bar", "stage-nav-toggle", "estimator-workspace", "other-estimator-actions", "use-legacy-costing-link"]) expect(screen.queryByTestId(gone), gone).toBeNull();
     // ALL the Estimator's essential actions are sections of THIS screen, not the older wizard
-    for (const id of ["mapping", "costs", "final", "signoff"]) expect(screen.getByTestId(`est-section-${id}`).tagName, id).toBe("DETAILS");
+    expect(screen.getByTestId("signoff-panel").tagName).toBe("SECTION"); // sign-off sits right after the work, not inside a collapsed section
+    for (const id of ["mapping", "costs", "final"]) expect(screen.getByTestId(`est-section-${id}`).tagName, id).toBe("DETAILS");
     expect(screen.getByTestId("est-section-mapping").textContent).toMatch(/Products and packages/);
     expect(screen.getByTestId("est-section-costs").textContent).toMatch(/Supplier costs and pricing exceptions/);
     expect(screen.getByTestId("est-section-final").textContent).toMatch(/Final readiness review/);
-    expect(screen.getByTestId("est-section-signoff").textContent).toMatch(/Sign off or return to the Rep/);
-    expect(within(screen.getByTestId("est-section-signoff")).getByTestId("return-section")).toBeTruthy();
+    expect(screen.getByTestId("signoff-panel").textContent).toMatch(/sign off/i);
+    expect(within(screen.getByTestId("signoff-panel")).getByTestId("return-section")).toBeTruthy();
     expect(within(screen.getByTestId("est-section-mapping")).getByRole("button", { name: /Confirm source-backed mappings/ })).toBeTruthy();
     expect(document.querySelectorAll('[data-testid="phase-stepper"]')).toHaveLength(1); // one phase line, not a second set of phase cards
   }, 60000);
   it("an Estimator can map products, confirm packages, review readiness and sign off or return to the Rep from the modern screen: no link to an older panel is needed", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
-    expect(screen.getByTestId("estimator-checklist-intro").textContent).toMatch(/You do not need to start supplier costing first/);
+    expect(screen.getByTestId("estimator-checklist-intro").textContent).toMatch(/Readiness checks and supporting detail/);
     expect(screen.queryByTestId("use-legacy-costing-link")).toBeNull();
-    const signoff = screen.getByTestId("est-section-signoff");
-    fireEvent.click(signoff.querySelector("summary")!);
-    expect(signoff.hasAttribute("open")).toBe(true);
+    const signoff = screen.getByTestId("signoff-panel");
     expect(within(signoff).getByTestId("return-section")).toBeTruthy();
     expect(within(signoff).getByRole("button", { name: /Return to rep/i })).toBeTruthy();
     expect(within(signoff).getByRole("button", { name: /^Sign off/i })).toBeTruthy(); // the sign-off action itself, with its existing gate
@@ -233,8 +234,7 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
   }, 90000);
   it("COMPLETE WORKFLOW (disposable fixture): from the modern screen the Estimator returns the quotation to the Rep with a reason; it comes back as a new revision with the Rep", async () => {
     const id = await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
-    const signoff = screen.getByTestId("est-section-signoff");
-    fireEvent.click(signoff.querySelector("summary")!);
+    const signoff = screen.getByTestId("signoff-panel");
     const btn = within(signoff).getByRole("button", { name: /Return to rep/i }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true); // no reason yet: the existing gate
     fireEvent.change(within(signoff).getByLabelText(/Return to rep — reason/), { target: { value: "Please confirm the delivery charge with the customer." } });
@@ -261,18 +261,52 @@ describe("switching supplier pricing on is offered inside the new Estimator expe
     await waitFor(() => expect(JSON.stringify((db.rows("newquip_quotes") as Array<Record<string, unknown>>).find((r) => r.id === id)!.draft)).toContain("Supplier quote by phone, ref UX-77"), { timeout: 20000 }); // saved
   }, 90000);
 
-  it("the four sections are listed at the top of the start screen with their status, and each jump opens its section", async () => {
+  it("the queue is the one way in: no second set of section links; selecting an item highlights its row and opens its form; sign-off blockers link back to the queue", async () => {
     await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
-    const idx = screen.getByTestId("estimator-section-index");
-    expect(within(idx).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      expect.stringMatching(/^Products(\d+ open|Open|Complete|Waiting)$/), expect.stringMatching(/^Costs(Open|Complete|Waiting)$/), expect.stringMatching(/^Readiness(Open|Complete|Waiting)$/), expect.stringMatching(/^Sign off(Open|Complete|Waiting)$/),
-    ]);
-    const so = screen.getByTestId("est-section-signoff") as HTMLDetailsElement;
-    expect(so.open).toBe(false);
-    so.scrollIntoView = vi.fn();
-    fireEvent.click(screen.getByTestId("jump-signoff"));
-    expect(so.open).toBe(true);
+    expect(screen.queryByTestId("estimator-section-index")).toBeNull();
+    const rows = screen.getByTestId("cost-queue").querySelectorAll("li");
+    expect(rows.length).toBe(2);
+    expect(rows[0].getAttribute("aria-current")).toBe("true"); // the first item is selected
+    const second = within(rows[1] as HTMLElement).getByRole("button", { name: /Enter cost for/ });
+    fireEvent.click(second);
+    await waitFor(() => expect(screen.getByTestId("cost-queue").querySelectorAll("li")[1].getAttribute("aria-current")).toBe("true"));
+    expect(screen.getByTestId("cost-form-panel").textContent).toMatch(/PNQ082|CCM feeder/);
+    const blockers = screen.getByTestId("signoff-blockers");
+    expect(blockers.textContent).toMatch(/2 supplier costs to enter/);
+    expect(within(screen.getByTestId("signoff-blockers-panel")).getByTestId("signoff-others").textContent).toMatch(/Manager:/);
     expect((screen.getByTestId("est-section-mapping") as HTMLDetailsElement).open).toBe(false); // no section is open by default: the first task is the page
+  }, 90000);
+
+  it("Save on the first-cost form is never treated as leaving the page: no 'unsaved changes' confirm, while sign-off still asks", async () => {
+    await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.change(await screen.findByLabelText("Cost evidence"), { target: { value: "x" } }); // the form is now dirty
+    const panel = screen.getByTestId("cost-form-panel");
+    fireEvent.click(within(panel).getByTestId("go-to-blocker")); // an ENABLED button inside the form (Save itself is disabled until a Cin7 supplier is chosen)
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByTestId("signoff-panel")).getByRole("button", { name: /Sign off for Manager approval/ }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    confirm.mockRestore();
+  }, 90000);
+
+  it("Estimator-priced lines are listed apart from the supplier-cost queue with their real status; the pricing impact uses the app's own figures; the form shows what is needed to save and takes the user to a blocked section", async () => {
+    await open(undefined, ["ESTIMATOR"], { waitFor: "supplier-costing-start" });
+    const queue = screen.getByTestId("cost-queue").textContent!;
+    const priced = screen.getByTestId("estimator-priced").textContent!;
+    const rows = [...screen.getByTestId("estimator-priced").querySelectorAll("li")];
+    expect(priced).toMatch(/Priced by the Estimator/);
+    for (const r of rows) expect(queue).not.toContain(r.querySelector("span")!.textContent!); // never in both lists
+    // impact: current total - excluded = partial total (the same numbers the activation model computes)
+    const parse = (t: string) => Number(t.replace(/[^\d,]/g, "").replace(",", "."));
+    const cur = parse(screen.getByTestId("impact-current").textContent!); const ex = parse(screen.getByTestId("activation-excluded-total").textContent!); const after = parse(screen.getByTestId("activation-total-after").textContent!);
+    expect(Math.round((cur - ex) * 100)).toBe(Math.round(after * 100));
+    await waitFor(() => expect(screen.getByTestId("activation-form")).toBeTruthy(), { timeout: 20000 });
+    expect(within(screen.getByTestId("activation-form")).getByTestId("save-why").textContent).toMatch(/^Needs: .*(\(and \d+ more\))?/);
+    expect(screen.getByTestId("freight-blocker")).toBeTruthy(); // the empty freight factor is a blocker: its section is open and marked
+    expect((screen.getByTestId("freight-section") as HTMLDetailsElement).open).toBe(true);
+    fireEvent.click(screen.getByTestId("go-to-blocker")); // takes the user straight to the blocked field
+    expect(screen.getByTestId("go-to-blocker").textContent).toMatch(/freight field/);
+    expect((screen.getByRole("button", { name: /Save cost and switch on supplier pricing/ }) as HTMLButtonElement).disabled).toBe(true);
   }, 90000);
 
   it("Save draft says in visible words why it is disabled", async () => {

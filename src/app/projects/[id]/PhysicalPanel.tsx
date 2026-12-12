@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailList } from "@/components/ui/DetailList";
 import { exceptionLabel } from "@/lib/projects/exception-labels";
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
@@ -34,8 +35,8 @@ export function PhysicalPanel({ view }: { view: ProjectView }) {
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-medium text-slate-900">{sec.label}</p>
               <ScopeTag scope={sec.scope} />
-              <span className="text-sm text-slate-600">{sec.linked ? `Cin7 Sale ${sec.saleNumber ?? ""}` : "No Cin7 Sale linked yet - quantities from Cin7 are unknown"} · as of {new Date(sec.asOf).toLocaleString()}</span>
             </div>
+            <DetailList className="mt-1" labelWidth="8rem" rows={[{ label: "Cin7 Sale", value: sec.linked ? (sec.saleNumber ?? "Linked") : "No Cin7 Sale linked yet - quantities from Cin7 are unknown" }, { label: "As of", value: new Date(sec.asOf).toLocaleString() }]} />
             {sec.scopeBlockers.length > 0 && <div className="mt-2"><Alert tone="warning">Unmapped scope (not yet orderable): {sec.scopeBlockers.join(" | ")}</Alert></div>}
             {sec.exceptions.length > 0 && <div className="mt-2 space-y-1">{sec.exceptions.map((e, i) => <Alert key={i} tone="warning">{exceptionLabel(e.code)}: {e.message}</Alert>)}</div>}
             {sec.rows.length === 0 ? <p className="mt-2 text-sm text-slate-600">No physical products in this scope.</p> : (

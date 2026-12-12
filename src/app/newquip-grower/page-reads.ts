@@ -11,6 +11,7 @@ import { budgetSendRefusal, prepareBudget } from "@/lib/newquip-quotes/budget-qu
 import { documentsAvailable, latestGovernance, latestProfile, listDocuments } from "@/lib/newquip-quotes/document-store";
 import { readinessFor } from "@/lib/newquip-quotes/governance";
 import { readinessRefusal } from "@/lib/newquip-quotes/commercial-readiness";
+import { readinessToBlockers, type HandoverBlocker } from "@/newquip/quote/handover-status";
 import { currentDocumentOf, effectiveValidUntil, expiredOn, sastDate } from "@/lib/newquip-portal/validity";
 import { latestSnapshot } from "@/lib/newquip-quotes/customer-store";
 import { currencyStatus, selectedContactIndex, snapshotIssues } from "@/lib/newquip-quotes/customer-snapshot";
@@ -78,28 +79,38 @@ export async function documentsViewOf(db: Db, a: Actor, quoteId: string): Promis
   if (!(await documentsAvailable(db))) return { available: false, documents: [], blockers: [], previewAvailable: false, canIssue: false };
   const docs = await listDocuments(db, a.orgId, quoteId);
   const blockers: string[] = [];
+  const items: HandoverBlocker[] = []; // the same blockers as structured, actionable items (the strings above stay for the existing consumers)
+  const warnings: HandoverBlocker[] = []; let approvable: Array<{ key: import("@/lib/newquip-quotes/commercial-readiness").ReadinessKey; values: string[] }> = [];
+  const internalViewer = a.roles.has("estimator") || a.roles.has("manager");
   let profileBlocked = false; let previewAvailable = false;
-  if (q.state !== "MANAGER_APPROVED_FINAL") blockers.push("The quotation must be approved by a Manager before a customer document can be issued.");
+  if (q.state !== "MANAGER_APPROVED_FINAL") { blockers.push("The quotation must be approved by a Manager before a customer document can be issued."); items.push({ id: "approval", severity: "blocker", text: "The quotation has not been approved by a Manager yet", owner: "Manager", next: "A Manager approves it in Approve or Return.", where: { kind: "phase", phase: 3, label: "Go to Approve or Return" } }); }
   else {
     const s = await latestSnapshot(db, a.orgId, quoteId);
-    blockers.push(...(s ? snapshotIssues(s.snapshot) : ["Select the customer from Cin7."]));
+    const snap = s ? snapshotIssues(s.snapshot) : ["Select the customer from Cin7."];
+    blockers.push(...snap);
+    for (const t of snap) items.push({ id: `customer:${t}`, severity: "blocker", text: t, owner: "Rep", next: "The Rep fixes this on the customer step of Configure & Submit.", where: { kind: "phase", phase: 1, label: "Go to Configure & Submit" } });
     const prof = (await latestProfile(db, a.orgId))?.profile;
     const problems = profileProblems(prof);
     if (problems.length) { profileBlocked = true; blockers.push(`The company details cannot be used on a customer document: ${describeProfileProblems(problems).join("; ")}.`); }
+    const view = await readinessFor(db, a.orgId, quoteId, process.env);
     if (!problems.length) {
-      const view = await readinessFor(db, a.orgId, quoteId, process.env);
       const refusal = view.demonstration ? null : readinessRefusal(view.items);
       if (refusal) blockers.push(`The quotation is ${refusal}`);
     }
+    const mapped = readinessToBlockers({ rows: view.items, demonstration: view.demonstration, internalViewer });
+    const company = problems.length ? describeProfileProblems(problems).join("; ") : undefined;
+    items.push(...mapped.blockers.map((b) => (b.id === "company" && company ? { ...b, detail: company } : b)));
+    warnings.push(...mapped.warnings);
+    if (a.roles.has("manager") && !a.demo) approvable = view.items.filter((r) => r.status === "provisional").map((r) => ({ key: r.key, values: r.values }));
     const latestDoc = docs.find((d) => d.content.testOnly !== true);
     if (latestDoc && latestDoc.revision === q.revision && latestDoc.baseline_hash === q.baseline_hash) {
       const until = effectiveValidUntil(latestDoc, (await latestGovernance(db, a.orgId)).extensions);
-      if (expiredOn(until, sastDate())) blockers.push(`The quotation expired on ${until}. A Manager can extend its validity.`);
+      if (expiredOn(until, sastDate())) { blockers.push(`The quotation expired on ${until}. A Manager can extend its validity.`); items.push({ id: "expired", severity: "blocker", text: `The quotation expired on ${until}`, owner: "Manager", next: "A Manager extends its validity under Customer delivery.", where: null }); }
     }
     // The TEST-ONLY preview needs only a complete, buildable profile (placeholder wording is tolerated); it never issues, stores or sends anything.
     previewAvailable = profileBlocked && s != null && snapshotIssues(s.snapshot).length === 0 && profileProblems(prof, { lenient: true }).length === 0;
   }
-  return { available: true, blockers, previewAvailable, testEmailAvailable: previewAvailable && testPdfEmailEnabled(process.env), canIssue: (a.roles.has("rep") || a.roles.has("manager")) && blockers.length === 0,
+  return { available: true, blockers, handover: { blockers: items, warnings, approvable }, previewAvailable, testEmailAvailable: previewAvailable && testPdfEmailEnabled(process.env), canIssue: (a.roles.has("rep") || a.roles.has("manager")) && blockers.length === 0,
     documents: docs.map((d) => ({ id: d.id, version: d.version, revision: d.revision, issuedAt: d.created_at, issuedBy: d.issued_by_email, byteSize: d.byte_size, contentHash: d.content_hash })) };
 }
 

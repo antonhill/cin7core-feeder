@@ -39,6 +39,7 @@ import type { SwitchRole } from "@/lib/approvals/active-role";
 import { demoAuditDetail, resolveActing, type DemoInfo } from "@/lib/demo-mode/context";
 import { evaluationContext } from "@/lib/newquip-quotes/context";
 import { budgetPricingOf } from "@/newquip/grower/budget-pricing";
+import { costGateOf, type CostGate } from "@/newquip/quote/cost-gate";
 import { budgetSnapshotLinkFor } from "@/lib/newquip-quotes/handoff-budget-link";
 import { buildBudgetCoverage, type CoverageRow } from "@/newquip/grower/budget-coverage";
 import { demoToolsEnabled } from "@/newquip/grower/demo-gate";
@@ -160,6 +161,8 @@ export interface QuoteView {
   budgetPricing?: import("@/newquip/grower/budget-pricing").BudgetPricingView;
   /** Set only on a save that ran the automatic pricing and left products without a price. Neutral wording only (never a cost, rate, freight or margin). */
   autoPricing?: { pending: string[]; pendingCount: number };
+  /** WHO HOLDS COST & VERIFY, for every login, a Rep included: the workspace's next-action kind and how many required supplier costs are unverified. No cost, SKU or rate. Present only in Estimator review with supplier pricing on. */
+  costGate?: CostGate;
 }
 
 /** Automatic initial pricing of a Rep draft (NEWQUIP_AUTO_PRICING=on only). NEVER fails the caller: any problem simply leaves the quotation as it was. */
@@ -186,6 +189,13 @@ async function view(db: ReturnType<typeof createServiceRoleClient>, quote: Quote
   const repChangesP = repChangesOf(db, a.orgId, quote);
   let manualPriceEvidence: QuoteView["manualPriceEvidence"];
   if (canViewCommercials && quote.draft.estimator.pricing?.enabled) { try { manualPriceEvidence = manualEvidenceRows(quote.draft.estimator.pricing, evaluateDraft(quote.draft, evaluationContext(false)).budget); } catch { manualPriceEvidence = undefined; } }
+  let costGate: CostGate | null = null;
+  if (quote.state === "ESTIMATOR_REVIEW" && quote.draft.estimator.pricing?.enabled) {
+    try {
+      const gb = evaluateDraft(quote.draft, evaluationContext(false)).budget; // the cost-visible figures decide the gate; only the kind and a count leave this function
+      costGate = costGateOf({ state: quote.state, revision: quote.revision, confirmedCents: quote.customer_confirmed_cents, signedOff: quote.estimator_signoff_at != null, quoteType: quote.draft.quoteType, pricing: quote.draft.estimator.pricing, budget: gb, confirmedPackages: quote.draft.estimator.confirmedPackages, confirmedMappings: quote.draft.estimator.confirmedMappings, priceResolutionReasons: Object.fromEntries(Object.entries(quote.draft.estimator.priceResolutions).map(([k, v]) => [k, v?.reason])) });
+    } catch { costGate = null; }
+  }
   const evaluation = redactEvaluationFinancials(evaluateDraft(quote.draft, evaluationContext(!canViewCommercials)), canViewCommercials);
   const [baselineException, costing, snaps, returnRaw, repChanges] = await Promise.all([baselineP, costingP, snapsP, returnP, repChangesP]);
   let indicativeComparison: IndicativeComparison | undefined;
@@ -206,6 +216,7 @@ async function view(db: ReturnType<typeof createServiceRoleClient>, quote: Quote
     quote: redactInternalFinancials(quote, canViewCommercials),
     evaluation,
     ...(budgetPricing ? { budgetPricing } : {}),
+    ...(costGate ? { costGate } : {}),
     ...(indicativeComparison ? { indicativeComparison } : {}),
     viewer: { roles: [...a.roles], canViewCommercials, previewTools: process.env.VERCEL_ENV === "preview", demoPreset: demoToolsEnabled() },
     ...(isPocQuote(quote.draft, a.orgId) ? { poc: true } : {}),

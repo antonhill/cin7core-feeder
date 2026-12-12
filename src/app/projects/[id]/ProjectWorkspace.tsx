@@ -83,9 +83,9 @@ const pctToBps = (pct: string): number | null => { try { return percentToBps(pct
 const claimStatus = (v: ProjectView | null, claimId: string): string | undefined => v?.claims.find((c) => c.id === claimId)?.status;
 const statusNote = (v: ProjectView | null, claimId: string): string => { const s = claimStatus(v, claimId); return s ? ` Status now: ${s.replace(/_/g, " ").toLowerCase()}.` : " Refresh to see the latest status."; };
 
-type BarTone = "sky" | "indigo" | "emerald";
-const BAR_FILL: Record<BarTone, string> = { sky: "bg-sky-500", indigo: "bg-indigo-500", emerald: "bg-emerald-500" };
-const BAR_TEXT: Record<BarTone, string> = { sky: "text-sky-700", indigo: "text-indigo-700", emerald: "text-emerald-700" };
+type BarTone = "sky" | "primary" | "emerald";
+const BAR_FILL: Record<BarTone, string> = { sky: "bg-sky-500", primary: "bg-primary", emerald: "bg-emerald-500" };
+const BAR_TEXT: Record<BarTone, string> = { sky: "text-sky-700", primary: "text-primary", emerald: "text-emerald-700" };
 
 /** Display-only meter for a basis-point percentage (never used for money maths). */
 function Meter({ bps, tone, className = "w-20" }: { bps: number; tone: BarTone; className?: string }) {
@@ -320,7 +320,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
     <Shell className={embedded ? "mt-2" : pageContainerClass("data")}>
       {!embedded && (
         <ModuleHeader variant="workspace" module={PROJECTS_MODULE}>
-          <Link href="/projects" className="inline-flex min-h-6 items-center text-indigo-700 hover:underline">← All projects</Link>
+          <Link href="/projects" className="inline-flex min-h-6 items-center text-primary hover:underline">← All projects</Link>
           {" · "}
           {project.project_reference} — {project.name}
         </ModuleHeader>
@@ -334,11 +334,11 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
       <LongRunningStatus label={acts.currentLabel} />
       {c.uncertainClaimBlocking && (
         <div className="mt-6">
-          <Alert tone="warning">A claim has an uncertain Cin7 outcome. Its value stays reserved and billing of its stages is blocked until it is reconciled.</Alert>{tab !== "claims" && <button type="button" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-indigo-700 underline" onClick={() => goTab("claims")}>Open the Commercial / Claims tab</button>}
+          <Alert tone="warning">A claim has an uncertain Cin7 outcome. Its value stays reserved and billing of its stages is blocked until it is reconciled.</Alert>{tab !== "claims" && <button type="button" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary underline" onClick={() => goTab("claims")}>Open the Commercial / Claims tab</button>}
         </div>
       )}
       {!c.scheduleBalanced && (
-        <div className="mt-6"><Alert tone="danger">Stage values do not reconcile to the contract value — claiming is blocked.</Alert>{tab !== "stages" && <button type="button" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-indigo-700 underline" onClick={() => goTab("stages")}>Open the Stages tab</button>}</div>
+        <div className="mt-6"><Alert tone="danger">Stage values do not reconcile to the contract value — claiming is blocked.</Alert>{tab !== "stages" && <button type="button" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary underline" onClick={() => goTab("stages")}>Open the Stages tab</button>}</div>
       )}
 
       <nav ref={tabsRef} className="mt-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1" aria-label="Project sections">
@@ -350,7 +350,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
               onClick={() => goTab(t.value)}
               aria-current={tab === t.value ? "page" : undefined}
               className={`flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
-                tab === t.value ? "bg-indigo-700 text-white" : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                tab === t.value ? "bg-primary text-white" : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               {t.label}
@@ -408,7 +408,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
           <section aria-label="What the three progress measures mean" className="grid gap-3 md:grid-cols-3">
             {[
               { tone: "sky" as const, title: "Physical progress", text: "What the team reports on site. Informational only." },
-              { tone: "indigo" as const, title: "Commercial approval", text: "What a manager has approved for billing. Only this drives a claim." },
+              { tone: "primary" as const, title: "Commercial approval", text: "What a manager has approved for billing. Only this drives a claim." },
               { tone: "emerald" as const, title: "Billed / committed", text: "What claims already hold, including approved and uncertain claims." },
             ].map((x) => (
               <div key={x.title} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -429,42 +429,42 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
               <thead>
                 <tr className="text-xs font-semibold uppercase tracking-wider">
                   <th scope="col" className="sticky left-0 z-10 bg-white" />
-                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-right text-slate-600">Contract</th>
-                  <th scope="col" className="border-b border-sky-100 bg-sky-50 px-3 py-2 text-right text-sky-700">Physical</th>
-                  <th scope="col" colSpan={2} className="border-b border-indigo-100 bg-indigo-50 px-3 py-2 text-right text-indigo-700">Commercial</th>
-                  <th scope="col" colSpan={2} className="border-b border-emerald-100 bg-emerald-50 px-3 py-2 text-right text-emerald-700">Billed</th>
-                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-right text-slate-600">Position</th>
+                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-100 px-3 py-2 text-right text-slate-800">Contract</th>
+                  <th scope="col" className="border-b border-slate-200 bg-slate-100 px-3 py-2 text-right text-slate-800">Physical</th>
+                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-primary-subtle px-3 py-2 text-right text-slate-800">Commercial</th>
+                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-100 px-3 py-2 text-right text-slate-800">Billed</th>
+                  <th scope="col" colSpan={2} className="border-b border-slate-200 bg-slate-100 px-3 py-2 text-right text-slate-800">Position</th>
                 </tr>
-                <tr className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                <tr className="text-xs font-semibold uppercase tracking-wider text-slate-800">
                   <th scope="col" className="sticky left-0 z-10 border-b-2 border-slate-300 bg-white px-3 py-3 text-left">Stage</th>
-                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Value</th>
-                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">% of contract</th>
-                  <th scope="col" className="leading-tight border-b-2 border-sky-200 bg-sky-50 px-3 py-3 text-right text-sky-800">Physical (reported)</th>
-                  <th scope="col" className="leading-tight border-b-2 border-indigo-200 bg-indigo-50 px-3 py-3 text-right text-indigo-800">Commercial approval</th>
-                  <th scope="col" className="leading-tight border-b-2 border-indigo-200 bg-indigo-50 px-3 py-3 text-right text-indigo-800">Earned to date</th>
-                  <th scope="col" className="leading-tight border-b-2 border-emerald-200 bg-emerald-50 px-3 py-3 text-right text-emerald-800">Billed / committed</th>
-                  <th scope="col" className="leading-tight border-b-2 border-emerald-200 bg-emerald-50 px-3 py-3 text-right text-emerald-800">Billed % of stage</th>
-                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Currently claimable</th>
-                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-50 px-3 py-3 text-right">Remaining to bill / commit</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-100 px-3 py-3 text-right text-slate-800">Value</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-100 px-3 py-3 text-right text-slate-800">% of contract</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-200 bg-slate-100 px-3 py-3 text-right text-slate-800">Physical (reported)</th>
+                  <th scope="col" className="leading-tight border-b-2 border-primary/30 bg-primary-subtle px-3 py-3 text-right text-slate-800">Commercial approval</th>
+                  <th scope="col" className="leading-tight border-b-2 border-primary/30 bg-primary-subtle px-3 py-3 text-right text-slate-800">Earned to date</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-200 bg-slate-100 px-3 py-3 text-right text-slate-800">Billed / committed</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-200 bg-slate-100 px-3 py-3 text-right text-slate-800">Billed % of stage</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-100 px-3 py-3 text-right text-slate-800">Currently claimable</th>
+                  <th scope="col" className="leading-tight border-b-2 border-slate-300 bg-slate-100 px-3 py-3 text-right text-slate-800">Remaining to bill / commit</th>
                 </tr>
               </thead>
               <tbody>
                 {view.stages.map((s) => (
-                  <tr key={s.id} className="group transition-colors hover:bg-indigo-50/40">
-                    <td className="sticky left-0 z-10 min-w-[190px] border-b border-slate-100 bg-white px-3 py-3.5 font-medium text-slate-900 group-hover:bg-indigo-50/40">
+                  <tr key={s.id} className="group transition-colors hover:bg-primary-subtle/40">
+                    <td className="sticky left-0 z-10 min-w-[190px] border-b border-slate-100 bg-white px-3 py-3.5 font-medium text-slate-900 group-hover:bg-primary-subtle/40">
                       {s.name}
                       {s.belowCommitted && <span className="ml-2 align-middle"><Status tone="warning">approval below billed</Status></span>}
                     </td>
                     <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3.5 text-right tabular-nums">{formatCents(s.valueCents)}</td>
                     <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3.5 text-right tabular-nums text-slate-600">{formatBps(s.shareBps)}</td>
-                    <td className="whitespace-nowrap border-b border-slate-100 bg-sky-50/30 px-3 py-3.5"><PctCell bps={s.reportedBps} tone="sky" /></td>
-                    <td className="whitespace-nowrap border-b border-slate-100 bg-indigo-50/30 px-3 py-3.5"><PctCell bps={s.approvedBps} tone="indigo" /></td>
-                    <td className="whitespace-nowrap border-b border-slate-100 bg-indigo-50/30 px-3 py-3.5 text-right tabular-nums">{formatCents(s.earnedCents)}</td>
-                    <td className="whitespace-nowrap border-b border-slate-100 bg-emerald-50/30 px-3 py-3.5 text-right tabular-nums">{formatCents(s.committedCents)}</td>
-                    <td className="whitespace-nowrap border-b border-slate-100 bg-emerald-50/30 px-3 py-3.5"><PctCell bps={s.committedBps} tone="emerald" /></td>
+                    <td className="whitespace-nowrap border-b border-slate-100  px-3 py-3.5"><PctCell bps={s.reportedBps} tone="sky" /></td>
+                    <td className="whitespace-nowrap border-b border-slate-100 bg-primary-subtle/30 px-3 py-3.5"><PctCell bps={s.approvedBps} tone="primary" /></td>
+                    <td className="whitespace-nowrap border-b border-slate-100 bg-primary-subtle/30 px-3 py-3.5 text-right tabular-nums">{formatCents(s.earnedCents)}</td>
+                    <td className="whitespace-nowrap border-b border-slate-100  px-3 py-3.5 text-right tabular-nums">{formatCents(s.committedCents)}</td>
+                    <td className="whitespace-nowrap border-b border-slate-100  px-3 py-3.5"><PctCell bps={s.committedBps} tone="emerald" /></td>
                     <td className="whitespace-nowrap border-b border-slate-100 px-3 py-3.5 text-right">
                       {s.claimableCents > 0 ? (
-                        <span className="inline-block rounded-lg bg-indigo-600 px-2.5 py-1 text-sm font-semibold tabular-nums text-white">{formatCents(s.claimableCents)}</span>
+                        <span className="inline-block rounded-lg bg-primary px-2.5 py-1 text-sm font-semibold tabular-nums text-white">{formatCents(s.claimableCents)}</span>
                       ) : (
                         <span className="tabular-nums text-slate-600">{formatCents(s.claimableCents)}</span>
                       )}
@@ -479,11 +479,11 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
                   <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums">{formatCents(c.originalContractCents)}</td>
                   <td className="bg-slate-50 px-3 py-3.5" />
                   <td className="bg-slate-50 px-3 py-3.5" />
-                  <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums text-indigo-700">{formatBps(c.approvedCompletionBps)}</td>
+                  <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums text-primary">{formatBps(c.approvedCompletionBps)}</td>
                   <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums">{formatCents(c.earnedCents)}</td>
                   <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums">{formatCents(c.committedCents)}</td>
                   <td className="bg-slate-50 px-3 py-3.5" />
-                  <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums text-indigo-700">{formatCents(c.claimableCents)}</td>
+                  <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums text-primary">{formatCents(c.claimableCents)}</td>
                   <td className="whitespace-nowrap bg-slate-50 px-3 py-3.5 text-right tabular-nums">{formatCents(c.remainingCents)}</td>
                 </tr>
               </tfoot>
@@ -511,9 +511,8 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
 
       {tab === "components" && (
         <div className="mt-6 space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50/70 p-4">
-            <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-hidden />
-            <p className="text-sm text-sky-900">
+          <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-sm text-slate-800">
               <span className="font-semibold">Scope allocation is for visibility and later cost control.</span> It never determines the amount of a progress claim — the Schedule of Values does.
             </p>
           </div>
@@ -537,7 +536,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
                     <TD align="right" className="tabular-nums whitespace-nowrap font-medium">{formatCents(a.sales_value_cents)}</TD>
                     <TD align="right" className="tabular-nums whitespace-nowrap text-slate-600">{a.estimated_cost_cents === null ? "—" : formatCents(a.estimated_cost_cents)}</TD>
                     <TD className="whitespace-nowrap">
-                      {stageName ? <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">{stageName}</span> : <span className="text-slate-600">Unallocated</span>}
+                      {stageName ? <span className="rounded-full bg-primary-subtle px-2.5 py-0.5 text-xs font-medium text-primary">{stageName}</span> : <span className="text-slate-600">Unallocated</span>}
                     </TD>
                   </TR>
                 );
@@ -565,7 +564,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
           <div>
             <div className="mb-2 flex items-baseline justify-between">
               <h2 className="text-base font-semibold text-slate-900">Claims and invoices</h2>
-              <p className="flex items-center gap-3 text-xs text-slate-600">{needsYouCount > 0 && <span className="font-semibold text-indigo-800">{needsYouCount} need{needsYouCount === 1 ? "s" : ""} your action</span>}{view.claims.length} claim{view.claims.length === 1 ? "" : "s"}<a href={`#new-claim-${id}`} className="inline-flex min-h-6 items-center font-medium text-indigo-700 hover:underline">Create a progress claim</a></p>
+              <p className="flex items-center gap-3 text-xs text-slate-600">{needsYouCount > 0 && <span className="font-semibold text-primary">{needsYouCount} need{needsYouCount === 1 ? "s" : ""} your action</span>}{view.claims.length} claim{view.claims.length === 1 ? "" : "s"}<a href={`#new-claim-${id}`} className="inline-flex min-h-6 items-center font-medium text-primary hover:underline">Create a progress claim</a></p>
             </div>
             {view.claims.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">No claims yet.</p>}
             {view.claims.length > 0 && <div className="hidden grid-cols-[minmax(8rem,1fr)_16.5rem_11rem_minmax(14rem,1.3fr)] gap-x-4 px-4 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-600 lg:grid" aria-hidden>
@@ -575,11 +574,11 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
               {claimRows.map(({ cl, plan, needsYou }) => {
                 const claimKey = `claim:${cl.id}`;
                 return (
-                  <article key={cl.id} className={`rounded-xl border bg-white px-4 py-3 ${needsYou ? "border-indigo-300 border-l-4 border-l-indigo-600" : "border-slate-200"}`} data-needs-action={needsYou || undefined}>
+                  <article key={cl.id} className={`rounded-xl border bg-white px-4 py-3 ${needsYou ? "border-primary/30 border-l-4 border-l-primary" : "border-slate-200"}`} data-needs-action={needsYou || undefined}>
                     <div className="grid gap-x-4 gap-y-2 lg:grid-cols-[minmax(8rem,1fr)_16.5rem_11rem_minmax(14rem,1.3fr)] lg:items-start">
                       <div>
                         <h3 className="text-base font-semibold text-slate-900">{cl.claim_number}</h3>
-                        {needsYou && <p className="text-xs font-semibold text-indigo-800">Needs your action</p>}
+                        {needsYou && <p className="text-xs font-semibold text-primary">Needs your action</p>}
                         <p className="text-xs text-slate-600">{cl.claim_date}{cl.supersedes_claim_id ? ` · supersedes ${view.claims.find((x) => x.id === cl.supersedes_claim_id)?.claim_number ?? "an earlier draft"}` : ""}</p>
                       </div>
                       <div className="lg:text-right">
@@ -590,7 +589,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
                       <div>
                         <span className="sr-only">Approval: </span><span aria-hidden className="mb-0.5 block text-xs font-semibold uppercase tracking-wider text-slate-600 lg:hidden">Approval</span>
                         <Status tone={CLAIM_TONE[cl.status] ?? "neutral"}>{statusText(cl.status)}</Status>
-                        {cl.reserves && <p className="mt-1 text-xs font-medium text-indigo-800">{cl.status === "FAILED_UNCERTAIN" ? "Stays reserved (outcome uncertain)" : "Reserves value"}</p>}
+                        {cl.reserves && <p className="mt-1 text-xs font-medium text-primary">{cl.status === "FAILED_UNCERTAIN" ? "Stays reserved (outcome uncertain)" : "Reserves value"}</p>}
                       </div>
                       <div>
                         <span className="sr-only">Cin7 invoice: </span><span aria-hidden className="mb-0.5 block text-xs font-semibold uppercase tracking-wider text-slate-600 lg:hidden">Cin7 invoice</span>
@@ -603,7 +602,7 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
                       {/* Every disabled claim button below is disabled for ONE reason that can be seen from here: another action is running. (Approval by another role has its own text, plan.waitingText.) */}
                       <div className="flex flex-wrap items-center gap-1">
                             {plan.submit && <Button size="sm" variant="secondary" onClick={() => run(() => submitClaimForApprovalAction(id, cl.id), "Claim submitted for approval.", claimKey, { pending: "Submitting claim for approval…", success: (v) => `${cl.claim_number} submitted for approval.${statusNote(v, cl.id)}`, confirm: (v) => ["READY_FOR_APPROVAL", ...APPROVED_OR_LATER].includes(claimStatus(v, cl.id) ?? "") })} loading={acts.isPending(claimKey)} disabled={isWorking} aria-describedby={isWorking ? busyId(cl.id) : undefined}>Submit</Button>}
-                            {plan.openInApprovals && cl.approval && <Link href={`/approvals/${cl.approval.requestId}`} className="inline-flex h-8 items-center rounded-md border border-indigo-200 bg-indigo-50 px-3 text-xs font-medium text-indigo-800 hover:bg-indigo-100">Open in Approvals</Link>}
+                            {plan.openInApprovals && cl.approval && <Link href={`/approvals/${cl.approval.requestId}`} className="inline-flex h-8 items-center rounded-md border border-primary/30 bg-primary-subtle px-3 text-xs font-medium text-primary hover:bg-primary-subtle">Open in Approvals</Link>}
                             {plan.approveHere && <Button size="sm" onClick={() => run(() => approveClaimAction(id, cl.id), "Claim approved — value reserved. Nothing was sent to Cin7.", claimKey, { pending: "Approving claim…", success: (v) => `${cl.claim_number} approved — value reserved. Nothing was sent to Cin7.${statusNote(v, cl.id)}`, confirm: (v) => APPROVED_OR_LATER.includes(claimStatus(v, cl.id) ?? ""), exclusive: true })} loading={acts.isPending(claimKey)} disabled={isWorking} aria-describedby={isWorking ? busyId(cl.id) : undefined}>Approve</Button>}
                             {plan.waitingText && <span className="self-center text-xs text-slate-600" data-testid="claim-waiting">{plan.waitingText}</span>}
                             {plan.recalculate && <Button size="sm" variant="secondary" onClick={() => run(() => recalculateStaleDraftAction(id, cl.id), "Recalculated: a new draft was created and the old one superseded.", claimKey, { pending: "Recalculating claim draft…", confirm: (v) => v.claims.some((x) => x.supersedes_claim_id === cl.id) })} disabled={isWorking} aria-describedby={isWorking ? busyId(cl.id) : undefined}>Recalculate</Button>}
@@ -677,9 +676,9 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
               <div className="mt-5 space-y-4">
                 <p className="text-sm font-medium text-slate-700">Claim {preview.claimNumber} <span className="font-normal text-slate-600">· preview only, nothing saved yet</span></p>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700">Currently claimable (ex VAT)</p>
-                    <p className="mt-2 whitespace-nowrap text-3xl font-bold tabular-nums tracking-tight text-indigo-900">{formatCents(preview.calc.subtotalCents)}</p>
+                  <div className="rounded-xl border border-primary/30 bg-gradient-to-br from-primary-subtle to-white p-5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-primary">Currently claimable (ex VAT)</p>
+                    <p className="mt-2 whitespace-nowrap text-3xl font-bold tabular-nums tracking-tight text-primary">{formatCents(preview.calc.subtotalCents)}</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">VAT ({formatBps(preview.taxRateBps)})</p>
@@ -697,10 +696,10 @@ export function ProjectWorkspace({ id, embedded = false, initialTab }: { id: str
                       <TR key={l.stageId}>
                         <TD className="font-medium text-slate-900">{l.stageName}</TD>
                         <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(l.stageValueCents)}</TD>
-                        <TD align="right" className="tabular-nums whitespace-nowrap font-semibold text-indigo-700">{formatBps(l.approvedBps)}</TD>
+                        <TD align="right" className="tabular-nums whitespace-nowrap font-semibold text-primary">{formatBps(l.approvedBps)}</TD>
                         <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(l.earnedToDateCents)}</TD>
                         <TD align="right" className="tabular-nums whitespace-nowrap text-slate-600">{formatCents(l.previouslyBilledCents)} ({formatBps(l.previouslyBilledBps)})</TD>
-                        <TD align="right" className="tabular-nums whitespace-nowrap bg-indigo-50/60 font-bold text-indigo-900">{formatCents(l.currentClaimCents)}</TD>
+                        <TD align="right" className="tabular-nums whitespace-nowrap bg-primary-subtle/60 font-bold text-primary">{formatCents(l.currentClaimCents)}</TD>
                       </TR>
                     ))}
                   </TBody>
@@ -787,7 +786,7 @@ function ProgressForm({
     <Panel>
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">{index}</span>
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-xs font-bold text-primary">{index}</span>
           <p className="truncate text-sm font-semibold text-slate-900">{stage.name}</p>
         </div>
         <Button size="sm" variant={open ? "ghost" : "secondary"} onClick={toggle}>{open ? "Hide" : "Update progress"}</Button>
@@ -795,7 +794,7 @@ function ProgressForm({
       <div className="mt-4 grid grid-cols-3 gap-4">
         {([
           ["Physical", stage.reportedBps, "sky"],
-          ["Commercial approval", stage.approvedBps, "indigo"],
+          ["Commercial approval", stage.approvedBps, "primary"],
           ["Billed / committed", stage.committedBps, "emerald"],
         ] as const).map(([label, bps, tone]) => (
           <div key={label}>
@@ -810,15 +809,15 @@ function ProgressForm({
       {open && (
         <div className="mt-3 space-y-4">
           <Input label="Comment / reason" value={comment} onChange={(e) => { setComment(e.target.value); setFieldErr((f) => ({ ...f, comment: undefined })); }} error={fieldErr.comment} helperText="Optional for physical progress; required for a commercial approval." />
-          <div className="space-y-2 rounded-md border border-sky-200 bg-sky-50/40 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">Report physical progress</p>
+          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">Report physical progress</p>
             <Input label={`Physical completion (%) — now ${formatBps(stage.reportedBps)}`} value={reported} onChange={(e) => setReported(e.target.value)} inputMode="decimal" />
             <p className="text-xs text-slate-600">Informational. Does not change commercial approval and never creates or changes a claim.</p>
             <Button size="sm" variant="secondary" disabled={disabled || reported === currentReported} onClick={() => { setFieldErr({}); void finish(onPhysical(reported, comment)); }}>Record physical progress</Button>
           </div>
           {canCommercial ? (
-            <div className="space-y-2 rounded-md border border-indigo-200 bg-indigo-50/40 p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-indigo-800">Approve commercial progress (Manager)</p>
+            <div className="space-y-2 rounded-md border border-primary/30 bg-primary-subtle/40 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">Approve commercial progress (Manager)</p>
               <Input label={`Approved commercial completion (%) — now ${formatBps(stage.approvedBps)}, physical ${formatBps(stage.reportedBps)}`} value={approved} onChange={(e) => { setApproved(e.target.value); setFieldErr((f) => ({ ...f, approved: undefined })); }} error={fieldErr.approved} inputMode="decimal" />
               <p className="text-xs text-slate-600">This is the only completion that drives a claim. Recording it creates no claim and sends nothing to Cin7.</p>
               <Button size="sm" disabled={disabled} onClick={submitCommercial}>Approve commercial progress</Button>

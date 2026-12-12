@@ -101,7 +101,7 @@ export function ScopePanel({ quoteId, draft }: { quoteId: string; draft: QuoteDr
         {view.items.length === 0 && <li className="text-slate-600">No physical products yet.</li>}
       </ul>
       {view.saleLines.length > 0 && (
-        <div className="mt-3 border-t border-slate-100 pt-3">
+        <div className="mt-3 border-t border-slate-200 pt-3">
           <p className="text-xs font-medium text-slate-700">Will go on the Cin7 Sales Order at R0</p>
           <ul className="mt-1 text-xs text-slate-600">{view.saleLines.map((l) => <li key={l.sku}><span className="font-mono">{l.sku}</span> × {l.quantity}</li>)}</ul>
         </div>

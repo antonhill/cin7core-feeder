@@ -71,6 +71,8 @@ export interface WorkspaceTask {
   quantity: number | null;
   /** A package whose components ALL already have a cost: only the confirmation is outstanding (no cost is asked for again). */
   confirmOnly?: boolean;
+  /** A manually priced line whose supplier cost has not been entered: the price stays, the cost is still required (and must then be verified). Opens the cost-entry form, never the manual-price form. */
+  manualCost?: boolean;
 }
 export type EvidenceView = { state: "missing" | "recorded" | "outdated"; text: string; note: string | null; reference: string | null };
 /** A line that WAS priced on the reference basis (the Rep's handoff) and is now excluded from the total until it has a supplier cost. */
@@ -172,6 +174,8 @@ export interface Workspace {
   summary: Summary;
   next: NextAction;
   auto: AutoView;
+  /** Required supplier costs by owner: not entered (Estimator), entered but unverified (Manager), verified. Counts only. */
+  costSplit: { required: number; verified: number; missing: number; awaiting: number };
 }
 
 /** The ONE plain-English status shown for a line in the primary list (the four underlying readiness checks stay in the editor and in the derivation). */
@@ -247,6 +251,7 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
   const complete: CompleteLine[] = [];
   const ready: ReadyLine[] = [];
   const repItems: RepItem[] = [];
+  const askedFor = new Set<string>();
   const live = budget.lines.filter((l) => l.status !== "not_selected");
   const evidenceOf = (id: string): EvidenceView | undefined => { const r = (view.manualEvidence ?? []).find((x) => x.itemKey === id); return r ? { state: r.state, text: r.stateText, note: r.note, reference: r.reference } : undefined; };
 
@@ -274,9 +279,17 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
     }
     // Anything else that is waiting for the Rep (a quantity, the penning pig size): named, not a task for the Estimator.
     if (l.status === "no_quantity" || l.status === "estimator_price_required") { repItems.push({ id: l.itemKey as string, label: l.label, why: l.status === "no_quantity" ? "quantity not entered" : l.reason.replace(/\.$/, "") }); continue; }
-    // A manual quotation price: exceptional and provisional, no supplier cost to verify.
+    // A manual quotation price: exceptional and provisional, its supplier cost is still required: entered by the Estimator, then verified by a Manager.
     if (l.pricedBy === "estimator_resolution") {
       complete.push({ ...base, manual: decodeManualReason(facts.priceResolutionReasons?.[l.itemKey as string]), how: `Manual quotation price, provisional${evidenceOf(l.itemKey as string)?.state === "recorded" ? " · evidence recorded" : " · pricing evidence still to record"}`, unit: l.unitPrice, revenue: l.revenueExTax, provisional: true, estimatorPriced: false, costState: "n/a", evidence: evidenceOf(l.itemKey as string) });
+      // The manual price is the selling price, but every supplier cost the line uses must still exist and be verified (the existing finality rule). A cost that has NOT been entered is the Estimator's task
+      // (it opens the cost-entry form); a cost that is entered but unverified is the Manager's (the verify queue). Each SKU is asked for once however many lines use it.
+      const need = (l.components ? l.components.filter((c) => c.status !== "reference_only").map((c) => c.sku) : [l.sku]).filter((x): x is string => !!x);
+      const missingHere = [...new Set(need)].filter((x) => !askedFor.has(x) && rowOf(view.rows, x)?.costState === "missing");
+      if (missingHere.length > 0) {
+        for (const x of missingHere) askedFor.add(x);
+        tasks.push({ ...base, kind: "cost", manualCost: true, tags: ["COST"], meta: `${qtyText(l.quantity)} · manual price set`, why: `Manual price set. ${missingHere.length === 1 ? "1 supplier cost is" : `${missingHere.length} supplier costs are`} not entered yet; it is still required and a Manager then verifies it.`, group: "cost", indicators: { mapping: "done", price: "done", cost: "open", verified: "wait" }, skus: missingHere, action: "Enter cost" });
+      }
       continue;
     }
     const skus = l.sku ? [l.sku] : componentSkus(l);
@@ -335,6 +348,10 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
   const equal = confirmed !== null && confirmed === totalCents;
   const totalKind: TotalKind = open > 0 || budget.incomplete ? "partial" : equal ? "confirmed" : "calculated";
   const required = view.costs.required, verifiedN = view.costs.verified;
+  // The required supplier costs split by who has to act: NOT entered is the Estimator's (a cost-entry task), entered but unverified is a Manager's (the verify queue), verified is done. Older entries no
+  // current line uses are not in `required` at all.
+  const missingN = view.rows.filter((r) => r.usedBy.length > 0 && r.costState === "missing").length;
+  const awaitingN = Math.max(0, required - verifiedN - missingN);
   const costDone = ordered.filter((t) => t.indicators.cost === "done").length + complete.filter((c) => !c.estimatorPriced && !c.provisional).length;
   const costOf = ordered.filter((t) => t.indicators.cost !== "na").length + complete.filter((c) => !c.estimatorPriced && !c.provisional).length;
   const verifiedDone = complete.filter((c) => c.costState === "verified").length;
@@ -345,7 +362,7 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
   // ── ONE set of gates drives both the "blocked by" list and the next action, so they can never disagree ──
   const repWaiting = [...repItems.map((r) => `${r.label}: ${r.why}`), ...budget.charges.filter((c) => c.status === "required").map((c) => `${c.label}: amount not entered`)];
   const incompleteReason = budget.incomplete && open === 0 && repWaiting.length === 0 ? (budget.blockers?.[0] ?? "a line is not priced yet") : null;
-  const costsOpen = required > verifiedN;
+  const costsOpen = awaitingN > 0; // a missing cost is an Estimator task (the tasks gate), not a verification gate
   const evidenceMissing = complete.filter((c) => c.evidence && c.evidence.state !== "recorded");
   type Gate = { id: "tasks" | "rep_items" | "incomplete" | "evidence" | "with_rep" | "amount" | "costs"; text: string };
   const gates: Gate[] = [];
@@ -426,14 +443,14 @@ export function buildWorkspace(i: { budget: BudgetQuote; view: PricingWorkspaceV
     ? { kind: "return_to_rep", headline: "Return to the Rep to reconfirm the new amount", detail: "The total differs from the confirmed amount. Sign-off is locked. The Rep sees prices, not costs.", button: "Return to Rep" }
     : { kind: "read_only", headline: "The Estimator returns this to the Rep to reconfirm the amount", detail: "", button: null };
   else if (g0?.id === "costs") next = facts.canReview
-    ? { kind: "verify_costs", headline: `Verify ${required - verifiedN} supplier cost${required - verifiedN === 1 ? "" : "s"}`, detail: "You cannot verify your own entries.", button: "Verify costs" }
-    : { kind: "wait_manager", headline: `Waiting for a Manager to verify ${required - verifiedN} supplier cost${required - verifiedN === 1 ? "" : "s"}`, detail: "You cannot verify your own entries.", button: null };
+    ? { kind: "verify_costs", headline: `Verify ${awaitingN} supplier cost${awaitingN === 1 ? "" : "s"}`, detail: "You cannot verify your own entries.", button: "Verify costs" }
+    : { kind: "wait_manager", headline: `Waiting for a Manager to verify ${awaitingN} supplier cost${awaitingN === 1 ? "" : "s"}`, detail: "You cannot verify your own entries.", button: null };
   else if (!facts.signedOff) next = facts.canEdit
     ? { kind: "sign_off", headline: "Sign off this quotation", detail: "Costs are verified and the Rep has confirmed the amount.", button: "Go to sign-off" }
     : { kind: "read_only", headline: "Waiting for the Estimator to sign off", detail: "", button: null };
   else next = { kind: "wait_manager_approval", headline: "Next: Manager approval", detail: "Estimator signed off.", button: "Open Manager approval" };
 
-  return { tasks: ordered, repItems, complete, summary, next, auto };
+  return { tasks: ordered, repItems, complete, summary, next, auto, costSplit: { required, verified: verifiedN, missing: missingN, awaiting: awaitingN } };
 }
 
 // ── switching supplier pricing ON: what changes, before it happens ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

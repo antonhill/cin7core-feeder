@@ -65,14 +65,14 @@ function NewquipLoginForm() {
   }
 
   const cardClass = "mt-8 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm";
-  const buttonClass = "rounded-lg bg-indigo-600 px-4 py-2.5 text-base font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50";
+  const buttonClass = "rounded-lg bg-[#0B3F73] px-4 py-2.5 text-base font-semibold text-white transition hover:bg-[#082f57] disabled:opacity-50";
   return (
     <main className="mx-auto flex min-h-[80vh] w-full max-w-md flex-col justify-center px-6">
       <h1 className="text-3xl font-bold tracking-tight text-slate-900">
         {/* eslint-disable-next-line @next/next/no-img-element -- the supplied logo file, shown as-is (365x78) with its proportions preserved */}
         <img src="/marketing/newquip/newquip-logo.png" alt="NewQuip" width={365} height={78} className="h-auto w-64 max-w-full sm:w-80" data-testid="newquip-login-logo" />
       </h1>
-      <p className="mt-2 text-lg text-slate-500">
+      <p className="mt-2 text-lg text-slate-600">
         {step === "email" ? "Enter your email and we'll send you a sign-in code." : `Enter the 6-digit code we sent to ${email}.`}
       </p>
 
@@ -86,7 +86,7 @@ function NewquipLoginForm() {
               onChange={(e) => setEmail(e.target.value)}
               required
               autoFocus
-              className="rounded-lg border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-300 px-3 py-2 focus:border-[#0B3F73] focus:outline-none"
               placeholder="you@company.com"
             />
           </label>
@@ -107,7 +107,7 @@ function NewquipLoginForm() {
               autoFocus
               inputMode="numeric"
               maxLength={6}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-center font-mono text-lg tracking-widest focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-center font-mono text-lg tracking-widest focus:border-[#0B3F73] focus:outline-none"
               placeholder="000000"
             />
           </label>
@@ -123,7 +123,7 @@ function NewquipLoginForm() {
               setCode("");
               setError(null);
             }}
-            className="text-sm text-slate-500 hover:underline"
+            className="text-sm text-slate-600 hover:underline"
           >
             Use a different email
           </button>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CostReview } from "../[id]/CostReview";
 import { buildCostReview, groupCostReview } from "@/newquip/quote/cost-review";
@@ -23,13 +23,29 @@ const budget = { lines: [{ itemKey: "cooling", label: "Sumpless pad cooling", sk
 describe("Itemised cost review: grouped, compact, nothing hidden", () => {
   it("45 cooling products become ONE equipment-line summary with a record count, totals, and a single freight warning", () => {
     render(<CostReview bundle={bundle([...cooling, single])} budget={budget} />);
-    expect(txt("cost-group-summary-0")).toContain("45 products · Total cost R 9 000,00 · Selling value R 10 800,00 ex VAT");
-    expect(screen.getByTestId("cost-group-summary-0").textContent).toContain("0 verified · 45 need verification");
+    expect(txt("cost-group-summary-0")).toContain("Products45");
+    expect(txt("cost-group-summary-0")).toContain("Total costR 9 000,00");
+    expect(txt("cost-group-summary-0")).toContain("Selling value ex VATR 10 800,00");
+    expect(screen.getByTestId("cost-group-summary-0").textContent).toMatch(/Verified0Need verification45/);
     expect(screen.getByTestId("cost-group-warnings-0").querySelectorAll("li").length).toBe(1);
     expect(screen.getByTestId("cost-group-warnings-0").textContent).toContain("TEST-ONLY assumption, not an approved policy.");
     expect(screen.queryByTestId("cost-group-warnings-1")).toBeNull(); // approved freight: no warning
     expect(screen.getByTestId("cost-group-details-0").querySelector("summary")!.textContent).toBe("View cost details · 45 records");
     expect((screen.getByTestId("cost-group-details-0") as HTMLDetailsElement).open).toBe(false);
+  });
+  it("the summary strip sits above the table; each row toggles its own detail row (aria-expanded / aria-controls) and the product column is pinned", () => {
+    render(<CostReview bundle={bundle([cooling[0], single])} budget={budget} />);
+    expect(txt("cost-review-summary")).toMatch(/Selling value ex VAT \(costed products\)R 480,00.*Indicative margin \(costed products\)16\.7%.*Verification0 of 2/);
+    const btn = screen.getByRole("button", { name: "View cost details for COOL001" });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    const detail = document.getElementById(btn.getAttribute("aria-controls")!)!;
+    expect(detail.hidden).toBe(true);
+    fireEvent.click(btn);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(detail.hidden).toBe(false);
+    expect(detail.textContent).toContain("Original cost");
+    expect(screen.getByTestId("cost-review-COOL001").querySelector("th[scope=row]")!.className).toMatch(/sticky left-0.*bg-white.*border-r|sticky left-0.*border-r.*bg-white/);
+    expect(document.querySelector('div[role=region][aria-label^="Supplier costs"]')!.getAttribute("tabindex")).toBe("0");
   });
   it("the freight sentence is stated once per group, not once per product", () => {
     render(<CostReview bundle={bundle([...cooling, single])} budget={budget} />);

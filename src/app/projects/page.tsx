@@ -71,7 +71,7 @@ export default function ProjectsPage() {
               {projects.map((p) => (
                 <TR key={p.project.id}>
                   <TD className="whitespace-nowrap">
-                    <Link className="font-medium text-indigo-700 hover:underline" href={`/projects/${p.project.id}`}>
+                    <Link className="font-medium text-primary hover:underline" href={`/projects/${p.project.id}`}>
                       {p.project.project_reference}
                     </Link>
                   </TD>
@@ -81,13 +81,13 @@ export default function ProjectsPage() {
                   <TD align="right" className="whitespace-nowrap tabular-nums">
                     <span className="flex items-center justify-end gap-2.5">
                       <span className="block h-1.5 w-20 overflow-hidden rounded-full bg-slate-200/80" aria-hidden>
-                        <span className="block h-full rounded-full bg-indigo-500" style={{ width: `${Math.max(0, Math.min(100, p.commercial.approvedCompletionBps / 100))}%` }} />
+                        <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, p.commercial.approvedCompletionBps / 100))}%` }} />
                       </span>
-                      <span className="w-14 text-right font-semibold text-indigo-700">{formatBps(p.commercial.approvedCompletionBps)}</span>
+                      <span className="w-14 text-right font-semibold text-primary">{formatBps(p.commercial.approvedCompletionBps)}</span>
                     </span>
                   </TD>
                   <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(p.commercial.committedCents)}</TD>
-                  <TD align="right" className="tabular-nums whitespace-nowrap font-semibold text-indigo-700">{formatCents(p.commercial.claimableCents)}</TD>
+                  <TD align="right" className="tabular-nums whitespace-nowrap font-semibold text-primary">{formatCents(p.commercial.claimableCents)}</TD>
                   <TD align="right" className="tabular-nums whitespace-nowrap">{formatCents(p.commercial.remainingCents)}</TD>
                   <TD>
                     <Status tone={p.project.status === "ACTIVE" ? "success" : "neutral"}>{statusText(p.project.status)}</Status>

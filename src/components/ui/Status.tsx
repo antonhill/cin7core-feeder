@@ -2,24 +2,24 @@ import type { BadgeTone } from "@/components/ui/Badge";
 
 /**
  * The one domain-status indicator for NewQuip (claim, variation, invoice, approval and scope states). Badge stays the generic pill for the rest of the
- * Toolbox; Status exists because those states carry money and consequence, so every tone is checked to at least 4.5:1 against its own tint (the Badge
- * tokens measured 3.1 to 3.8:1 for success, warning and info) and no meaning rests on colour alone: each tone has its own mark ahead of the text,
- * and the text always says what the state is. Presentation only; callers decide the tone from their own domain logic.
+ * Toolbox. Presentation only; callers decide the tone from their own domain logic.
+ *
+ * Readability rules (NewQuip UI hotfix): the label is a plain word ("Priced", "Provisional", "Complete") and carries the meaning on its own, so there is no
+ * decorative dot, tick, exclamation mark or cross in front of it. Only an ACTIONABLE state is tinted: warning (amber) and danger (red) keep a pale pill; every
+ * other tone is plain charcoal text. Every tone is checked to at least 4.5:1 against its own surface, and no meaning rests on colour alone because the text names the state.
  */
-const TONE: Record<BadgeTone, { cls: string; mark: string }> = {
-  neutral: { cls: "bg-slate-100 text-slate-700", mark: "•" },
-  primary: { cls: "bg-indigo-50 text-indigo-800", mark: "•" },
-  success: { cls: "bg-emerald-50 text-emerald-800", mark: "✓" },
-  warning: { cls: "bg-amber-50 text-amber-900", mark: "!" },
-  danger: { cls: "bg-red-50 text-red-800", mark: "×" },
-  info: { cls: "bg-sky-50 text-sky-800", mark: "i" },
+const TONE: Record<BadgeTone, string> = {
+  neutral: "text-slate-800",
+  primary: "text-slate-800",
+  success: "text-slate-800",
+  info: "text-slate-800",
+  warning: "rounded-md bg-amber-50 px-2 py-0.5 text-amber-900",
+  danger: "rounded-md bg-red-50 px-2 py-0.5 text-red-800",
 };
 
 export function Status({ tone = "neutral", children }: { tone?: BadgeTone; children: React.ReactNode }) {
-  const t = TONE[tone];
   return (
-    <span className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${t.cls}`} data-tone={tone}>
-      <span aria-hidden className="w-2.5 shrink-0 text-center text-xs leading-none">{t.mark}</span>
+    <span className={`inline-flex max-w-full items-center whitespace-nowrap text-xs font-semibold ${TONE[tone]}`} data-tone={tone}>
       {children}
     </span>
   );

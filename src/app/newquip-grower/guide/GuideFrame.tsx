@@ -18,9 +18,9 @@ export function GuideFrame({ current, children }: { current?: string; children: 
         <div className="min-w-0">
           {children}
           <p className="mt-10 border-t border-slate-200 pt-4 text-sm text-slate-700">
-            <Link href="/newquip-grower" className="font-medium text-indigo-800 underline underline-offset-2">Back to NewQuip quotations</Link>
+            <Link href="/newquip-grower" className="font-medium text-primary underline underline-offset-2">Back to NewQuip quotations</Link>
             {" · "}
-            <Link href="/" className="font-medium text-indigo-800 underline underline-offset-2">Dashboard</Link>
+            <Link href="/" className="font-medium text-primary underline underline-offset-2">Dashboard</Link>
           </p>
         </div>
       </div>

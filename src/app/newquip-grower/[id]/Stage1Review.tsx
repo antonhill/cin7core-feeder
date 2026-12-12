@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
-import { Panel, PanelTitle } from "@/components/ui/Panel";
+import { Section } from "@/components/ui/Section";
 import { STEP_STATUS_LABEL } from "@/components/ui/step-rail-model";
 import { QUOTE_TYPE_NEUTRAL } from "@/newquip/grower/pricing-source";
 import type { QuoteDraft } from "@/newquip/grower/draft";
@@ -13,7 +13,7 @@ import type { WizardStep } from "@/newquip/quote/wizard-contract";
 const OPTIONAL_NAMES: Record<string, string> = {
   controller: "Thomas-CL1 controller", silo_weighing: "Silo weighing", control_panel: "Control panel", emergency_windows: "Emergency windows", pad_cooling: "Pad cooling", cone_fans: "Cone fans", manure_plug: "Manure plugs",
 };
-const CHIP: Record<string, string> = { complete: "border-emerald-600 bg-emerald-50 text-emerald-900", attention: "border-amber-500 bg-amber-50 text-amber-900", incomplete: "border-slate-300 bg-white text-slate-700", review: "border-indigo-400 bg-indigo-50 text-indigo-900", unavailable: "border-slate-300 bg-slate-50 text-slate-700" };
+const CHIP: Record<string, string> = { complete: "border-slate-400 bg-white text-slate-900", attention: "border-amber-500 bg-amber-50 text-amber-900", incomplete: "border-slate-300 bg-white text-slate-700", review: "border-primary bg-primary-subtle text-slate-900", unavailable: "border-slate-300 bg-slate-50 text-slate-700" };
 
 export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived, steps, customer, quantities, canEdit, onGoStep }: {
   draft: QuoteDraft; floorAreaM2: number | null; totalLabel: string; derived: Stage1Derived; steps: readonly WizardStep[]; customer: Stage1CustomerFacts;
@@ -55,9 +55,8 @@ export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived
     : est.length > 0 ? `Everything you can do is complete - submit to the Estimator (step 5). ${awaiting.lines || est.length} item${(awaiting.lines || est.length) === 1 ? "" : "s"} will be resolved by the Estimator afterwards.`
     : "Everything you can do is complete - submit to the Estimator (step 5).";
   return (
-    <Panel className="col-span-full">
-      <PanelTitle>Review configuration</PanelTitle>
-      <p className="mt-1 text-sm text-slate-700 max-sm:hidden">Read-only summary of this draft. Use Edit to change a part.</p>
+    <Section title="Review configuration" className="col-span-full">
+      <p className="text-sm text-slate-700 max-sm:hidden">Read-only summary of this draft. Use Edit to change a part.</p>
       <ul className="mt-3 flex flex-wrap gap-2" aria-label="Completion of the steps" data-testid="stage1-review-chips">
         {STAGE1_STEP_IDS.filter((id) => id === "customer" || id === "site" || id === "equipment").map((id, n) => {
           const st = stepOf(id)!;
@@ -75,14 +74,20 @@ export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived
       {quantities.length > 0 && (
         <div className="mt-4" data-testid="stage1-review-quantities">
           <h3 className="text-sm font-semibold text-slate-900">Calculated quantities (whole project)</h3>
-          <p className="mt-1 text-sm text-slate-800">{quantities.map((q) => `${q.label} ${q.qty}`).join(" · ")}</p>
+          <div className="mt-2 max-w-full overflow-hidden rounded-md border border-slate-200">
+            <table className="w-full table-fixed text-sm" aria-label="Calculated project quantities">
+              <colgroup><col style={{ width: "70%" }} /><col style={{ width: "30%" }} /></colgroup>
+              <thead><tr className="border-b border-slate-300 bg-slate-100 text-xs font-semibold text-slate-800"><th scope="col" className="px-3 py-2 text-left">Item</th><th scope="col" className="border-l border-slate-200 bg-primary-subtle/70 px-3 py-2 text-right">Project quantity</th></tr></thead>
+              <tbody>{quantities.map((q) => <tr key={q.label} className="border-b border-slate-200 last:border-0"><td className="px-3 py-2 text-slate-900">{q.label}</td><td className="border-l border-slate-200 bg-primary-subtle/70 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{q.qty}</td></tr>)}</tbody>
+            </table>
+          </div>
         </div>
       )}
       <p className="mt-3 text-sm text-slate-800">Quote total (ex VAT, live preview): <b className="tabular-nums">{totalLabel}</b></p>
       <div className="mt-4" data-testid="stage1-review-issues">
         <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-900" data-testid="review-next">{nextLine}</p>
         {rep.length === 0 && est.length === 0
-          ? <p className="mt-3 text-sm font-medium text-emerald-800"><span aria-hidden>✓ </span>No required information is missing.</p>
+          ? <p className="mt-3 text-sm font-medium text-slate-900">No required information is missing.</p>
           : (
             <>
               <h3 className="mt-3 text-sm font-semibold text-slate-900">Missing required information</h3>
@@ -118,6 +123,6 @@ export function Stage1Review({ awaiting, draft, floorAreaM2, totalLabel, derived
           )}
         {derived.stage2Reasons.length > 0 && est.length === 0 && <p className="mt-3 text-sm text-slate-700">Also open in the readiness check: {derived.stage2Reasons.join("; ")}</p>}
       </div>
-    </Panel>
+    </Section>
   );
 }

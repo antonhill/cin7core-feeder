@@ -21,13 +21,13 @@ export function ClaimsTable({ rows }: { rows: readonly ClaimListRow[] }) {
         <TBody>
           {rows.map((r) => (
             <TR key={r.claimId}>
-              <TD className="whitespace-nowrap"><Link className="inline-flex min-h-11 items-center font-medium text-indigo-700 hover:underline" href={`/projects/${r.projectId}`}>{r.projectReference}</Link></TD>
+              <TD className="whitespace-nowrap"><Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline" href={`/projects/${r.projectId}`}>{r.projectReference}</Link></TD>
               <TD>{r.customerName || "—"}</TD>
               <TD className="whitespace-nowrap">{r.claimNumber}</TD>
               <TD className="whitespace-nowrap">{r.claimDate}</TD>
               <TD><Status tone={(r.bucket && TONE[r.bucket]) || "neutral"}>{claimStatusLabel(r.status)}</Status></TD>
               <TD align="right" className="whitespace-nowrap tabular-nums">{formatZarCents(r.totalCents)}</TD>
-              <TD><Link className="inline-flex min-h-11 items-center text-indigo-700 hover:underline" href={r.href}>Open claims tab</Link></TD>
+              <TD><Link className="inline-flex min-h-11 items-center text-primary hover:underline" href={r.href}>Open claims tab</Link></TD>
             </TR>
           ))}
         </TBody>

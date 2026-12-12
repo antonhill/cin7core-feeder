@@ -41,7 +41,7 @@ export function OpeningCommitmentsPanel({ view, isAdmin, run, working }: { view:
       <p className="mt-2 text-sm text-slate-600">Value committed before claims were raised here. Counts toward &quot;Billed / committed&quot;; creates no Cin7 invoices or claims.</p>
       <div className="mt-4 overflow-x-auto">
         <table className="w-full max-w-xl text-sm">
-          <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-600"><th scope="col" className="py-2 text-left">Stage</th><th scope="col" className="py-2 text-right">Stage value</th><th scope="col" className="py-2 text-right">Opening committed (R)</th></tr></thead>
+          <thead><tr className="border-b border-slate-200 bg-slate-100 text-xs font-semibold uppercase tracking-wide text-slate-800"><th scope="col" className="py-2 text-left">Stage</th><th scope="col" className="py-2 text-right">Stage value</th><th scope="col" className="py-2 text-right">Opening committed (R)</th></tr></thead>
           <tbody>
             {view.stages.map((s) => (
               <tr key={s.id} className="border-b border-slate-100">

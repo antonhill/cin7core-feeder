@@ -154,65 +154,93 @@ describe("UX-006c Stage 3: the 'before you decide' checklist", () => {
   }, 30000);
 });
 
-const shown = (id: string) => !!document.querySelector(`[data-step-panel="${id}"]`) && !document.querySelector(`[data-step-panel="${id}"]`)!.hasAttribute("hidden");
-const rail = () => screen.getByRole("navigation", { name: "Customer quotation steps" });
-const status = (id: string) => screen.getByTestId(`step-status-${id}`).textContent;
+const sentRow = { id: "s1", documentId: "d0", status: "ACCEPTED", at: "2026-01-02T08:00:00Z", sentBy: "rep@nq", to: ["c@farm.co"], cc: [], suppressed: [], alternatives: [], alternativeReason: null, error: null, resendReason: null };
+const failedRow = { ...sentRow, id: "s2", status: "FAILED", error: "provider refused" };
+const btn = (id: string) => screen.getByTestId(id) as HTMLButtonElement;
+const reasonOf = (id: string) => document.getElementById(btn(id).getAttribute("aria-describedby") ?? "")?.textContent ?? "";
 
-describe("UX-006c Stage 4: Issue PDF / Send to customer", () => {
-  it("with no PDF: two steps, issue current and Not complete, send Not available, both panels mounted (the other hidden + inert)", async () => {
+describe("Customer & Handover stage 4: Final quotation / Customer delivery / Customer acceptance", () => {
+  it("no document, Rep: Generate is enabled; Send and Download are disabled with 'Available after the final quotation is generated.'; acceptance not started; no step rail", async () => {
     await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery(), docs: docs(0) });
-    await waitFor(() => expect(screen.getByTestId("step-rail")).toBeTruthy(), { timeout: 8000 });
-    expect([...rail().querySelectorAll("ol > li button")].map((b) => b.getAttribute("data-step"))).toEqual(["issue", "send"]);
-    expect(status("issue")).toBe("Not complete"); expect(status("send")).toBe("Not available");
-    await screen.findByRole("button", { name: "Generate customer quotation PDF" }, { timeout: 8000 });
-    expect(shown("issue")).toBe(true); expect(shown("send")).toBe(false);
-    expect(document.querySelector('[data-step-panel="send"]')!.hasAttribute("inert")).toBe(true);
-    expect(rail().querySelector('[aria-current="step"]')!.textContent).toContain("Issue PDF");
-    shot("s4-step1");
-  }, 30000);
-  it("with a PDF issued and not sent: issue Complete, send Not complete; Next moves to the send step with the recipient controls and focuses its heading", async () => {
-    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ latestDocumentId: "d0" }), docs: docs(1) });
-    await waitFor(() => expect(status("issue")).toBe("Complete"), { timeout: 8000 });
-    expect(status("send")).toBe("Not complete");
-    await waitFor(() => expect(document.querySelector('[data-step-panel="send"]')).toBeTruthy(), { timeout: 8000 }); // the panel loads after the page-level status read
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(new URL(window.location.href).searchParams.get("stage")).toBe("4"); // a reload lands on this step even when no ?stage= was given
-    expect(shown("send")).toBe(true); expect(shown("issue")).toBe(false);
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Step 2 · Send to customer"), { timeout: 8000 });
-    expect(new URL(window.location.href).searchParams.get("step")).toBe("2");
-    expect(screen.getByRole("button", { name: "Send quotation to customer" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Send quotation to customer" }) as HTMLButtonElement).disabled).toBe(true); // existing gate: not yet reviewed
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(shown("issue")).toBe(true);
-    shot("s4-step2");
-  }, 30000);
-  it("once sent both steps are Complete and the history shows; the data in the hidden step was loaded either way", async () => {
-    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ status: "SENT_TO_CUSTOMER", latestDocumentId: "d0", sends: [{ id: "s1", status: "ACCEPTED", at: "2026-01-02T08:00:00Z", sentBy: "rep@nq", to: ["c@farm.co"], cc: [], suppressed: [], alternatives: [], alternativeReason: null, error: null, resendReason: null }] }), docs: docs(1) });
-    await waitFor(() => expect(status("send")).toBe("Complete"), { timeout: 8000 });
-    expect(status("issue")).toBe("Complete");
-    await waitFor(() => expect(document.querySelector('[data-testid="send-history"]')).toBeTruthy(), { timeout: 8000 });
-    expect(document.querySelector('[data-testid="send-history"]')).toBeTruthy(); // mounted although step 1 is the one shown
-    expect(shown("send")).toBe(false);
-    expect(screen.getByTestId("all-steps-complete")).toBeTruthy();
-  }, 30000);
-  it("a viewer who cannot send gets the existing Rep-only text; the step is not hidden", async () => {
-    await open({ stage: "4", roles: ["ESTIMATOR"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", canSend: false }), docs: docs(1), step: "2" });
-    await waitFor(() => expect(shown("send")).toBe(true), { timeout: 8000 });
-    expect(document.body.textContent).toContain("Only a Rep can send it.");
-  }, 30000);
-  it("Show all steps shows both; the sticky summary and customer summary panel stay", async () => {
-    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ latestDocumentId: "d0" }), docs: docs(1) });
-    await waitFor(() => expect(status("issue")).toBe("Complete"), { timeout: 8000 });
-    fireEvent.click(screen.getByLabelText("Show all steps"));
-    expect(shown("issue") && shown("send")).toBe(true);
-    expect(screen.queryByTestId("step-buttons")).toBeNull();
-    expect(screen.getByTestId("quote-summary-bar")).toBeTruthy();
-    expect(document.body.textContent).toMatch(/Quotation NQ-Q|Summary view/);
-  }, 30000);
-  it("a quote that is not approved has no step rail: the read-only summary only", async () => {
-    await open({ stage: "4", roles: ["REP"] });
+    await screen.findByTestId("generate-final-quotation", {}, { timeout: 8000 });
+    expect(btn("generate-final-quotation").textContent).toBe("Generate final quotation");
+    expect(btn("generate-final-quotation").disabled).toBe(false);
+    expect(screen.getByTestId("final-quotation-card").textContent).toContain("Final quotation required");
+    expect(btn("send-to-customer").disabled).toBe(true); expect(btn("download-final-quotation").disabled).toBe(true);
+    expect(screen.getByTestId("customer-delivery").textContent).toContain("Available after the final quotation is generated.");
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
     expect(screen.queryByTestId("step-rail")).toBeNull();
-    expect(screen.getByText(/Issue opens after Manager approval/)).toBeTruthy();
+  }, 30000);
+  it("no document, blockers: Generate is disabled with the actual blocker and a reason beside it", async () => {
+    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery(), docs: { ...docs(0), blockers: ["The customer has no billing address in Cin7."], canIssue: false } });
+    await screen.findByTestId("generate-blockers", {}, { timeout: 8000 });
+    expect(screen.getByTestId("generate-blockers").textContent).toContain("no billing address");
+    expect(btn("generate-final-quotation").disabled).toBe(true);
+    expect(reasonOf("generate-final-quotation")).toMatch(/Resolve the items above/);
+  }, 30000);
+  it("no document, Estimator (cannot issue): Generate disabled for the role reason", async () => {
+    await open({ stage: "4", roles: ["ESTIMATOR"], row: FINAL, delivery: delivery({ canSend: false }), docs: { ...docs(0), canIssue: false } });
+    await screen.findByTestId("generate-final-quotation", {}, { timeout: 8000 });
+    expect(btn("generate-final-quotation").disabled).toBe(true);
+    expect(reasonOf("generate-final-quotation")).toBe("Only a Rep or Manager can generate the final quotation.");
+  }, 30000);
+  it("document + Rep: Download is a link to the document; Send is disabled until the review box is ticked, then enabled; status 'Ready to send'", async () => {
+    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ latestDocumentId: "d0" }), docs: docs(1) });
+    await waitFor(() => expect(screen.getByTestId("send-to-customer")).toBeTruthy(), { timeout: 8000 });
+    expect(screen.getByTestId("final-quotation-card").textContent).toContain("Final quotation ready");
+    expect(screen.getByTestId("final-quotation-card").textContent).toContain("Quotation PDF available");
+    expect(screen.getByTestId("download-final-quotation").getAttribute("href")).toBe("/api/newquip-quote-documents/d0");
+    expect(screen.getByTestId("delivery-status").textContent).toBe("Ready to send");
+    expect(btn("send-to-customer").disabled).toBe(true);
+    expect(reasonOf("send-to-customer")).toMatch(/Tick the box/);
+    fireEvent.click(screen.getByLabelText(/I have opened and reviewed the PDF/));
+    expect(btn("send-to-customer").disabled).toBe(false);
+    // The send group (recipient, confirmation, Send) is within the delivery-actions group, which comes before the document details and is linked from the status strip.
+    const grp = screen.getByTestId("delivery-actions");
+    expect(grp.contains(screen.getByTestId("send-to-customer"))).toBe(true);
+    expect(grp.compareDocumentPosition(screen.getByTestId("final-quotation-card")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const jump = screen.queryByTestId("role-jump");
+    if (jump) expect(jump.getAttribute("href")).toBe("#delivery-actions");
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
+  }, 30000);
+  it("document + Manager (cannot send): Download enabled; Send disabled with the plain Rep-only reason", async () => {
+    await open({ stage: "4", roles: ["MANAGER"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", canSend: false }), docs: docs(1) });
+    await waitFor(() => expect(screen.getByTestId("send-role-guidance")).toBeTruthy(), { timeout: 8000 });
+    // The send belongs to the Rep: a Manager gets no Send control, only who sends.
+    expect(screen.queryByTestId("send-to-customer")).toBeNull();
+    expect(screen.getByTestId("send-role-guidance").textContent).toBe("The Rep sends the quotation to the customer.");
+    expect(screen.getByTestId("download-final-quotation").getAttribute("href")).toBe("/api/newquip-quote-documents/d0");
+    expect(screen.getByTestId("delivery-status").textContent).toBe("Ready to send");
+  }, 30000);
+  it("a FAILED recorded send: persistent error, still 'Ready to send', Retry available, never 'Awaiting customer response'", async () => {
+    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ latestDocumentId: "d0", sends: [failedRow] }), docs: docs(1) });
+    await screen.findByTestId("send-failed-alert", {}, { timeout: 8000 });
+    expect(screen.getByTestId("send-failed-alert").textContent).toMatch(/NOT been sent/);
+    expect(screen.getByTestId("delivery-status").textContent).toBe("Ready to send");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByTestId("customer-acceptance")).toBeNull(); // locked: one status row (Phase4Steps), no second Customer acceptance section
+    expect(document.body.textContent).not.toContain("Awaiting customer response");
+  }, 30000);
+  it("a SUCCESSFUL send (provider accepted): 'Sent to the customer' and 'Awaiting customer response'; Send is disabled with the already-sent reason", async () => {
+    await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ status: "SENT_TO_CUSTOMER", latestDocumentId: "d0", sends: [sentRow] }), docs: docs(1) });
+    await waitFor(() => expect(screen.getByTestId("send-history")).toBeTruthy(), { timeout: 8000 });
+    expect(screen.getByTestId("delivery-status").textContent).toBe("Sent to the customer");
+    expect(screen.getByTestId("customer-acceptance-status").textContent).toBe("No response recorded yet");
+    // After a successful send the form gives way to the result and the next step; Send again stays available.
+    expect(screen.queryByTestId("send-to-customer")).toBeNull();
+    expect(screen.getByTestId("delivery-result").textContent).toMatch(/Sent to .*not proof of inbox delivery/);
+    expect(screen.getByTestId("delivery-result").textContent).not.toMatch(/Awaiting the customer/); // said once, by the status strip
+    expect(screen.getByTestId("delivery-send-again")).toBeTruthy();
+  }, 30000);
+  it("a quote that is not approved: the first unmet prerequisite in plain words with a link to its phase; Generate and delivery disabled", async () => {
+    await open({ stage: "4", roles: ["REP"] });
+    const r = await screen.findByTestId("handover-readiness");
+    expect(r.textContent).toContain("Waiting for the Rep to submit the quotation");
+    expect(btn("generate-final-quotation").disabled).toBe(true);
+    expect(btn("send-to-customer").disabled).toBe(true);
+    expect(btn("download-final-quotation").disabled).toBe(true);
+    fireEvent.click(within(r).getByRole("button", { name: "Go to Configure & Submit" }));
+    await waitFor(() => expect(new URL(window.location.href).searchParams.get("stage")).toBe("1"));
   }, 30000);
 });
 
@@ -265,7 +293,7 @@ describe("UX-006c Stage 6: readiness checklist", () => {
     expect((await screen.findByTestId("stage6-next", {}, { timeout: 8000 })).textContent).toBe("Next: the Manager creates the Project from the accepted quotation.");
     cleanup();
     await open({ stage: "6", roles: ["MANAGER"], row: FINAL, delivery: delivery({ status: "SENT_TO_CUSTOMER", latestDocumentId: "d0" }) });
-    expect((await screen.findByTestId("stage6-next", {}, { timeout: 8000 })).textContent).toMatch(/acceptance \(Stage 5\) is needed before you can create the Project/);
+    expect((await screen.findByTestId("stage6-next", {}, { timeout: 8000 })).textContent).toMatch(/acceptance \(Stage 5\) is needed before the Project can be created/);
   }, 60000);
 
   it("a Manager on an accepted quote: all met; the Create button and copy are unchanged", async () => {
@@ -342,7 +370,7 @@ describe("UX-006c Stage 4 wiring follows the stable gate callback", () => {
     const box = await screen.findByLabelText(/I have opened and reviewed the PDF/, {}, { timeout: 8000 });
     expect(document.querySelector('[data-testid="phase4-steps"] [data-stage="4"]')!.getAttribute("aria-current")).toBe("step");
     fireEvent.click(box);
-    fireEvent.click(screen.getByRole("button", { name: "Send quotation to customer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send to customer" }));
     await waitFor(() => expect(document.querySelector('[data-testid="phase4-steps"] [data-stage="5"]')!.getAttribute("aria-current")).toBe("step"), { timeout: 15000 });
   }, 60000);
 });
@@ -352,7 +380,7 @@ describe("a recorded send that FAILED or was SUPPRESSED is never reported as sen
     vi.mocked(da.sendQuoteToCustomerAction).mockImplementation((async () => ({ ok: true, data: { status } })) as never);
     await open({ stage: "4", roles: ["REP"], row: FINAL, delivery: delivery({ latestDocumentId: "d0" }), docs: docs(1), step: "2" });
     fireEvent.click(await screen.findByLabelText(/I have opened and reviewed the PDF/, {}, { timeout: 8000 }));
-    fireEvent.click(screen.getByRole("button", { name: "Send quotation to customer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send to customer" }));
     expect(await screen.findByText(text, {}, { timeout: 8000 })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Sent: the email provider accepted it|Send recorded/);
   }, 60000);
@@ -441,15 +469,15 @@ describe("UX-006 PR B: technical identifiers live in collapsed Audit details", (
     const d = inAudit(fp)!;
     expect(d.open).toBe(false);
     expect(d.querySelector("summary")!.getAttribute("aria-label")).toBe("Audit details for revision 1, version 1");
-    const line = d.parentElement!.querySelector("span")!;
+    const line = d.parentElement!.querySelector("dl")!;
     expect(line.textContent).toContain("2 KB");
     expect(line.textContent).not.toMatch(/sha256|abcdef/);
   }, 60000);
   it("Stage 5: the evidence sentence is plain; the document id and every hash are inside that response's Audit details", async () => {
     await open({ stage: "5", roles: ["MANAGER"], row: FINAL, delivery: delivery({ status: "CUSTOMER_ACCEPTED", accepted: true, latestDocumentId: "d0", responses: [response] }) });
     const list = await screen.findByTestId("response-history", {}, { timeout: 8000 });
-    const ev = [...list.querySelectorAll("div")].find((n) => n.textContent?.startsWith("Evidence:"))!;
-    expect(ev.textContent).toContain("Customer response link · Anton (Spark, anton@x.co) accepted quotation NQ-Q-0029, revision 1 and confirmed being authorised. Comment: thanks"); // the company/email parenthetical and the comment stay
+    const ev = [...list.querySelectorAll("dd")].find((n) => n.previousElementSibling?.textContent === "Evidence")!.closest("dl")!;
+    expect(ev.textContent).toContain("EvidenceCustomer response linkNoteAnton (Spark, anton@x.co) accepted quotation NQ-Q-0029, revision 1 and confirmed being authorised. Comment: thanks"); // the company/email parenthetical and the comment stay
     expect(ev.textContent).not.toContain(UUID);
     expect(ev.textContent).not.toContain(SHA);
     const d = screen.getByTestId("audit-details-r1") as HTMLDetailsElement;

@@ -38,7 +38,7 @@ export default function CompanyProfilePage() {
   return (
     <main className={`${pageContainerClass("form", "compact")} space-y-4`}>
       <ModuleHeader variant="workspace" module={SOLUTION_BUILDER_MODULE}>Company details and quotation terms</ModuleHeader>
-      <Link href="/newquip-grower" className="text-sm text-indigo-700 hover:underline">Back to quotes</Link>
+      <Link href="/newquip-grower" className="text-sm text-primary hover:underline">Back to quotes</Link>
       {err && <Alert tone="danger">{err}</Alert>}
       {ok && <Alert tone="success">{ok}</Alert>}
       {view && !view.available && <Alert tone="info">Not available yet.</Alert>}

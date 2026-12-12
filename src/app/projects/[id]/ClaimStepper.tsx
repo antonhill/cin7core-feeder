@@ -5,8 +5,8 @@ import { claimSteps, type ClaimStep, type ClaimStepperInput } from "@/lib/projec
 import { nothingClaimableReasons, type ClaimableStage } from "@/lib/projects/nothing-claimable";
 
 const DOT: Record<ClaimStep["status"], string> = {
-  done: "border-emerald-600 bg-emerald-600 text-white",
-  next: "border-indigo-600 bg-white text-indigo-700",
+  done: "border-slate-700 bg-slate-700 text-white",
+  next: "border-primary bg-white text-primary",
   attention: "border-amber-600 bg-amber-50 text-amber-800",
   todo: "border-slate-300 bg-white text-slate-600",
 };
@@ -35,7 +35,7 @@ export function NothingClaimableHint({ stages, scheduleBalanced, uncertainClaimB
       <p className="font-medium text-slate-900">Nothing can be claimed yet</p>
       <ul className="mt-1 list-disc space-y-1 pl-5">
         {reasons.map((r) => (
-          <li key={r.text}>{r.text.split("Approve commercial progress").flatMap((part, k) => (k === 0 ? [part] : [<span key={k} className="font-medium">Approve commercial progress</span>, part]))}{r.tab && <> <button type="button" className="inline-flex min-h-11 items-center font-medium text-indigo-700 underline" onClick={() => onOpenTab(r.tab as "stages")}>Open the Stages tab</button></>}</li>
+          <li key={r.text}>{r.text.split("Approve commercial progress").flatMap((part, k) => (k === 0 ? [part] : [<span key={k} className="font-medium">Approve commercial progress</span>, part]))}{r.tab && <> <button type="button" className="inline-flex min-h-11 items-center font-medium text-primary underline" onClick={() => onOpenTab(r.tab as "stages")}>Open the Stages tab</button></>}</li>
         ))}
       </ul>
     </div>

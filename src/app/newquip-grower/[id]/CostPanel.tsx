@@ -188,13 +188,13 @@ export function CostPanelBody(p: CostPanelBodyProps) {
       {v && (!e || e.lines.length === 0 ? <p className="mt-2 text-sm text-slate-600">{v.frozen ? "No physical costs were captured before approval." : "No physical SKUs yet - resolve the package mappings first."}</p> : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-slate-600"><th scope="col" className="py-1 pr-3">SKU</th><th scope="col" className="pr-3 text-right">Qty</th><th scope="col" className="pr-3">Supplier</th><th scope="col" className="pr-3 text-right">Supplier price</th><th scope="col" className="pr-3 text-right">ZAR unit cost</th><th scope="col" className="pr-3 text-right">Total</th><th scope="col" className="pr-3">Status</th><th scope="col" /></tr></thead>
+            <thead><tr className="bg-slate-100 text-left text-xs font-semibold text-slate-800"><th scope="col" className="px-2 py-1.5">SKU</th><th scope="col" className="pr-3 text-right">Qty</th><th scope="col" className="pr-3">Supplier</th><th scope="col" className="pr-3 text-right">Supplier price</th><th scope="col" className="pr-3 text-right">ZAR unit cost</th><th scope="col" className="pr-3 text-right">Total</th><th scope="col" className="pr-3">Status</th><th scope="col" /></tr></thead>
             <tbody>
               {e.lines.map((l) => {
                 const so = v.skuOptions[l.sku];
                 const multi = !!so && so.options.length > 0;
                 return (
-                  <tr key={l.sku} className="border-t border-slate-100 align-top">
+                  <tr key={l.sku} className="border-t border-slate-200 align-top">
                     <td className="py-1 pr-3"><span className="font-medium">{l.sku}</span><div className="text-xs text-slate-600">{l.description}</div>
                       {multi && (v.canCapture || !v.frozen) && <SupplierChooser sku={l.sku} opts={so!.options} selectedKey={so!.selection ? `${so!.selection.supplierId ?? ""}|${so!.selection.supplierName ?? ""}` : null} busy={busy} onSelect={v.canCapture && canEstimate ? p.onSelect : undefined} />}
                     </td>

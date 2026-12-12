@@ -86,8 +86,8 @@ export default function BuilderPage() {
           <PanelTitle>Products and packages</PanelTitle>
           <ul className="mt-2 space-y-1">
             {(data?.products ?? []).map((p) => (
-              <li key={p.id}><button type="button" onClick={() => open(p)} className={`w-full rounded-md border px-3 py-2 text-left text-sm ${sel === p.id ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
-                <span className="font-medium">{p.name}</span> <span className="text-xs text-slate-600">{p.kind?.toLowerCase()} · v{p.versions[0]?.version ?? "-"} {p.versions[0]?.status.toLowerCase()}</span></button></li>
+              <li key={p.id}><button type="button" onClick={() => open(p)} className={`w-full rounded-md border px-3 py-2 text-left text-sm ${sel === p.id ? "border-primary bg-primary-subtle" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+                <span className="block font-medium">{p.name}</span><span className="block text-xs text-slate-600">{p.kind?.toLowerCase()}, version {p.versions[0]?.version ?? "-"}, {p.versions[0]?.status.toLowerCase()}</span></button></li>
             ))}
           </ul>
           {canAuthor && !unavailable && <div className="mt-3"><Button size="sm" onClick={() => open("new")}>New product or package</Button></div>}
@@ -167,8 +167,10 @@ export default function BuilderPage() {
             {result && (
               <div className="text-sm">
                 {!result.valid && <Alert tone="danger">{result.issues.join(" ")}</Alert>}
-                {result.valid && <table className="mt-2 w-full text-left text-xs"><thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" className="text-right">Per room</th><th scope="col" className="text-right">Project</th></tr></thead>
-                  <tbody>{result.lines.map((l) => <tr key={l.itemKey}><td>{l.label}</td><td>{l.basis.replace(/_/g, " ")}</td><td className="text-right tabular-nums">{l.quantityPerRoom ?? "-"}</td><td className="text-right tabular-nums">{l.projectQuantity ?? "-"}</td></tr>)}</tbody></table>}
+                {result.valid && <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse text-left text-xs">
+                  <colgroup><col /><col className="w-40" /><col className="w-24" /><col className="w-24" /></colgroup>
+                  <thead className="bg-slate-100 text-xs font-semibold text-slate-800"><tr><th scope="col" className="px-3 py-2">Item</th><th scope="col" className="px-3 py-2">Basis</th><th scope="col" className="border-l border-slate-200 px-3 py-2 text-right">Per room</th><th scope="col" className="px-3 py-2 text-right">Project</th></tr></thead>
+                  <tbody>{result.lines.map((l) => <tr key={l.itemKey} className="border-b border-slate-200"><td className="px-3 py-2 text-slate-800">{l.label}</td><td className="px-3 py-2 text-slate-700">{l.basis.replace(/_/g, " ")}</td><td className="border-l border-slate-200 bg-primary-subtle/70 px-3 py-2 text-right tabular-nums">{l.quantityPerRoom ?? "-"}</td><td className="bg-primary-subtle/70 px-3 py-2 text-right tabular-nums">{l.projectQuantity ?? "-"}</td></tr>)}</tbody></table></div>}
               </div>
             )}
           </div>

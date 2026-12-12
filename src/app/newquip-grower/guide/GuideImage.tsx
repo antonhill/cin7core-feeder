@@ -7,7 +7,7 @@ export function GuideImage({ src, alt, caption, width, height }: { src: string; 
   const ref = useRef<HTMLDialogElement>(null);
   return (
     <figure className="my-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <button type="button" onClick={() => ref.current?.showModal()} className="block w-full cursor-zoom-in bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" aria-label={`Enlarge screenshot: ${alt}`}>
+      <button type="button" onClick={() => ref.current?.showModal()} className="block w-full cursor-zoom-in bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label={`Enlarge screenshot: ${alt}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={alt} width={width} height={height} loading="lazy" className="mx-auto h-auto max-h-[28rem] w-auto max-w-full object-contain" />
       </button>
