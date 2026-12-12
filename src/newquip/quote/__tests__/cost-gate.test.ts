@@ -11,7 +11,7 @@ import { costGateOf, verificationAlongside, verificationIsNext } from "../cost-g
 const line = (o: Partial<BridgeLine> & { itemKey: string; label: string }): BridgeLine => ({ status: "priced", reason: "", sku: "S1", quantity: 1, unitPrice: 100, revenueExTax: 100, estimatedCost: null, estimatedGP: null, marginPct: null, pricedBy: "price_source", ...o }) as BridgeLine;
 const budget = (lines: BridgeLine[]): BudgetQuote => ({ lines, totals: { subtotalExTax: 100 }, incomplete: false, charges: [] }) as unknown as BudgetQuote;
 const row = (sku: string, costState: string, used = true) => ({ sku, costState, status: costState === "missing" ? "no_input" : "priced", usedBy: used ? ["line"] : [], quantity: 1 });
-const input = (o: Partial<Parameters<typeof costGateOf>[0]> = {}) => ({ state: "ESTIMATOR_REVIEW", revision: 2, confirmedCents: 10_000, signedOff: false, quoteType: "project", pricing: { enabled: true } as unknown as EstimatorPricing, budget: budget([line({ itemKey: "a", label: "A" })]), confirmedPackages: [], confirmedMappings: {}, ...o });
+const input = (o: Partial<Parameters<typeof costGateOf>[0]> = {}) => ({ state: "ESTIMATOR_REVIEW", revision: 2, confirmedCents: 10_000, signedOff: false, quoteType: "project", pricing: { enabled: true } as unknown as EstimatorPricing, budget: budget([line({ itemKey: "feeder", label: "A" })]), confirmedPackages: [], confirmedMappings: {}, ...o });
 
 describe("costGateOf: the same answer for every login, counts only", () => {
   it("everything entered, amount confirmed, costs unverified: verification is next (the Manager's), counting only the costs a current line uses", () => {
