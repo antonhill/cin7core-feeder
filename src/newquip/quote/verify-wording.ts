@@ -13,6 +13,7 @@ export function managerVerifyCounts(canReview: boolean, verifiableSkus: readonly
 
 export function managerVerifyText(c: { required: number; optional: number }): string | null {
   if (c.required === 0) return null;
-  const extra = c.optional > 0 ? ` ${c.optional} older ${c.optional === 1 ? "entry is" : "entries are"} on the record but no current line uses ${c.optional === 1 ? "it" : "them"}; verifying ${c.optional === 1 ? "it is" : "them is"} optional and does not affect approval.` : "";
+  // Older entries no current line PRICES from. They are not in the count above. The existing costing check works on the physical scope and can still list some of them as having no verified supplier cost, so this never says they cannot affect sign-off.
+  const extra = c.optional > 0 ? ` ${c.optional} older ${c.optional === 1 ? "entry is" : "entries are"} on the record that no current line prices from; ${c.optional === 1 ? "it is" : "they are"} not counted here, but the costing check can still list ${c.optional === 1 ? "it" : "them"} before sign-off.` : "";
   return `Verify ${c.required} supplier cost${c.required === 1 ? "" : "s"} below. Someone else entered them, so you can check them independently.${extra}`;
 }

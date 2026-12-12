@@ -20,7 +20,7 @@ describe("managerVerifyText", () => {
   it("says the required number, and names the optional ones without adding them", () => {
     const t = managerVerifyText({ required: 25, optional: 6 }) as string;
     expect(t).toMatch(/^Verify 25 supplier costs below\./);
-    expect(t).toMatch(/6 older entries are on the record but no current line uses them; verifying them is optional and does not affect approval\./);
+    expect(t).toMatch(/6 older entries are on the record that no current line prices from; they are not counted here, but the costing check can still list them before sign-off\./);
   });
   it("gives no instruction when nothing required remains", () => {
     expect(managerVerifyText({ required: 0, optional: 3 })).toBeNull();
